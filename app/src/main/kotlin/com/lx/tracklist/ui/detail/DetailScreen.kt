@@ -4058,11 +4058,7 @@ private fun DetailMetadataChipsRow(
             )
         }
         if (entry.priority != Priority.MEDIUM) {
-            val priorityColor = when (entry.priority) {
-                Priority.HIGH -> LXErrorRed
-                Priority.LOW -> LXTextSecondary
-                Priority.MEDIUM -> LXPrimaryGreen
-            }
+            val priorityColor = if (entry.priority == Priority.HIGH) LXErrorRed else LXTextSecondary
             MetaChip(
                 label = "Priority: ${entry.priority.displayName}",
                 color = priorityColor

@@ -17,6 +17,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -70,7 +71,7 @@ object TmdbSyncManager {
 
     private var syncJob: Job? = null
     private val cancelNotified = AtomicBoolean(false)
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun isEligibleMediaForTmdb(mediaType: MediaType): Boolean {
         return mediaType == MediaType.MOVIE || mediaType == MediaType.SHOW

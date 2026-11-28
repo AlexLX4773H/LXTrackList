@@ -54,7 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -611,7 +610,7 @@ fun UserSwitcherSheet(
                         Button(
                             onClick = {
                                 if (newUserName.isNotBlank() && (!isProtectWithPasskey || newPasskey.length == 4)) {
-                                    val finalPass = if (isProtectWithPasskey && newPasskey.length == 4) newPasskey else null
+                                    val finalPass = if (isProtectWithPasskey) newPasskey else null
                                     onCreateUser(newUserName, selectedColor, newAvatarUri, finalPass)
                                     isAddingUser = false
                                     newUserName = ""
@@ -790,11 +789,6 @@ fun UserSwitcherSheet(
             }
         )
     }
-}
-
-private fun isColorDark(color: Color): Boolean {
-    val luminance = 0.299f * color.red + 0.587f * color.green + 0.114f * color.blue
-    return luminance < 0.5f
 }
 
 @Composable

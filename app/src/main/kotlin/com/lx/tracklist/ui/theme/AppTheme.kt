@@ -498,8 +498,8 @@ data class ThemeCardInsets(
     val innerBorderColor: Color,
     val innerBorderWidth: Dp,
     val innerSurfaceAlpha: Float,
-    val thumbnailWidth: Dp = 60.dp,
-    val thumbnailHeight: Dp = 86.dp,
+    val thumbnailWidth: Dp = 68.dp,
+    val thumbnailHeight: Dp = 96.dp,
     val showThumbnailBorderSprite: Boolean = false,
     val thumbnailBorderRes: Int? = null,
     val thumbnailBorderColor: Color = Color.Transparent,
@@ -515,8 +515,8 @@ val DefaultCardInsets = ThemeCardInsets(
     innerBorderColor = Color(0xFF2C2C2C),
     innerBorderWidth = 1.dp,
     innerSurfaceAlpha = 1.0f,
-    thumbnailWidth = 60.dp,
-    thumbnailHeight = 86.dp
+    thumbnailWidth = 68.dp,
+    thumbnailHeight = 96.dp
 )
 
 val CleanLightCardInsets = ThemeCardInsets(
@@ -528,8 +528,8 @@ val CleanLightCardInsets = ThemeCardInsets(
     innerBorderColor = Color(0xFFCBD5E1),
     innerBorderWidth = 1.dp,
     innerSurfaceAlpha = 1.0f,
-    thumbnailWidth = 60.dp,
-    thumbnailHeight = 86.dp
+    thumbnailWidth = 68.dp,
+    thumbnailHeight = 96.dp
 )
 
 val CrimsonDarkCardInsets = ThemeCardInsets(
@@ -541,8 +541,8 @@ val CrimsonDarkCardInsets = ThemeCardInsets(
     innerBorderColor = Color(0xFF3B282F),
     innerBorderWidth = 1.dp,
     innerSurfaceAlpha = 1.0f,
-    thumbnailWidth = 60.dp,
-    thumbnailHeight = 86.dp
+    thumbnailWidth = 68.dp,
+    thumbnailHeight = 96.dp
 )
 
 val SlateBlueGreyCardInsets = ThemeCardInsets(
@@ -554,8 +554,8 @@ val SlateBlueGreyCardInsets = ThemeCardInsets(
     innerBorderColor = Color(0xFF2E3C52),
     innerBorderWidth = 1.dp,
     innerSurfaceAlpha = 1.0f,
-    thumbnailWidth = 60.dp,
-    thumbnailHeight = 86.dp
+    thumbnailWidth = 68.dp,
+    thumbnailHeight = 96.dp
 )
 
 val BeyondCardInsets = ThemeCardInsets(
@@ -567,8 +567,8 @@ val BeyondCardInsets = ThemeCardInsets(
     innerBorderColor = Color(0xFF8C2828),
     innerBorderWidth = 0.5.dp,
     innerSurfaceAlpha = 0.88f,
-    thumbnailWidth = 60.dp,
-    thumbnailHeight = 86.dp,
+    thumbnailWidth = 68.dp,
+    thumbnailHeight = 96.dp,
     showThumbnailBorderSprite = true,
     thumbnailBorderRes = R.drawable.theme_beyond_thumbnail_border
 )
@@ -582,8 +582,8 @@ val SlimeCardInsets = ThemeCardInsets(
     innerBorderColor = Color(0xFF38BDF8).copy(alpha = 0.5f),
     innerBorderWidth = 1.dp,
     innerSurfaceAlpha = 0.85f,
-    thumbnailWidth = 60.dp,
-    thumbnailHeight = 86.dp,
+    thumbnailWidth = 68.dp,
+    thumbnailHeight = 96.dp,
     showThumbnailBorderSprite = true,
     thumbnailBorderRes = R.drawable.theme_slime_thumbnail_border
 )
@@ -597,8 +597,8 @@ val GateCardInsets = ThemeCardInsets(
     innerBorderColor = Color.Transparent,
     innerBorderWidth = 0.dp,
     innerSurfaceAlpha = 0.90f,
-    thumbnailWidth = 60.dp,
-    thumbnailHeight = 86.dp,
+    thumbnailWidth = 68.dp,
+    thumbnailHeight = 96.dp,
     showThumbnailBorderSprite = false,
     thumbnailBorderColor = Color(0xFFF59E0B),
     thumbnailBorderWidth = 1.dp
@@ -613,8 +613,8 @@ val SkyCardInsets = ThemeCardInsets(
     innerBorderColor = Color(0xFF06B6D4).copy(alpha = 0.6f),
     innerBorderWidth = 0.5.dp,
     innerSurfaceAlpha = 0.82f,
-    thumbnailWidth = 60.dp,
-    thumbnailHeight = 86.dp,
+    thumbnailWidth = 68.dp,
+    thumbnailHeight = 96.dp,
     showThumbnailBorderSprite = false,
     thumbnailBorderColor = Color(0xFF06B6D4),
     thumbnailBorderWidth = 0.5.dp

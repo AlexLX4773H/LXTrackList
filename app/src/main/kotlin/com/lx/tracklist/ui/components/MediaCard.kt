@@ -185,10 +185,10 @@ fun MediaCard(
                             .padding(
                                 start = 10.dp,
                                 end = 10.dp,
-                                top = 8.dp,
-                                bottom = 8.dp
+                                top = 5.dp,
+                                bottom = 5.dp
                             ),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.Top
                     ) {
                         // Selection Checkbox (Visible in Selection Mode)
                         if (isSelectionMode) {
@@ -264,7 +264,7 @@ fun MediaCard(
                         // Details Column
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                            verticalArrangement = Arrangement.spacedBy(1.5.dp)
                         ) {
                             // Title and Actions
                             Row(
@@ -417,10 +417,10 @@ fun MediaCard(
                                 color = colors.textSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(vertical = 1.dp)
+                                modifier = Modifier.padding(vertical = 0.dp)
                             )
 
-                            Spacer(modifier = Modifier.height(2.dp))
+                            Spacer(modifier = Modifier.height(1.dp))
 
                             // Progress info & Badges
                             Row(
@@ -598,7 +598,7 @@ fun MediaCard(
                             if (shouldShowAiringSchedule) {
                                 val airingCardText = entry.formatAiringCardText()
                                 if (!airingCardText.isNullOrBlank()) {
-                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Spacer(modifier = Modifier.height(2.dp))
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
@@ -624,7 +624,7 @@ fun MediaCard(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(3.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
 
                             // Progress bar + Quick Increment button
                             Row(

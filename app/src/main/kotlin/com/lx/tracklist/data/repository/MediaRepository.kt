@@ -32,6 +32,7 @@ import com.lx.tracklist.data.remote.OpenLibraryApiClient
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -61,7 +62,7 @@ class MediaRepository(
     private val context: Context? = null,
     private val database: RoomDatabase? = null
 ) {
-    private val repoScope = CoroutineScope(Dispatchers.IO)
+    private val repoScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val prefs = context?.getSharedPreferences("lx_user_prefs", Context.MODE_PRIVATE)
 
     private val defaultUser = UserProfile(id = 1L, name = "Main Profile", avatarColorHex = "#A7EF60", isDefault = true)

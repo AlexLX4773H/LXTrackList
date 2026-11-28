@@ -19,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -106,7 +107,7 @@ object TachiyomiResolverManager {
 
     private var resolveJob: Job? = null
     private val cancelNotified = AtomicBoolean(false)
-    private val scope = CoroutineScope(Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     fun isEligibleTachiyomiEntry(entry: MediaEntry): Boolean {
         if (!JikanSyncManager.isTachiyomiSource(entry)) return false
@@ -566,7 +567,6 @@ object TachiyomiResolverManager {
                 }
 
                 for (res in chunkResults) {
-                    if (res == null) continue
                     when (val outcome = res.second) {
                         is ResolutionOutcome.Success -> resolvedItems.add(outcome.report)
                         is ResolutionOutcome.Skipped -> skippedItems.add(outcome.report)
@@ -1415,8 +1415,6 @@ object TachiyomiResolverManager {
             )
 
             repository.updateMetadataOnly(updatedEntry)
-
-            val titleChanged = false
 
             return ResolutionOutcome.Success(
                 ResolvedItemReport(
