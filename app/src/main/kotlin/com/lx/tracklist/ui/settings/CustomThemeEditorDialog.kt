@@ -48,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -116,16 +117,10 @@ fun CustomThemeEditorDialog(
     var selectedSlot by remember { mutableStateOf(CustomColorSlot.PRIMARY) }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            try {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            } catch (_: Exception) {}
-            backgroundUri = uri.toString()
+            backgroundUri = persistPickedWallpaper(context, uri)
         }
     }
 
@@ -405,8 +400,7 @@ fun CustomThemeEditorDialog(
                                                 text = "COMPLETED",
                                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
                                                 style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 9.sp
+                                                    fontWeight = FontWeight.Bold
                                                 ),
                                                 color = curAccent
                                             )
@@ -435,9 +429,8 @@ fun CustomThemeEditorDialog(
                                                 )
                                                 Text(
                                                     text = "Action",
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontWeight = FontWeight.Bold,
-                                                        fontSize = 11.5.sp
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontWeight = FontWeight.Bold
                                                     ),
                                                     color = actionTextColor
                                                 )
@@ -693,12 +686,12 @@ fun CustomThemeEditorDialog(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     OutlinedButton(
-                                        onClick = { imagePickerLauncher.launch("image/*") },
+                                        onClick = { imagePickerLauncher.launch(arrayOf("image/*")) },
                                         modifier = Modifier.weight(1f),
                                         border = BorderStroke(1.dp, LXBorder),
                                         shape = RoundedCornerShape(8.dp)
                                     ) {
-                                        Text("Change", fontSize = 12.sp)
+                                        Text("Change", style = MaterialTheme.typography.bodySmall)
                                     }
 
                                     Button(
@@ -712,19 +705,19 @@ fun CustomThemeEditorDialog(
                                     ) {
                                         Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(14.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
-                                        Text("Remove", fontSize = 12.sp)
+                                        Text("Remove", style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
                             } else {
                                 OutlinedButton(
-                                    onClick = { imagePickerLauncher.launch("image/*") },
+                                    onClick = { imagePickerLauncher.launch(arrayOf("image/*")) },
                                     modifier = Modifier.fillMaxWidth(),
                                     border = BorderStroke(1.dp, LXBorder),
                                     shape = RoundedCornerShape(8.dp)
                                 ) {
                                     Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Add Wallpaper for this Theme", fontSize = 12.sp)
+                                    Text("Add Wallpaper for this Theme", style = MaterialTheme.typography.bodySmall)
                                 }
                             }
                         }
@@ -736,13 +729,12 @@ fun CustomThemeEditorDialog(
                 // Bottom Action Buttons
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedButton(
+                    TextButton(
                         onClick = onDismiss,
-                        modifier = Modifier.weight(1f),
-                        border = BorderStroke(1.dp, LXBorder),
-                        shape = RoundedCornerShape(10.dp)
+                        modifier = Modifier.weight(1f)
                     ) {
                         Text("Cancel", color = LXTextSecondary)
                     }

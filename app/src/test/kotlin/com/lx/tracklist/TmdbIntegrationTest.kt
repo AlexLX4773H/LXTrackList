@@ -312,15 +312,16 @@ class TmdbIntegrationTest {
 
         val categories = com.lx.tracklist.ui.search.SearchCategory.entries
         assertEquals(9, categories.size)
-        assertEquals("MAL", com.lx.tracklist.ui.search.SearchCategory.ANIME.sourceName)
-        assertEquals("MAL / MangaDex", com.lx.tracklist.ui.search.SearchCategory.MANGA.sourceName)
+        // Updated per SRC-07 to match the actual queried external services
+        assertEquals("MAL / AniList", com.lx.tracklist.ui.search.SearchCategory.ANIME.sourceName)
+        assertEquals("MAL / MangaDex / AniList", com.lx.tracklist.ui.search.SearchCategory.MANGA.sourceName)
         assertEquals("MangaDex / AniList", com.lx.tracklist.ui.search.SearchCategory.MANHWA.sourceName)
         assertEquals("TMDB", com.lx.tracklist.ui.search.SearchCategory.MOVIES.sourceName)
         assertEquals("TMDB", com.lx.tracklist.ui.search.SearchCategory.TV_SHOWS.sourceName)
         assertEquals("Google Books / Open Library", com.lx.tracklist.ui.search.SearchCategory.BOOKS.sourceName)
         assertEquals("AniList / MAL", com.lx.tracklist.ui.search.SearchCategory.LIGHT_NOVELS.sourceName)
         assertEquals("IGDB / RAWG", com.lx.tracklist.ui.search.SearchCategory.GAMES.sourceName)
-        assertEquals("iTunes / MusicBrainz", com.lx.tracklist.ui.search.SearchCategory.MUSIC.sourceName)
+        assertEquals("Apple Music / MusicBrainz", com.lx.tracklist.ui.search.SearchCategory.MUSIC.sourceName)
     }
 
     @Test
@@ -335,7 +336,8 @@ class TmdbIntegrationTest {
         val malSource = com.lx.tracklist.ui.edit.ExternalDbSource.MAL
         val tmdbSource = com.lx.tracklist.ui.edit.ExternalDbSource.TMDB
 
-        assertEquals("MyAnimeList (MAL)", malSource.displayName)
+        // Updated per SRC-07 canonical ExternalDbSource displayName
+        assertEquals("MyAnimeList", malSource.displayName)
         assertEquals("MAL", malSource.shortName)
         assertEquals("The Movie Database (TMDB)", tmdbSource.displayName)
         assertEquals("TMDB", tmdbSource.shortName)

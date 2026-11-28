@@ -13,6 +13,7 @@ import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaStatus
 import com.lx.tracklist.data.model.MediaType
+import com.lx.tracklist.data.model.Priority
 import com.lx.tracklist.data.model.RelatedMediaItem
 import com.lx.tracklist.data.model.SubCategory
 import com.lx.tracklist.data.model.TrackingUnit
@@ -158,7 +159,8 @@ class MediaRepository(
             com.lx.tracklist.data.remote.BookSyncManager.cancelSync(context)
             com.lx.tracklist.data.remote.GameSyncManager.cancelSync(context)
             com.lx.tracklist.data.remote.MusicSyncManager.cancelSync(context)
-            com.lx.tracklist.data.remote.mal.MalSyncManager.cancelSync()
+            com.lx.tracklist.data.remote.TachiyomiResolverManager.cancelResolution(context)
+            com.lx.tracklist.data.remote.mal.MalSyncManager.cancelSync(context)
         } catch (_: Exception) {}
 
         _activeUser.value = profile
@@ -249,6 +251,12 @@ class MediaRepository(
         get() = if (customCategoryDao != null) {
             _activeUser.flatMapLatest { user -> customCategoryDao.getAllCategories(user.id) }
         } else emptyFlow()
+
+    suspend fun getCustomCategoriesSync(userId: Long = _activeUser.value.id): List<CustomCategory> =
+        customCategoryDao?.getAllCategoriesSync(userId) ?: emptyList()
+
+    suspend fun getAllSubCategoriesSync(userId: Long = _activeUser.value.id): List<SubCategory> =
+        subCategoryDao?.getAllSubCategoriesSync(userId) ?: emptyList()
 
     suspend fun addCustomCategory(
         name: String,
@@ -350,9 +358,28 @@ class MediaRepository(
         subCategoryDao?.delete(subCategory)
     }
 
-    suspend fun deleteSubCategoryByName(categoryKey: String, name: String, userId: Long? = null) {
+    suspend fun deleteSubCategoryByName(
+        categoryKey: String,
+        name: String,
+        userId: Long? = null,
+        clearFromEntries: Boolean = false
+    ) {
         val targetUserId = userId ?: _activeUser.value.id
         subCategoryDao?.deleteByName(targetUserId, categoryKey, name)
+        if (clearFromEntries) {
+            val now = System.currentTimeMillis()
+            val matchingCustom = customCategoryDao?.getCategoryByName(targetUserId, categoryKey)
+            val builtInType = if (matchingCustom == null) {
+                MediaType.entries.firstOrNull { it.name.equals(categoryKey, ignoreCase = true) }
+            } else {
+                null
+            }
+            if (builtInType != null) {
+                dao.clearSubCategoryForBuiltIn(targetUserId, builtInType, name, now)
+            } else {
+                dao.clearSubCategoryForCustom(targetUserId, categoryKey, name, now)
+            }
+        }
     }
 
     // Media Entries Queries - Reactive to activeUser
@@ -514,13 +541,33 @@ class MediaRepository(
         dao.update(entry.copy(isFavorite = !entry.isFavorite, updatedAt = System.currentTimeMillis()))
     }
 
-    suspend fun batchUpdateExternalTracking(ids: List<Long>, isExternallyTracked: Boolean) {
-        if (ids.isEmpty()) return
+    suspend fun batchUpdateExternalTracking(
+        ids: List<Long>,
+        isExternallyTracked: Boolean
+    ): com.lx.tracklist.data.remote.mal.MalSyncManager.BatchExternalTrackingPartition {
+        if (ids.isEmpty()) {
+            return com.lx.tracklist.data.remote.mal.MalSyncManager.BatchExternalTrackingPartition(
+                eligibleIds = emptyList(),
+                skippedCount = 0
+            )
+        }
         val userId = _activeUser.value.id
-        dao.updateExternalTrackingForIdsAndUser(userId, ids, isExternallyTracked, System.currentTimeMillis())
-        if (isExternallyTracked) {
+        val selectedEntries = ids.mapNotNull { id -> dao.getEntryByIdAndUserSync(id, userId) }
+        val partition = com.lx.tracklist.data.remote.mal.MalSyncManager.partitionBatchExternalTracking(
+            entries = selectedEntries,
+            enable = isExternallyTracked
+        )
+        if (partition.eligibleIds.isNotEmpty()) {
+            dao.updateExternalTrackingForIdsAndUser(
+                userId,
+                partition.eligibleIds,
+                isExternallyTracked,
+                System.currentTimeMillis()
+            )
+        }
+        if (isExternallyTracked && partition.eligibleIds.isNotEmpty()) {
             context?.let { ctx ->
-                ids.forEach { id ->
+                partition.eligibleIds.forEach { id ->
                     val entry = dao.getEntryByIdSync(id)
                     if (entry != null && entry.isExternallyTracked) {
                         com.lx.tracklist.data.remote.mal.MalSyncManager.pushUpdateInBackground(ctx, entry)
@@ -528,6 +575,7 @@ class MediaRepository(
                 }
             }
         }
+        return partition
     }
 
     suspend fun toggleExternalTracking(entry: MediaEntry): MediaEntry {
@@ -565,12 +613,23 @@ class MediaRepository(
         return updated
     }
 
-    suspend fun incrementProgress(entry: MediaEntry): MediaEntry {
-        val effectiveEntry = if (entry.userId <= 0L) {
+    suspend fun incrementProgress(entry: MediaEntry, andChangeStatusTo: MediaStatus? = null): MediaEntry {
+        val resolvedEntry = if (entry.userId <= 0L) {
             val existing = dao.getEntryByIdSync(entry.id)
             entry.copy(userId = existing?.userId ?: _activeUser.value.id)
         } else {
             entry
+        }
+        val effectiveEntry = if (andChangeStatusTo != null) {
+            val now = System.currentTimeMillis()
+            val todayStart = com.lx.tracklist.util.DateFormats.localTodayAsUtcDateMillis()
+            resolvedEntry.copy(
+                status = andChangeStatusTo,
+                startDate = if (andChangeStatusTo == MediaStatus.WATCHING && resolvedEntry.startDate == null) todayStart else resolvedEntry.startDate,
+                updatedAt = now
+            )
+        } else {
+            resolvedEntry
         }
         val updated = effectiveEntry.incrementProgress()
         dao.update(updated)
@@ -583,13 +642,66 @@ class MediaRepository(
     suspend fun importEntries(
         entries: List<MediaEntry>,
         strategy: ConflictStrategy,
-        targetUserId: Long = _activeUser.value.id
+        targetUserId: Long = _activeUser.value.id,
+        isAuthoritativePull: Boolean = false,
+        importedCustomCategories: List<CustomCategory> = emptyList(),
+        importedSubCategories: List<SubCategory> = emptyList()
     ): Pair<Int, Int> { // Returns Pair(insertedCount, updatedCount)
         val runImport: suspend () -> Pair<Int, Int> = {
             var inserted = 0
             var updated = 0
 
-        // Auto-create any missing custom categories
+        // Restore explicitly exported custom categories with their base mediaType, unit, and color
+        if (customCategoryDao != null && importedCustomCategories.isNotEmpty()) {
+            val existingCategories = customCategoryDao.getAllCategoriesSync(targetUserId).toMutableList()
+            for (importedCat in importedCustomCategories) {
+                val cleanName = importedCat.name.trim()
+                if (cleanName.isBlank()) continue
+                val existingCat = existingCategories.firstOrNull { it.name.equals(cleanName, ignoreCase = true) }
+                if (existingCat == null) {
+                    val insertedCat = importedCat.copy(
+                        id = 0L,
+                        userId = targetUserId,
+                        name = cleanName,
+                        colorHex = importedCat.colorHex.takeIf { it.isNotBlank() } ?: "#A7EF60"
+                    )
+                    val newId = customCategoryDao.insert(insertedCat)
+                    existingCategories.add(insertedCat.copy(id = newId))
+                } else if (strategy == ConflictStrategy.OVERWRITE || existingCat.mediaType == null) {
+                    val updatedCat = existingCat.copy(
+                        mediaType = importedCat.mediaType ?: existingCat.mediaType,
+                        isWatchType = importedCat.isWatchType,
+                        trackingUnit = importedCat.trackingUnit,
+                        colorHex = importedCat.colorHex.takeIf { it.isNotBlank() } ?: existingCat.colorHex
+                    )
+                    customCategoryDao.update(updatedCat)
+                    existingCategories.removeAll { it.id == existingCat.id }
+                    existingCategories.add(updatedCat)
+                }
+            }
+        }
+
+        // Restore explicitly exported subcategories with their colors
+        if (subCategoryDao != null && importedSubCategories.isNotEmpty()) {
+            for (importedSub in importedSubCategories) {
+                val cleanKey = importedSub.categoryKey.trim()
+                val cleanName = importedSub.name.trim()
+                if (cleanKey.isBlank() || cleanName.isBlank()) continue
+                if (subCategoryDao.getSubCategory(targetUserId, cleanKey, cleanName) == null) {
+                    subCategoryDao.insert(
+                        importedSub.copy(
+                            id = 0L,
+                            userId = targetUserId,
+                            categoryKey = cleanKey,
+                            name = cleanName,
+                            colorHex = importedSub.colorHex.takeIf { it.isNotBlank() } ?: "#A7EF60"
+                        )
+                    )
+                }
+            }
+        }
+
+        // Auto-create any missing custom categories referenced only by entries
         if (customCategoryDao != null) {
             val uniqueCustomCats = entries.mapNotNull { it.customCategory?.trim() }
                 .filter { it.isNotBlank() }
@@ -655,7 +767,11 @@ class MediaRepository(
                         updated++
                     }
                     ConflictStrategy.MERGE -> {
-                        val merged = mergeEntries(existing, entry).copy(id = existing.id, userId = targetUserId)
+                        val merged = mergeEntries(
+                            existing = existing,
+                            imported = entry,
+                            authoritativeUserFields = isAuthoritativePull
+                        ).copy(id = existing.id, userId = targetUserId)
                         dao.update(merged)
                         userEntries.removeAll { it.id == existing.id }
                         userEntries.add(merged)
@@ -830,20 +946,39 @@ class MediaRepository(
         return dao.getAllEntriesSync()
     }
 
-    fun mergeEntries(existing: MediaEntry, imported: MediaEntry): MediaEntry {
-        val maxEpisodes = max(existing.currentEpisodes, imported.currentEpisodes)
+    fun mergeEntries(
+        existing: MediaEntry,
+        imported: MediaEntry,
+        authoritativeUserFields: Boolean = false
+    ): MediaEntry {
+        val isAuthoritativeMal = authoritativeUserFields &&
+            (ExternalSources.canonical(imported.externalSource, imported.externalId) == ExternalSources.MAL)
+
+        val maxEpisodes = if (isAuthoritativeMal) imported.currentEpisodes else max(existing.currentEpisodes, imported.currentEpisodes)
         val maxTotalEp = if (existing.totalEpisodes > 0) existing.totalEpisodes else imported.totalEpisodes
-        val maxVol = max(existing.currentVolumes, imported.currentVolumes)
+        val maxVol = if (isAuthoritativeMal) imported.currentVolumes else max(existing.currentVolumes, imported.currentVolumes)
         val maxTotalVol = if (existing.totalVolumes > 0) existing.totalVolumes else imported.totalVolumes
-        val maxCh = max(existing.currentChapters, imported.currentChapters)
+        val maxCh = if (isAuthoritativeMal) imported.currentChapters else max(existing.currentChapters, imported.currentChapters)
         val maxTotalCh = if (existing.totalChapters > 0) existing.totalChapters else imported.totalChapters
         val maxPages = max(existing.currentPages, imported.currentPages)
         val maxTotalPages = if (existing.totalPages > 0) existing.totalPages else imported.totalPages
+
+        val resolvedStatus = when {
+            isAuthoritativeMal -> imported.status
+            imported.updatedAt > existing.updatedAt -> imported.status
+            imported.status == MediaStatus.COMPLETED && imported.updatedAt == existing.updatedAt -> MediaStatus.COMPLETED
+            else -> existing.status
+        }
 
         // Merge tags
         val existingTags = existing.tags?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
         val importedTags = imported.tags?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
         val mergedTags = (existingTags + importedTags).distinct().joinToString(", ")
+
+        // Merge platforms
+        val existingPlatforms = existing.gamePlatforms?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+        val importedPlatforms = imported.gamePlatforms?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+        val mergedPlatforms = (existingPlatforms + importedPlatforms).distinct().joinToString(", ").takeIf { it.isNotBlank() }
 
         // Preserve external source & ID: If existing is already linked to external database (MangaDex, MAL, AniList, TMDB), keep it!
         val isExistingLinked = !existing.externalSource.isNullOrBlank() && !com.lx.tracklist.data.remote.JikanSyncManager.isTachiyomiSource(existing)
@@ -896,42 +1031,95 @@ class MediaRepository(
             existing.seasonEpisodesJson ?: imported.seasonEpisodesJson
         }
 
+        val finalRelatedJson = existing.relatedEntriesJson?.takeIf { it.isNotBlank() && it != "[]" }
+            ?: imported.relatedEntriesJson?.takeIf { it.isNotBlank() && it != "[]" }
+            ?: existing.relatedEntriesJson
+
+        val finalCustomUnitLabel = existing.customUnitLabel?.takeIf { it.isNotBlank() }
+            ?: imported.customUnitLabel?.takeIf { it.isNotBlank() }
+        val finalTrackingUnit = when {
+            existing.trackingUnit == TrackingUnit.CUSTOM -> TrackingUnit.CUSTOM
+            imported.trackingUnit == TrackingUnit.CUSTOM && !finalCustomUnitLabel.isNullOrBlank() -> TrackingUnit.CUSTOM
+            !isAuthoritativeMal && imported.updatedAt > existing.updatedAt && imported.trackingUnit != TrackingUnit.CHAPTERS -> imported.trackingUnit
+            existing.trackingUnit == TrackingUnit.CHAPTERS && existing.currentChapters == 0 && imported.trackingUnit != TrackingUnit.CHAPTERS -> imported.trackingUnit
+            else -> existing.trackingUnit
+        }
+
+        val finalPriority = when {
+            !isAuthoritativeMal && imported.updatedAt > existing.updatedAt && imported.priority != Priority.MEDIUM -> imported.priority
+            existing.priority == Priority.MEDIUM -> imported.priority
+            else -> existing.priority
+        }
+
+        val (mergedExtScore, mergedExtScoreSrc) = com.lx.tracklist.data.remote.SyncJobReadiness.resolveScorePair(
+            existingScore = existing.externalScore,
+            existingScoreSource = existing.externalScoreSource,
+            incomingScore = imported.externalScore,
+            incomingScoreSource = imported.externalScoreSource,
+            forceRefresh = true
+        )
+
         return existing.copy(
             score = imported.score ?: existing.score,
-            externalScore = imported.externalScore ?: existing.externalScore,
-            externalScoreSource = imported.externalScoreSource ?: existing.externalScoreSource,
-            status = if (imported.status == MediaStatus.COMPLETED) MediaStatus.COMPLETED else existing.status,
+            externalScore = mergedExtScore,
+            externalScoreSource = mergedExtScoreSrc,
+            status = resolvedStatus,
             startDate = imported.startDate ?: existing.startDate,
             finishDate = imported.finishDate ?: existing.finishDate,
-            airedStartDate = imported.airedStartDate ?: existing.airedStartDate,
-            airedEndDate = imported.airedEndDate ?: existing.airedEndDate,
+            airedStartDate = existing.airedStartDate ?: imported.airedStartDate,
+            airedEndDate = existing.airedEndDate ?: imported.airedEndDate,
             externalId = finalExternalId,
             externalSource = finalExternalSource,
             alternateTitle = finalAlternateTitle,
-            rewatchCount = if (imported.rewatchCount > 0) imported.rewatchCount else existing.rewatchCount,
-            isRewatching = imported.isRewatching || existing.isRewatching,
-            episodeLengthMinutes = imported.episodeLengthMinutes ?: existing.episodeLengthMinutes,
+            originalLanguage = existing.originalLanguage?.takeIf { it.isNotBlank() }
+                ?: imported.originalLanguage?.takeIf { it.isNotBlank() },
+            priority = finalPriority,
+            isFavorite = existing.isFavorite || imported.isFavorite,
+            rewatchCount = if (isAuthoritativeMal) imported.rewatchCount else if (imported.rewatchCount > 0) imported.rewatchCount else existing.rewatchCount,
+            isRewatching = if (isAuthoritativeMal) imported.isRewatching else (imported.isRewatching || existing.isRewatching),
+            episodeLengthMinutes = existing.episodeLengthMinutes ?: imported.episodeLengthMinutes,
             currentTimeMinutes = imported.currentTimeMinutes ?: existing.currentTimeMinutes,
-            durationMinutes = imported.durationMinutes ?: existing.durationMinutes,
+            durationMinutes = existing.durationMinutes ?: imported.durationMinutes,
+            seasonNumber = maxOf(existing.seasonNumber, imported.seasonNumber),
             currentSeasons = maxOf(existing.currentSeasons, imported.currentSeasons),
             totalSeasons = maxOf(existing.totalSeasons, imported.totalSeasons),
             seasonEpisodesJson = finalSeasonEpisodesJson,
             currentEpisodes = maxEpisodes,
             totalEpisodes = maxTotalEp,
+            airedEpisodes = maxOf(existing.airedEpisodes, imported.airedEpisodes),
             currentVolumes = maxVol,
             totalVolumes = maxTotalVol,
             currentChapters = maxCh,
             totalChapters = maxTotalCh,
+            airedChapters = maxOf(existing.airedChapters, imported.airedChapters),
             currentPages = maxPages,
             totalPages = maxTotalPages,
+            trackingUnit = finalTrackingUnit,
+            customUnitLabel = finalCustomUnitLabel,
+            customUnitCurrent = maxOf(existing.customUnitCurrent, imported.customUnitCurrent),
+            customUnitTotal = if (existing.customUnitTotal > 0.0) existing.customUnitTotal else imported.customUnitTotal,
+            movieSeriesName = existing.movieSeriesName?.takeIf { it.isNotBlank() }
+                ?: imported.movieSeriesName?.takeIf { it.isNotBlank() },
+            movieSeriesNumber = existing.movieSeriesNumber ?: imported.movieSeriesNumber,
+            musicAlbumId = existing.musicAlbumId?.takeIf { it.isNotBlank() }
+                ?: imported.musicAlbumId?.takeIf { it.isNotBlank() },
+            gamePlatforms = mergedPlatforms,
+            gameProgressPercent = maxOf(existing.gameProgressPercent, imported.gameProgressPercent),
+            isGameFranchise = existing.isGameFranchise || imported.isGameFranchise,
+            gameSeriesEntriesJson = existing.gameSeriesEntriesJson?.takeIf { it.isNotBlank() && it != "[]" }
+                ?: imported.gameSeriesEntriesJson?.takeIf { it.isNotBlank() },
+            relatedEntriesJson = finalRelatedJson,
             tags = mergedTags.ifBlank { null },
             creator = existing.creator?.takeIf { it.isNotBlank() } ?: imported.creator?.takeIf { it.isNotBlank() },
             description = finalDesc,
             userComments = finalUserComments,
             coverImageUri = finalCover,
-            customCategory = imported.customCategory ?: existing.customCategory,
-            subCategory = imported.subCategory ?: existing.subCategory,
+            customCategory = existing.customCategory?.takeIf { it.isNotBlank() } ?: imported.customCategory?.takeIf { it.isNotBlank() },
+            subCategory = existing.subCategory?.takeIf { it.isNotBlank() } ?: imported.subCategory?.takeIf { it.isNotBlank() },
             isExternallyTracked = existing.isExternallyTracked || imported.isExternallyTracked,
+            isAiring = if (isAuthoritativeMal) imported.isAiring else (imported.isAiring || existing.isAiring),
+            broadcastTime = existing.broadcastTime?.takeIf { it.isNotBlank() } ?: imported.broadcastTime?.takeIf { it.isNotBlank() },
+            nextAiringEpoch = existing.nextAiringEpoch ?: imported.nextAiringEpoch,
             updatedAt = System.currentTimeMillis()
         )
     }
@@ -1070,23 +1258,28 @@ class MediaRepository(
         val resolvedSource = canonicalSrc
             ?: ExternalSources.canonical(details?.sourceProvider)
             ?: ExternalSources.MAL
-        val resolvedScoreSource = details?.externalScoreSource?.let { ExternalSources.canonical(it) ?: it }
-            ?: resolvedSource
+        val (relExtScore, relExtScoreSrc) = when {
+            details?.externalScore != null -> details.externalScore to (details.externalScoreSource?.let { ExternalSources.canonical(it) ?: it } ?: resolvedSource)
+            item.score != null -> item.score to (canonicalSrc ?: resolvedSource)
+            else -> null to null
+        }
         return MediaEntry(
             userId = userId,
             title = details?.title ?: item.title,
             alternateTitle = details?.alternateTitle,
             mediaType = item.mediaType,
+            subCategory = item.subCategory?.takeIf { it.isNotBlank() },
             status = status,
             creator = details?.authors?.takeIf { it.isNotBlank() },
             externalId = item.externalId,
             externalSource = resolvedSource,
-            externalScore = details?.externalScore ?: item.score,
-            externalScoreSource = resolvedScoreSource,
+            externalScore = relExtScore,
+            externalScoreSource = relExtScoreSrc,
             coverImageUri = details?.posterUrl ?: item.posterUrl,
             totalEpisodes = if (isVideo) (details?.totalEpisodes ?: 0) else 0,
             totalChapters = if (!isVideo) (details?.totalChapters ?: 0) else 0,
             totalVolumes = if (!isVideo) (details?.totalVolumes ?: 0) else 0,
+            trackingUnit = TrackingUnit.CHAPTERS,
             episodeLengthMinutes = details?.durationMinutes,
             durationMinutes = if (item.mediaType == MediaType.MOVIE) details?.durationMinutes else null,
             tags = details?.tags,
@@ -1106,7 +1299,10 @@ class MediaRepository(
         val effectiveUserId = targetUserId ?: activeUser.value.id
         return withContext(Dispatchers.IO) {
             val canonSrc = ExternalSources.canonical(item.externalSource, item.externalId)
-            val entry = if (item.mediaType == MediaType.BOOK || canonSrc == ExternalSources.GOOGLE_BOOKS || canonSrc == ExternalSources.OPEN_LIBRARY) {
+            val isBookProvider = canonSrc == ExternalSources.GOOGLE_BOOKS || canonSrc == ExternalSources.OPEN_LIBRARY
+            val isMalOrAniBookRelation = item.mediaType == MediaType.BOOK &&
+                (item.isLightNovelRelation() || canonSrc == ExternalSources.MAL || canonSrc == ExternalSources.ANILIST || canonSrc == ExternalSources.KITSU)
+            val entry = if (isBookProvider || (item.mediaType == MediaType.BOOK && !isMalOrAniBookRelation)) {
                 val bookDetails = if (canonSrc == ExternalSources.GOOGLE_BOOKS) {
                     GoogleBooksApiClient.fetchVolumeDetails(item.externalId, context).getOrNull()
                         ?: BookMetadataManager.searchBooks(item.title, context, limit = 1).getOrNull()?.firstOrNull()
@@ -1123,15 +1319,14 @@ class MediaRepository(
                     else -> TrackingUnit.PAGES
                 }
                 val publishEpoch = bookDetails?.publishedDate?.let { dateStr ->
-                    try {
-                        when (dateStr.length) {
-                            4 -> SimpleDateFormat("yyyy", Locale.US).parse(dateStr)?.time
-                            7 -> SimpleDateFormat("yyyy-MM", Locale.US).parse(dateStr)?.time
-                            else -> SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(dateStr)?.time
-                        }
-                    } catch (_: Exception) { null }
+                    com.lx.tracklist.util.DateFormats.parseFlexibleDateOnly(dateStr)
                 }
                 val bookSrc = canonSrc ?: ExternalSources.canonical(bookDetails?.sourceProvider) ?: ExternalSources.GOOGLE_BOOKS
+                val (relBookScore, relBookScoreSrc) = when {
+                    bookDetails?.averageScore != null -> bookDetails.averageScore to (ExternalSources.canonical(bookDetails.scoreSource ?: bookDetails.sourceProvider) ?: bookSrc)
+                    item.score != null -> item.score to (canonSrc ?: bookSrc)
+                    else -> null to null
+                }
 
                 MediaEntry(
                     userId = effectiveUserId,
@@ -1142,8 +1337,8 @@ class MediaRepository(
                     creator = bookDetails?.authorString?.takeIf { it.isNotBlank() },
                     externalId = item.externalId,
                     externalSource = bookSrc,
-                    externalScore = bookDetails?.averageScore ?: item.score,
-                    externalScoreSource = bookSrc,
+                    externalScore = relBookScore,
+                    externalScoreSource = relBookScoreSrc,
                     coverImageUri = bookDetails?.coverUrl ?: item.posterUrl,
                     totalPages = bookDetails?.pageCount ?: 0,
                     totalVolumes = bookDetails?.totalVolumes ?: 0,
@@ -1172,6 +1367,11 @@ class MediaRepository(
                 }
                 val platformsList = fullGame?.platforms?.takeIf { it.isNotEmpty() } ?: item.platforms.orEmpty()
                 val gameSrc = canonSrc ?: ExternalSources.IGDB
+                val (relGameScore, relGameScoreSrc) = when {
+                    fullGame?.rating != null -> fullGame.rating to (ExternalSources.canonical(fullGame.ratingSource) ?: gameSrc)
+                    item.score != null -> item.score to (canonSrc ?: gameSrc)
+                    else -> null to null
+                }
                 MediaEntry(
                     userId = effectiveUserId,
                     title = fullGame?.title ?: item.title,
@@ -1181,8 +1381,8 @@ class MediaRepository(
                     creator = fullGame?.developers?.firstOrNull()?.takeIf { it.isNotBlank() } ?: fullGame?.publishers?.firstOrNull()?.takeIf { it.isNotBlank() },
                     externalId = item.externalId,
                     externalSource = gameSrc,
-                    externalScore = fullGame?.rating ?: item.score,
-                    externalScoreSource = (fullGame?.ratingSource ?: gameSrc).let { ExternalSources.canonical(it) ?: it },
+                    externalScore = relGameScore,
+                    externalScoreSource = relGameScoreSrc,
                     coverImageUri = fullGame?.coverUrl ?: item.posterUrl,
                     airedStartDate = releaseMillis,
                     gamePlatforms = MediaEntry.formatGamePlatforms(platformsList),
@@ -1217,6 +1417,12 @@ class MediaRepository(
                     !rel.title.equals(effectiveTitle, ignoreCase = true)
                 }
 
+                val (relMusicScore, relMusicScoreSrc) = when {
+                    track?.score != null -> track.score to (ExternalSources.canonical(track.externalSource) ?: effectiveExtSrc)
+                    item.score != null -> item.score to (canonSrc ?: effectiveExtSrc)
+                    else -> null to null
+                }
+
                 MediaEntry(
                     userId = effectiveUserId,
                     title = effectiveTitle,
@@ -1229,8 +1435,8 @@ class MediaRepository(
                     musicAlbumId = track?.musicAlbumId,
                     externalId = effectiveExtId,
                     externalSource = effectiveExtSrc,
-                    externalScore = track?.score ?: item.score,
-                    externalScoreSource = ExternalSources.canonical(track?.externalSource) ?: effectiveExtSrc,
+                    externalScore = relMusicScore,
+                    externalScoreSource = relMusicScoreSrc,
                     coverImageUri = track?.coverUrl ?: track?.albumCoverUrl ?: item.posterUrl,
                     durationMinutes = track?.durationSeconds,
                     tags = track?.genres?.joinToString(", ")?.takeIf { it.isNotBlank() },
@@ -1245,6 +1451,7 @@ class MediaRepository(
                 val tmdbId = item.externalId.toLongOrNull() ?: 0L
                 if (item.mediaType == MediaType.MOVIE) {
                     val fullDetails = com.lx.tracklist.data.remote.TmdbApiClient.fetchMovieDetails(tmdbId, context).getOrNull()
+                    val relMovieScore = fullDetails?.externalScore ?: item.score
                     MediaEntry(
                         userId = effectiveUserId,
                         title = fullDetails?.title ?: item.title,
@@ -1254,8 +1461,8 @@ class MediaRepository(
                         creator = fullDetails?.resolveCreatorFor(false),
                         externalId = item.externalId,
                         externalSource = ExternalSources.TMDB,
-                        externalScore = fullDetails?.externalScore ?: item.score,
-                        externalScoreSource = ExternalSources.TMDB,
+                        externalScore = relMovieScore,
+                        externalScoreSource = if (relMovieScore != null) ExternalSources.TMDB else null,
                         coverImageUri = fullDetails?.posterUrl ?: item.posterUrl,
                         durationMinutes = fullDetails?.durationMinutes,
                         tags = fullDetails?.tags,
@@ -1268,6 +1475,7 @@ class MediaRepository(
                     val tvIsAiring = fullDetails?.isAiring ?: false
                     val tvAiredStartDate = fullDetails?.airedStartDate
                     val tvAiredEndDate = if (tvIsAiring) null else (fullDetails?.airedEndDate ?: tvAiredStartDate)
+                    val relTvScore = fullDetails?.externalScore ?: item.score
                     MediaEntry(
                         userId = effectiveUserId,
                         title = fullDetails?.title ?: item.title,
@@ -1277,8 +1485,8 @@ class MediaRepository(
                         creator = fullDetails?.resolveCreatorFor(true),
                         externalId = item.externalId,
                         externalSource = ExternalSources.TMDB,
-                        externalScore = fullDetails?.externalScore ?: item.score,
-                        externalScoreSource = ExternalSources.TMDB,
+                        externalScore = relTvScore,
+                        externalScoreSource = if (relTvScore != null) ExternalSources.TMDB else null,
                         coverImageUri = fullDetails?.posterUrl ?: item.posterUrl,
                         totalEpisodes = fullDetails?.totalEpisodes ?: 0,
                         totalSeasons = fullDetails?.totalSeasons ?: 1,

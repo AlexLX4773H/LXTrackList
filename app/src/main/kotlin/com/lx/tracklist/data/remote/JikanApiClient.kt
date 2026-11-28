@@ -163,14 +163,17 @@ object JikanApiClient {
 
     private const val TAG = "JikanApiClient"
     private val gson = Gson()
-    const val DEFAULT_BASE_URL = "https://api.jikan.moe/v4"
-    private const val USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    private const val FALLBACK_BASE_URL = "https://api.jikan.moe/v4"
+    internal fun resolveBaseUrl(configured: String?): String =
+        configured?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: FALLBACK_BASE_URL
 
-    internal var okHttpClient = OkHttpClient.Builder()
+    val DEFAULT_BASE_URL: String = resolveBaseUrl(com.lx.tracklist.BuildConfig.JIKAN_BASE_URL)
+    private val USER_AGENT: String get() = TmdbDnsHelper.USER_AGENT
+
+    internal var okHttpClient = TmdbDnsHelper.newClientBuilder()
+        .addInterceptor(HostRateLimitInterceptor())
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
         .build()
 
     internal var searchOkHttpClient = okHttpClient.newBuilder()
@@ -178,16 +181,6 @@ object JikanApiClient {
         .readTimeout(5, TimeUnit.SECONDS)
         .callTimeout(6, TimeUnit.SECONDS)
         .build()
-
-    private val jikanLock = Any()
-    private var lastJikanRequestTime = 0L
-    private const val MIN_JIKAN_INTERVAL_MS = 400L
-
-    private fun elapsedRealtimeSafe(): Long = try {
-        SystemClock.elapsedRealtime()
-    } catch (_: RuntimeException) {
-        System.currentTimeMillis()
-    }
 
     private fun safeLogDebug(message: String) {
         try {
@@ -216,18 +209,8 @@ object JikanApiClient {
         }
     }
 
-    private fun throttleJikan() {
-        synchronized(jikanLock) {
-            val now = elapsedRealtimeSafe()
-            val elapsed = now - lastJikanRequestTime
-            if (elapsed < MIN_JIKAN_INTERVAL_MS) {
-                try {
-                    Thread.sleep(MIN_JIKAN_INTERVAL_MS - elapsed)
-                } catch (_: InterruptedException) {}
-            }
-            lastJikanRequestTime = elapsedRealtimeSafe()
-        }
-    }
+    // Per-host throttling is enforced centrally by HostRateLimitInterceptor on okHttpClient/searchOkHttpClient.
+    private fun throttleJikan() {}
 
     fun JsonObject.getSafeJsonArray(key: String): JsonArray? =
         get(key)?.takeIf { it.isJsonArray }?.asJsonArray
@@ -535,6 +518,7 @@ object JikanApiClient {
                       title { romaji english native userPreferred }
                       format
                       type
+                      countryOfOrigin
                       coverImage { medium large }
                       startDate { year }
                       averageScore
@@ -1217,6 +1201,7 @@ object JikanApiClient {
                       title { romaji english native userPreferred }
                       format
                       type
+                      countryOfOrigin
                       coverImage { medium large }
                       startDate { year }
                       averageScore
@@ -1262,6 +1247,7 @@ object JikanApiClient {
                       title { romaji english native userPreferred }
                       format
                       type
+                      countryOfOrigin
                       coverImage { medium large }
                       startDate { year }
                       averageScore
@@ -1476,12 +1462,6 @@ object JikanApiClient {
         val ratingStr = dataObj.get("rating")?.takeIf { !it.isJsonNull }?.asString
         val isAdult = ratingStr?.contains("Rx", ignoreCase = true) == true || tagList.any { it.equals("Hentai", ignoreCase = true) }
 
-        val inferredLang = when {
-            mediaTypeStr?.contains("manhwa", ignoreCase = true) == true -> "ko"
-            mediaTypeStr?.contains("manhua", ignoreCase = true) == true || mediaTypeStr?.contains("donghua", ignoreCase = true) == true -> "zh"
-            else -> "ja"
-        }
-
         val creatorList = mutableListOf<String>()
         dataObj.get("studios")?.takeIf { it.isJsonArray }?.asJsonArray?.forEach { elem ->
             val name = elem?.takeIf { it.isJsonObject }?.asJsonObject?.get("name")?.takeIf { !it.isJsonNull }?.asString?.trim()
@@ -1520,7 +1500,7 @@ object JikanApiClient {
             nextAiringEpoch = nextAiringEpoch,
             isAdult = isAdult,
             authors = creatorStr,
-            originalLanguage = inferredLang,
+            originalLanguage = null,
             popularity = dataObj.get("members")?.takeIf { !it.isJsonNull }?.asInt
         )
     }
@@ -1592,7 +1572,9 @@ object JikanApiClient {
         val externalScoreSource = if (externalScore != null) ExternalSources.ANILIST else null
 
         val countryOfOrigin = mediaObj.get("countryOfOrigin")?.takeIf { !it.isJsonNull }?.asString
-        val resolvedLang = countryOfOrigin?.let { OriginalLanguageRegistry.findByCode(it)?.code ?: it.lowercase(Locale.ROOT) } ?: "ja"
+        val resolvedLang = countryOfOrigin?.let {
+            OriginalLanguageRegistry.findByCode(it)?.code ?: OriginalLanguageRegistry.normalizeToIso6391(it)
+        }
         val resolvedType = when {
             countryOfOrigin == "KR" && (format?.equals("MANGA", ignoreCase = true) == true || format?.equals("ONE_SHOT", ignoreCase = true) == true || format.isNullOrBlank()) -> "Manhwa"
             (countryOfOrigin == "CN" || countryOfOrigin == "HK" || countryOfOrigin == "TW") && format?.equals("MANGA", ignoreCase = true) == true -> "Manhua"
@@ -1809,7 +1791,7 @@ object JikanApiClient {
                     list.add(
                         RelatedMediaItem(
                             title = name,
-                            relationship = relationName,
+                            relationship = formatJikanRelationLabel(relationName),
                             externalId = id.toString(),
                             externalSource = ExternalSources.MAL,
                             mediaType = mType
@@ -1822,6 +1804,38 @@ object JikanApiClient {
             Log.w(TAG, "Exception fetching Jikan relations for $malId: ${e.message}")
             Result.failure(e)
         }
+    }
+
+    internal fun formatJikanRelationLabel(raw: String?): String {
+        val trimmed = raw?.trim().orEmpty()
+        return when {
+            trimmed.isBlank() -> "Related"
+            trimmed.equals("Alternative", ignoreCase = true) ||
+                trimmed.equals("Alternative version", ignoreCase = true) -> "Alternative Version"
+            trimmed.equals("Side story", ignoreCase = true) -> "Side Story"
+            trimmed.equals("Spin-off", ignoreCase = true) -> "Spin-off"
+            trimmed.equals("Parent story", ignoreCase = true) -> "Parent Story"
+            else -> trimmed.replaceFirstChar { it.uppercase() }
+        }
+    }
+
+    internal fun resolveRelatedMediaType(
+        typeStr: String?,
+        formatStr: String?,
+        countryOfOrigin: String?
+    ): Pair<MediaType, String?> {
+        if (typeStr.equals("ANIME", ignoreCase = true)) {
+            return MediaType.ANIME to null
+        }
+        val cleanFormat = formatStr?.trim()?.uppercase(Locale.US)
+        if (cleanFormat == "NOVEL") {
+            return MediaType.BOOK to "Light Novel"
+        }
+        val cleanCountry = countryOfOrigin?.trim()?.uppercase(Locale.US)
+        if (cleanCountry == "KR") {
+            return MediaType.MANHWA to null
+        }
+        return MediaType.MANGA to null
     }
 
     fun formatAniListRelationType(relType: String?): String {
@@ -1868,7 +1882,9 @@ object JikanApiClient {
                 ?: continue
 
             val typeStr = nodeObj.get("type")?.takeIf { !it.isJsonNull }?.asString ?: "ANIME"
-            val mediaType = if (typeStr.equals("MANGA", ignoreCase = true)) MediaType.MANGA else MediaType.ANIME
+            val formatStr = nodeObj.get("format")?.takeIf { !it.isJsonNull }?.asString
+            val countryStr = nodeObj.get("countryOfOrigin")?.takeIf { !it.isJsonNull }?.asString
+            val (mediaType, subCategory) = resolveRelatedMediaType(typeStr, formatStr, countryStr)
 
             val coverImageObj = nodeObj.getAsJsonObject("coverImage")
             val posterUrl = coverImageObj?.get("large")?.takeIf { !it.isJsonNull }?.asString
@@ -1892,7 +1908,8 @@ object JikanApiClient {
                     mediaType = mediaType,
                     posterUrl = posterUrl,
                     releaseYear = releaseYear,
-                    score = score
+                    score = score,
+                    subCategory = subCategory
                 )
             )
         }
@@ -1924,6 +1941,7 @@ object JikanApiClient {
                       }
                       type
                       format
+                      countryOfOrigin
                       coverImage {
                         large
                         medium
@@ -2014,6 +2032,7 @@ object JikanApiClient {
                       }
                       type
                       format
+                      countryOfOrigin
                       coverImage {
                         large
                         medium

@@ -50,11 +50,9 @@ object AppUpdateChecker {
 
     private val gson = Gson()
 
-    private val okHttpClient = OkHttpClient.Builder()
+    private val okHttpClient = TmdbDnsHelper.newClientBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
         .build()
 
     suspend fun checkForUpdate(
@@ -64,7 +62,7 @@ object AppUpdateChecker {
             val request = Request.Builder()
                 .url(API_LATEST_RELEASE_URL)
                 .header("Accept", "application/vnd.github.v3+json")
-                .header("User-Agent", "LXTrackList-Android/$currentVersion")
+                .header("User-Agent", TmdbDnsHelper.userAgentForVersion(currentVersion))
                 .get()
                 .build()
 

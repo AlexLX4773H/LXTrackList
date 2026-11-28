@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lx.tracklist.data.model.MediaType
+import com.lx.tracklist.ui.components.LXDialog
 import com.lx.tracklist.ui.search.LanguageOption
 import com.lx.tracklist.ui.search.OriginalLanguageRegistry
 import com.lx.tracklist.ui.search.SearchCategory
@@ -73,15 +74,12 @@ fun OriginalLanguagePickerDialog(
         }
     }
 
-    // Check if user entered a custom code/name that is not matched by any existing language
+    // Offer "Use <code>" only when nothing matches and the query looks like a 2–3 letter ISO code
     val canAddCustom = remember(searchQuery, filteredLanguages) {
-        val q = searchQuery.trim()
-        q.isNotBlank() && filteredLanguages.none {
-            it.code.equals(q, ignoreCase = true) || it.displayName.equals(q, ignoreCase = true)
-        }
+        shouldOfferCustomLanguageCode(searchQuery, filteredLanguages)
     }
 
-    AlertDialog(
+    LXDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(
@@ -104,11 +102,12 @@ fun OriginalLanguagePickerDialog(
                         color = LXTextPrimary
                     )
                 }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(24.dp)) {
+                IconButton(onClick = onDismiss) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Close",
-                        tint = LXTextSecondary
+                        tint = LXTextSecondary,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
@@ -124,7 +123,7 @@ fun OriginalLanguagePickerDialog(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
-                    placeholder = { Text("Search or type custom code...", color = LXTextSecondary, fontSize = 14.sp) },
+                    placeholder = { Text("Search or type custom code...", color = LXTextSecondary, style = MaterialTheme.typography.titleSmall) },
                     leadingIcon = {
                         Icon(Icons.Default.Search, contentDescription = null, tint = LXTextSecondary)
                     },
@@ -172,7 +171,7 @@ fun OriginalLanguagePickerDialog(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(text = "🚫", fontSize = 16.sp)
+                                Text(text = "🚫", style = MaterialTheme.typography.titleMedium)
                                 Column {
                                     Text(
                                         text = "None (Unspecified)",
@@ -313,8 +312,7 @@ fun OriginalLanguagePickerDialog(
             TextButton(onClick = onDismiss) {
                 Text("Cancel", color = LXTextSecondary)
             }
-        },
-        containerColor = LXSurfaceElevated
+        }
     )
 }
 
@@ -339,7 +337,7 @@ private fun LanguageItemRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.weight(1f)
         ) {
-            Text(text = opt.flagEmoji, fontSize = 20.sp)
+            Text(text = opt.flagEmoji, style = MaterialTheme.typography.titleLarge)
             Column {
                 Text(
                     text = opt.displayName,
@@ -364,4 +362,13 @@ private fun LanguageItemRow(
             )
         }
     }
+}
+
+internal fun shouldOfferCustomLanguageCode(
+    query: String,
+    filteredLanguages: List<*>
+): Boolean {
+    if (filteredLanguages.isNotEmpty()) return false
+    val q = query.trim()
+    return q.length in 2..3 && q.all { it.isLetter() }
 }

@@ -122,10 +122,11 @@ class CustomCategoryTest {
         val webNovel = CustomCategory(name = "Web Novels", mediaType = MediaType.BOOK, isWatchType = false)
         val cats = listOf(ost, vn, webNovel)
 
+        // WRD-07: lowercase "to" in "Most Time to ..."
         assertEquals("Most Time Listened", SortOption.TIME_SPENT_DESC.getDisplayLabel(null, "Soundtracks", cats))
-        assertEquals("Most Time To Listen", SortOption.TIME_REMAINING_DESC.getDisplayLabel(null, "Soundtracks", cats))
+        assertEquals("Most Time to Listen", SortOption.TIME_REMAINING_DESC.getDisplayLabel(null, "Soundtracks", cats))
         assertEquals("Most Time Played", SortOption.TIME_SPENT_DESC.getDisplayLabel(null, "Visual Novels", cats))
-        assertEquals("Most Time To Play", SortOption.TIME_REMAINING_DESC.getDisplayLabel(null, "Visual Novels", cats))
+        assertEquals("Most Time to Play", SortOption.TIME_REMAINING_DESC.getDisplayLabel(null, "Visual Novels", cats))
         assertEquals("Most Relistened", LibrarySortOption.REWATCH_DESC.getDisplayLabel(null, "Soundtracks", cats))
         assertEquals("Most Replayed", LibrarySortOption.REWATCH_DESC.getDisplayLabel(null, "Visual Novels", cats))
         assertEquals("Most Time Read", LibrarySortOption.TIME_SPENT_DESC.getDisplayLabel(null, "Web Novels", cats))

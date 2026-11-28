@@ -7,9 +7,15 @@ enum class Priority(val displayName: String) {
 
     companion object {
         fun fromString(value: String): Priority {
-            return entries.firstOrNull { 
-                it.name.equals(value, ignoreCase = true) 
-            } ?: MEDIUM
+            val clean = value.trim()
+            return entries.firstOrNull {
+                it.name.equals(clean, ignoreCase = true)
+            } ?: when (clean) {
+                "0" -> LOW
+                "1" -> MEDIUM
+                "2" -> HIGH
+                else -> MEDIUM
+            }
         }
     }
 }

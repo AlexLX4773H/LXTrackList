@@ -89,11 +89,17 @@ enum class SearchEngine(val displayName: String, val buildUrl: (String) -> Strin
     )
 }
 
+internal fun isAcceptedCoverImageUrl(url: String): Boolean {
+    val clean = url.trim()
+    return clean.startsWith("http://", ignoreCase = true) ||
+        clean.startsWith("https://", ignoreCase = true)
+}
+
 class ImagePickerBridge(private val onImageSelected: (String) -> Unit) {
     @JavascriptInterface
     fun onImageClicked(url: String) {
-        if (url.isNotBlank() && (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("data:image/"))) {
-            onImageSelected(url)
+        if (isAcceptedCoverImageUrl(url)) {
+            onImageSelected(url.trim())
         }
     }
 }
@@ -164,7 +170,7 @@ fun CoverImageSearchDialog(
                             onValueChange = { searchQuery = it },
                             placeholder = { Text("Search images...", color = LXTextSecondary) },
                             singleLine = true,
-                            modifier = Modifier.weight(1f).height(50.dp),
+                            modifier = Modifier.weight(1f),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = LXPrimaryGreen,
                                 unfocusedBorderColor = LXBorder,
@@ -189,8 +195,7 @@ fun CoverImageSearchDialog(
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen, contentColor = LXBackgroundBlack),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.height(50.dp)
+                            shape = RoundedCornerShape(8.dp)
                         ) {
                             Icon(Icons.Default.Search, contentDescription = "Search", modifier = Modifier.size(18.dp))
                         }
@@ -213,7 +218,7 @@ fun CoverImageSearchDialog(
                                             webViewInstance?.loadUrl(currentWebUrl)
                                         }
                                     },
-                                    label = { Text(engine.displayName, fontSize = 11.sp) },
+                                    label = { Text(engine.displayName, style = MaterialTheme.typography.labelMedium) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = LXPrimaryGreen,
                                         selectedLabelColor = LXBackgroundBlack,
@@ -238,7 +243,7 @@ fun CoverImageSearchDialog(
                     ) {
                         Text(
                             text = "💡 Tap or hold any image below to preview and select it as cover art",
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                            style = MaterialTheme.typography.labelMedium,
                             color = LXPrimaryGreen
                         )
                     }
@@ -315,17 +320,23 @@ fun CoverImageSearchDialog(
                                 loadUrl(currentWebUrl)
                             }
                         },
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier.fillMaxSize(),
+                        onRelease = { webView ->
+                            webView.stopLoading()
+                            webView.destroy()
+                        }
                     )
                 }
 
                 // Candidate Image Selection Bar
                 if (candidateImageUrl != null) {
+                    val barShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .clip(barShape)
                             .background(LXSurfaceElevated)
-                            .border(width = 1.dp, color = LXPrimaryGreen, shape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp))
+                            .border(width = 1.dp, color = LXPrimaryGreen, shape = barShape)
                             .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
@@ -339,7 +350,7 @@ fun CoverImageSearchDialog(
                                     .size(54.dp)
                                     .clip(RoundedCornerShape(6.dp))
                                     .border(1.dp, LXBorder, RoundedCornerShape(6.dp))
-                                    .background(Color.Black),
+                                    .background(LXSurfaceVariant),
                                 contentAlignment = Alignment.Center
                             ) {
                                 AsyncImage(
@@ -360,7 +371,7 @@ fun CoverImageSearchDialog(
                                 )
                                 Text(
                                     text = candidateImageUrl ?: "",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = LXTextSecondary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
@@ -370,7 +381,7 @@ fun CoverImageSearchDialog(
 
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             TextButton(onClick = { candidateImageUrl = null }) {
-                                Text("Cancel", color = LXTextSecondary)
+                                Text("Clear Selection", color = LXTextSecondary)
                             }
 
                             Spacer(modifier = Modifier.width(6.dp))

@@ -2,11 +2,14 @@ package com.lx.tracklist.data.remote.mal
 
 import android.content.Context
 import android.util.Log
+import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaStatus
 import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.data.model.TrackingUnit
 import com.lx.tracklist.data.repository.ConflictStrategy
+import com.lx.tracklist.data.remote.SyncJobReadiness
+import com.lx.tracklist.data.remote.SyncResult
 import com.lx.tracklist.data.repository.MediaRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -14,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,9 +30,13 @@ import java.util.TimeZone
 
 data class MalSyncProgress(
     val isRunning: Boolean = false,
+    val profileId: Long? = null,
     val currentTitle: String = "",
     val completedCount: Int = 0,
     val totalCount: Int = 0,
+    val pendingCount: Int = 0,
+    val updatedCount: Int = 0,
+    val failedCount: Int = 0,
     val statusMessage: String? = null,
     val isCompleted: Boolean = false,
     val errorMessage: String? = null
@@ -90,19 +98,29 @@ object MalSyncManager {
     private val _syncState = MutableStateFlow(MalSyncProgress())
     val syncState: StateFlow<MalSyncProgress> = _syncState.asStateFlow()
 
+    private val _lastResult = MutableStateFlow<SyncResult?>(null)
+    val lastResult: StateFlow<SyncResult?> = _lastResult.asStateFlow()
+
     /**
      * Checks if a media entry is structurally eligible to be linked with MyAnimeList.
      */
-    fun canBeExternallyTracked(entry: MediaEntry): Boolean {
-        val src = entry.externalSource?.trim()?.uppercase(Locale.US)
+    fun canBeExternallyTracked(
+        mediaType: MediaType,
+        externalSource: String?,
+        externalId: String?
+    ): Boolean {
+        val src = externalSource?.trim()?.uppercase(Locale.US)
         val hasMalSource = src == "MAL" || src == "MYANIMELIST"
-        val hasValidId = !entry.externalId.isNullOrBlank() && entry.externalId.toLongOrNull() != null
-        val isSupportedType = entry.mediaType == MediaType.ANIME ||
-                              entry.mediaType == MediaType.MANGA ||
-                              entry.mediaType == MediaType.MANHWA ||
-                              (entry.mediaType == MediaType.BOOK && hasMalSource)
+        val hasValidId = !externalId.isNullOrBlank() && externalId.trim().toLongOrNull() != null
+        val isSupportedType = mediaType == MediaType.ANIME ||
+                              mediaType == MediaType.MANGA ||
+                              mediaType == MediaType.MANHWA ||
+                              (mediaType == MediaType.BOOK && hasMalSource)
         return hasMalSource && hasValidId && isSupportedType
     }
+
+    fun canBeExternallyTracked(entry: MediaEntry): Boolean =
+        canBeExternallyTracked(entry.mediaType, entry.externalSource, entry.externalId)
 
     /**
      * Checks if a media entry is enabled and eligible to be pushed to MyAnimeList.
@@ -110,6 +128,45 @@ object MalSyncManager {
      */
     fun isEligibleForMalSync(entry: MediaEntry): Boolean {
         return entry.isExternallyTracked && canBeExternallyTracked(entry)
+    }
+
+    data class BatchExternalTrackingPartition(
+        val eligibleIds: List<Long>,
+        val skippedCount: Int
+    )
+
+    fun partitionBatchExternalTracking(
+        entries: List<MediaEntry>,
+        enable: Boolean
+    ): BatchExternalTrackingPartition {
+        if (!enable) {
+            return BatchExternalTrackingPartition(
+                eligibleIds = entries.map { it.id },
+                skippedCount = 0
+            )
+        }
+        val eligibleIds = entries.filter { canBeExternallyTracked(it) }.map { it.id }
+        return BatchExternalTrackingPartition(
+            eligibleIds = eligibleIds,
+            skippedCount = (entries.size - eligibleIds.size).coerceAtLeast(0)
+        )
+    }
+
+    fun formatBatchExternalTrackingMessage(
+        updatedCount: Int,
+        skippedCount: Int,
+        enable: Boolean
+    ): String {
+        if (!enable) {
+            val noun = if (updatedCount == 1) "entry" else "entries"
+            return "Tracking disabled for $updatedCount $noun"
+        }
+        return if (skippedCount > 0) {
+            "Tracking enabled for $updatedCount • $skippedCount skipped (not linked to MAL)"
+        } else {
+            val noun = if (updatedCount == 1) "entry" else "entries"
+            "Tracking enabled for $updatedCount $noun"
+        }
     }
 
     /**
@@ -312,16 +369,25 @@ object MalSyncManager {
         repository: MediaRepository,
         strategy: ConflictStrategy = repository.getConflictStrategy(userId)
     ) {
-        if (_syncState.value.isRunning) return
+        synchronized(this) {
+            if (_syncState.value.isRunning) {
+                if (_syncState.value.profileId == userId) {
+                    return
+                } else {
+                    cancelSync(context)
+                }
+            }
+            _syncState.value = MalSyncProgress(
+                isRunning = true,
+                profileId = userId,
+                statusMessage = "Connecting to MyAnimeList..."
+            )
+        }
 
-        pullJob?.cancel()
         pullJob = scope.launch {
-            com.lx.tracklist.data.remote.SyncForegroundService.start(context)
+            val activeProfileName = repository.activeUser.value.takeIf { it.id == userId }?.name
+            com.lx.tracklist.data.remote.SyncForegroundService.start(context, activeProfileName)
             try {
-                _syncState.value = MalSyncProgress(
-                    isRunning = true,
-                    statusMessage = "Connecting to MyAnimeList..."
-                )
 
                 val pulledEntries = mutableListOf<MediaEntry>()
                 var animeCount = 0
@@ -334,6 +400,7 @@ object MalSyncManager {
                 var hasMore = true
 
                 while (hasMore) {
+                    coroutineContext.ensureActive()
                     val animeResponse = MalApiClient.getUserAnimeList(
                         context = context,
                         userId = userId,
@@ -344,31 +411,7 @@ object MalSyncManager {
                     val items = animeResponse.data ?: emptyList()
                     animeCount += items.size
                     for (item in items) {
-                        val node = item.node
-                        val listStatus = item.listStatus
-                        val entry = MediaEntry(
-                            userId = userId,
-                            title = node.title,
-                            alternateTitle = node.alternativeTitles?.en ?: node.alternativeTitles?.ja,
-                            mediaType = MediaType.ANIME,
-                            status = mapMalStatusToLx(listStatus?.status),
-                            score = listStatus?.score?.takeIf { it > 0 },
-                            externalScore = node.mean,
-                            externalScoreSource = "MAL",
-                            externalId = node.id.toString(),
-                            externalSource = "MAL",
-                            isExternallyTracked = true,
-                            coverImageUri = node.mainPicture?.large ?: node.mainPicture?.medium,
-                            currentEpisodes = listStatus?.numEpisodesWatched ?: 0,
-                            totalEpisodes = node.numEpisodes,
-                            isRewatching = listStatus?.isRewatching ?: false,
-                            rewatchCount = listStatus?.numTimesRewatched ?: 0,
-                            description = node.synopsis,
-                            tags = node.genres?.joinToString(", ") { it.name },
-                            airedStartDate = parseMalDateToMillis(node.startDate),
-                            airedEndDate = parseMalDateToMillis(node.endDate)
-                        )
-                        pulledEntries.add(entry)
+                        pulledEntries.add(mapMalAnimeItemToEntry(item, userId))
                     }
 
                     val nextUrl = animeResponse.paging?.next
@@ -386,6 +429,7 @@ object MalSyncManager {
                 hasMore = true
 
                 while (hasMore) {
+                    coroutineContext.ensureActive()
                     val mangaResponse = MalApiClient.getUserMangaList(
                         context = context,
                         userId = userId,
@@ -416,7 +460,12 @@ object MalSyncManager {
                     )
                 }
 
-                val (inserted, updated) = repository.importEntries(pulledEntries, strategy, targetUserId = userId)
+                val (inserted, updated) = repository.importEntries(
+                    entries = pulledEntries,
+                    strategy = strategy,
+                    targetUserId = userId,
+                    isAuthoritativePull = true
+                )
 
                 MalTokenStore(context).setLastSyncTimestamp(userId, System.currentTimeMillis())
 
@@ -437,13 +486,60 @@ object MalSyncManager {
                     isCompleted = true,
                     completedCount = pulledEntries.size,
                     totalCount = pulledEntries.size,
+                    pendingCount = 0,
+                    updatedCount = inserted + updated,
+                    failedCount = 0,
                     statusMessage = breakdown
                 )
+                val activeProfileName = repository.activeUser.value.takeIf { it.id == userId }?.name
+                _lastResult.value = SyncResult(
+                    finishedAt = System.currentTimeMillis(),
+                    updated = inserted + updated,
+                    failed = 0,
+                    skipped = 0,
+                    message = breakdown
+                )
+                com.lx.tracklist.util.NotificationHelper.showMalAccountSyncComplete(
+                    context = context,
+                    totalCount = pulledEntries.size,
+                    summaryMessage = breakdown,
+                    profileName = activeProfileName
+                )
+            } catch (e: CancellationException) {
+                val snap = _syncState.value
+                val activeProfileName = repository.activeUser.value.takeIf { it.id == userId }?.name
+                _syncState.value = MalSyncProgress(isRunning = false, statusMessage = "Sync canceled")
+                _lastResult.value = SyncJobReadiness.buildSyncResult(
+                    updated = snap.updatedCount,
+                    failed = snap.failedCount,
+                    total = snap.totalCount,
+                    isCancelled = true
+                )
+                com.lx.tracklist.util.NotificationHelper.showMalAccountSyncComplete(
+                    context = context,
+                    totalCount = snap.totalCount,
+                    isCancelled = true,
+                    profileName = activeProfileName
+                )
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "MAL full sync failed", e)
+                val msg = e.message ?: "Failed to pull data from MyAnimeList"
+                val activeProfileName = repository.activeUser.value.takeIf { it.id == userId }?.name
                 _syncState.value = MalSyncProgress(
                     isRunning = false,
-                    errorMessage = e.message ?: "Failed to pull data from MyAnimeList"
+                    errorMessage = msg
+                )
+                _lastResult.value = SyncResult(
+                    finishedAt = System.currentTimeMillis(),
+                    message = msg,
+                    isError = true
+                )
+                com.lx.tracklist.util.NotificationHelper.showMalAccountSyncComplete(
+                    context = context,
+                    totalCount = 0,
+                    errorMessage = msg,
+                    profileName = activeProfileName
                 )
             } finally {
                 com.lx.tracklist.data.remote.SyncForegroundService.checkAndStop(context)
@@ -452,41 +548,112 @@ object MalSyncManager {
     }
 
     fun cancelSync(context: Context? = null) {
-        pullJob?.cancel()
+        val job = pullJob
         pullJob = null
+        val wasRunning = _syncState.value.isRunning || job?.isActive == true
+        job?.cancel()
+        if (!wasRunning) return
         _syncState.value = MalSyncProgress(isRunning = false, statusMessage = "Sync canceled")
-        val ctx = context ?: com.lx.tracklist.LXApplication.instance
-        com.lx.tracklist.data.remote.SyncForegroundService.checkAndStop(ctx)
+        _lastResult.value = SyncJobReadiness.buildSyncResult(isCancelled = true)
+        val ctx = context ?: runCatching { com.lx.tracklist.LXApplication.instance }.getOrNull()
+        if (ctx != null) {
+            com.lx.tracklist.data.remote.SyncForegroundService.checkAndStop(ctx)
+        }
     }
 
     /**
-     * Maps a MAL v2 manga-list item into a local [MediaEntry], preserving Light Novel
-     * identity (`MediaType.BOOK` + `"Light Novel"` subcategory) when `node.mediaType`
-     * indicates a novel.
+     * Maps a MAL v2 anime-list item into a local [MediaEntry].
+     * Anime movies stay `MediaType.ANIME` (so MAL live tracking remains supported)
+     * and receive the `"Movie"` tag when missing.
+     */
+    internal fun mapMalAnimeItemToEntry(item: MalAnimeListItem, userId: Long): MediaEntry {
+        val node = item.node
+        val listStatus = item.listStatus
+        val baseTags = node.genres?.map { it.name.trim() }?.filter { it.isNotBlank() }.orEmpty()
+        val isMovie = node.mediaType.equals("movie", ignoreCase = true)
+        val allTags = if (isMovie && baseTags.none { it.equals("Movie", ignoreCase = true) }) {
+            listOf("Movie") + baseTags
+        } else {
+            baseTags
+        }
+        val avgEpMinutes = node.averageEpisodeDuration?.takeIf { it > 0 }?.let {
+            ((it + 30) / 60).coerceAtLeast(1)
+        }
+        val studiosStr = node.studios
+            ?.mapNotNull { it.name.trim().takeIf { name -> name.isNotBlank() } }
+            ?.distinct()
+            ?.joinToString(", ")
+            ?.takeIf { it.isNotBlank() }
+
+        return MediaEntry(
+            userId = userId,
+            title = node.title,
+            alternateTitle = formatMalAlternativeTitles(node.alternativeTitles, node.title),
+            creator = studiosStr,
+            mediaType = MediaType.ANIME,
+            status = mapMalStatusToLx(listStatus?.status),
+            score = listStatus?.score?.takeIf { it > 0 },
+            externalScore = node.mean,
+            externalScoreSource = if (node.mean != null) ExternalSources.MAL else null,
+            externalId = node.id.toString(),
+            externalSource = ExternalSources.MAL,
+            isExternallyTracked = true,
+            coverImageUri = node.mainPicture?.large ?: node.mainPicture?.medium,
+            currentEpisodes = listStatus?.numEpisodesWatched ?: 0,
+            totalEpisodes = node.numEpisodes,
+            episodeLengthMinutes = avgEpMinutes,
+            isAiring = node.status.equals("currently_airing", ignoreCase = true),
+            isRewatching = listStatus?.isRewatching ?: false,
+            rewatchCount = listStatus?.numTimesRewatched ?: 0,
+            description = node.synopsis,
+            tags = allTags.joinToString(", ").takeIf { it.isNotBlank() },
+            airedStartDate = parseMalDateToMillis(node.startDate),
+            airedEndDate = parseMalDateToMillis(node.endDate)
+        )
+    }
+
+    /**
+     * Maps a MAL v2 manga-list item into a local [MediaEntry], mapping:
+     * - `manhwa` / `oel` -> `MediaType.MANHWA`
+     * - `light_novel` / `novel` -> `MediaType.BOOK` + `"Light Novel"` subcategory
+     * - all other manga types -> `MediaType.MANGA`
      */
     internal fun mapMalMangaItemToEntry(item: MalMangaListItem, userId: Long): MediaEntry {
         val node = item.node
         val listStatus = item.listStatus
+        val normalizedType = node.mediaType?.trim()?.lowercase(Locale.ROOT)
         val isLightNovel = MediaEntry.isLightNovelTypeToken(node.mediaType)
+        val targetMediaType = when {
+            isLightNovel -> MediaType.BOOK
+            normalizedType == "manhwa" || normalizedType == "oel" -> MediaType.MANHWA
+            else -> MediaType.MANGA
+        }
+        val targetUnit = if (node.numVolumes > 0 && node.numChapters <= 0) {
+            TrackingUnit.VOLUMES
+        } else {
+            TrackingUnit.CHAPTERS
+        }
         return MediaEntry(
             userId = userId,
             title = node.title,
-            alternateTitle = node.alternativeTitles?.en ?: node.alternativeTitles?.ja,
-            mediaType = if (isLightNovel) MediaType.BOOK else MediaType.MANGA,
+            alternateTitle = formatMalAlternativeTitles(node.alternativeTitles, node.title),
+            creator = formatMalAuthors(node.authors),
+            mediaType = targetMediaType,
             subCategory = if (isLightNovel) "Light Novel" else null,
             status = mapMalStatusToLx(listStatus?.status),
             score = listStatus?.score?.takeIf { it > 0 },
             externalScore = node.mean,
-            externalScoreSource = "MAL",
+            externalScoreSource = if (node.mean != null) ExternalSources.MAL else null,
             externalId = node.id.toString(),
-            externalSource = "MAL",
+            externalSource = ExternalSources.MAL,
             isExternallyTracked = true,
             coverImageUri = node.mainPicture?.large ?: node.mainPicture?.medium,
             currentVolumes = listStatus?.numVolumesRead ?: 0,
             totalVolumes = node.numVolumes,
             currentChapters = listStatus?.numChaptersRead ?: 0,
             totalChapters = node.numChapters,
-            trackingUnit = TrackingUnit.CHAPTERS,
+            trackingUnit = targetUnit,
+            isAiring = node.status.equals("currently_publishing", ignoreCase = true),
             isRewatching = listStatus?.isRereading ?: false,
             rewatchCount = listStatus?.numTimesReread ?: 0,
             description = node.synopsis,
@@ -494,6 +661,30 @@ object MalSyncManager {
             airedStartDate = parseMalDateToMillis(node.startDate),
             airedEndDate = parseMalDateToMillis(node.endDate)
         )
+    }
+
+    private fun formatMalAlternativeTitles(
+        alts: MalAlternativeTitles?,
+        primaryTitle: String
+    ): String? {
+        if (alts == null) return null
+        return (listOfNotNull(alts.en, alts.ja) + alts.synonyms.orEmpty())
+            .map { it.trim() }
+            .filter { it.isNotBlank() && !it.equals(primaryTitle, ignoreCase = true) }
+            .distinct()
+            .joinToString("\n")
+            .takeIf { it.isNotBlank() }
+    }
+
+    private fun formatMalAuthors(authors: List<MalAuthorEdge>?): String? {
+        if (authors.isNullOrEmpty()) return null
+        return authors.mapNotNull { edge ->
+            val person = edge.node ?: return@mapNotNull null
+            listOfNotNull(
+                person.firstName?.trim()?.takeIf { it.isNotBlank() },
+                person.lastName?.trim()?.takeIf { it.isNotBlank() }
+            ).joinToString(" ").trim().takeIf { it.isNotBlank() }
+        }.distinct().joinToString(", ").takeIf { it.isNotBlank() }
     }
 
     private fun parseMalDateToMillis(dateStr: String?): Long? {

@@ -2,6 +2,7 @@ package com.lx.tracklist.ui.settings
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,14 +41,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lx.tracklist.data.remote.ApiKeyState
+import com.lx.tracklist.util.ExternalLinkHelper
 import com.lx.tracklist.data.remote.GameApiConfig
 import com.lx.tracklist.data.remote.GoogleBooksConfig
 import com.lx.tracklist.data.remote.IgdbApiClient
@@ -77,8 +81,7 @@ fun SyncJobsApiKeysSection(
             text = "API KEYS",
             style = MaterialTheme.typography.labelSmall.copy(
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 1.sp,
-                fontSize = 11.sp
+                letterSpacing = 1.sp
             ),
             color = colors.primary,
             modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 2.dp)
@@ -161,7 +164,7 @@ private fun MediaAndBooksApiKeysCard(
             ) {
                 Text(
                     text = TmdbConfig.ATTRIBUTION_TEXT,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                    style = MaterialTheme.typography.labelMedium,
                     color = colors.textSecondary
                 )
             }
@@ -352,7 +355,7 @@ fun GameSettingsCard(
             ) {
                 Text(
                     text = "${GameApiConfig.IGDB_ATTRIBUTION_TEXT} • ${GameApiConfig.RAWG_ATTRIBUTION_TEXT}",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                    style = MaterialTheme.typography.labelMedium,
                     color = colors.textSecondary
                 )
             }
@@ -410,7 +413,7 @@ fun GameSettingsCard(
                         ),
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Text("Save", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Save", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold))
                     }
 
                     if (igdbClientIdState == ApiKeyState.CUSTOM || igdbClientSecretState == ApiKeyState.CUSTOM) {
@@ -426,7 +429,7 @@ fun GameSettingsCard(
                             border = BorderStroke(1.dp, colors.error.copy(alpha = 0.5f)),
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            Text("Clear", fontSize = 12.sp)
+                            Text("Clear", style = MaterialTheme.typography.bodySmall)
                         }
                     }
 
@@ -458,9 +461,9 @@ fun GameSettingsCard(
                         if (isTestingIgdb) {
                             CircularProgressIndicator(color = colors.primary, modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Testing...", fontSize = 12.sp)
+                            Text("Testing...", style = MaterialTheme.typography.bodySmall)
                         } else {
-                            Text("Test", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Test", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
                         }
                     }
                 }
@@ -468,7 +471,7 @@ fun GameSettingsCard(
                 if (igdbTestResult != null) {
                     Text(
                         text = igdbTestResult.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                        style = MaterialTheme.typography.labelMedium,
                         color = if (isIgdbTestSuccess) colors.success else colors.error
                     )
                 }
@@ -513,7 +516,7 @@ fun GameSettingsCard(
                         ),
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Text("Save", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Save", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold))
                     }
 
                     if (rawgKeyState == ApiKeyState.CUSTOM) {
@@ -528,7 +531,7 @@ fun GameSettingsCard(
                             border = BorderStroke(1.dp, colors.error.copy(alpha = 0.5f)),
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            Text("Clear", fontSize = 12.sp)
+                            Text("Clear", style = MaterialTheme.typography.bodySmall)
                         }
                     }
 
@@ -557,9 +560,9 @@ fun GameSettingsCard(
                         if (isTestingRawg) {
                             CircularProgressIndicator(color = colors.info, modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Testing...", fontSize = 12.sp)
+                            Text("Testing...", style = MaterialTheme.typography.bodySmall)
                         } else {
-                            Text("Test", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Test", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
                         }
                     }
                 }
@@ -567,7 +570,7 @@ fun GameSettingsCard(
                 if (rawgTestResult != null) {
                     Text(
                         text = rawgTestResult.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                        style = MaterialTheme.typography.labelMedium,
                         color = if (isRawgTestSuccess) colors.success else colors.error
                     )
                 }
@@ -616,7 +619,7 @@ fun GameSettingsCard(
                         ),
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Text("Save", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Save", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold))
                     }
 
                     if (steamGridKeyState == ApiKeyState.CUSTOM) {
@@ -631,7 +634,7 @@ fun GameSettingsCard(
                             border = BorderStroke(1.dp, colors.error.copy(alpha = 0.5f)),
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            Text("Clear", fontSize = 12.sp)
+                            Text("Clear", style = MaterialTheme.typography.bodySmall)
                         }
                     }
 
@@ -660,9 +663,9 @@ fun GameSettingsCard(
                         if (isTestingSteamGrid) {
                             CircularProgressIndicator(color = colors.scoreGold, modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Testing...", fontSize = 12.sp)
+                            Text("Testing...", style = MaterialTheme.typography.bodySmall)
                         } else {
-                            Text("Test", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                            Text("Test", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold))
                         }
                     }
                 }
@@ -670,7 +673,7 @@ fun GameSettingsCard(
                 if (steamGridTestResult != null) {
                     Text(
                         text = steamGridTestResult.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                        style = MaterialTheme.typography.labelMedium,
                         color = if (isSteamGridTestSuccess) colors.success else colors.error
                     )
                 }
@@ -729,7 +732,7 @@ private fun ApiKeyInputField(
                     } else {
                         "Enter $label"
                     },
-                    fontSize = 12.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -790,7 +793,7 @@ private fun KeySaveClearRow(
             ),
             shape = RoundedCornerShape(8.dp)
         ) {
-            Text("Save", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("Save", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold))
         }
 
         if (hasCustomOverride) {
@@ -800,18 +803,94 @@ private fun KeySaveClearRow(
                 border = BorderStroke(1.dp, colors.error.copy(alpha = 0.5f)),
                 shape = RoundedCornerShape(8.dp)
             ) {
-                Text("Clear", fontSize = 12.sp)
+                Text("Clear", style = MaterialTheme.typography.bodySmall)
             }
         }
 
         if (feedback != null) {
             Text(
                 text = feedback,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                style = MaterialTheme.typography.labelMedium,
                 color = colors.success,
                 modifier = Modifier.weight(1f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/**
+ * Displays clickable attribution backlinks for IGDB and RAWG (required by RAWG terms).
+ */
+@Composable
+fun GameAttributionBanner(
+    modifier: Modifier = Modifier,
+    containerColor: Color = LocalLXColors.current.surfaceElevated
+) {
+    val colors = LocalLXColors.current
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    val secondaryColor = colors.textSecondary.copy(alpha = 0.8f)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(containerColor)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Default.SportsEsports,
+            contentDescription = null,
+            tint = colors.primary,
+            modifier = Modifier.size(16.dp)
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(
+                text = "Game data from ",
+                style = MaterialTheme.typography.bodySmall,
+                color = secondaryColor
+            )
+            Text(
+                text = "IGDB",
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    textDecoration = TextDecoration.Underline
+                ),
+                color = colors.primary,
+                modifier = Modifier.clickable {
+                    ExternalLinkHelper.openUrlSafely(
+                        com.lx.tracklist.data.remote.GameApiConfig.IGDB_SITE_URL,
+                        uriHandler,
+                        context
+                    )
+                }
+            )
+            Text(
+                text = " and ",
+                style = MaterialTheme.typography.bodySmall,
+                color = secondaryColor
+            )
+            Text(
+                text = "RAWG",
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontWeight = FontWeight.SemiBold,
+                    textDecoration = TextDecoration.Underline
+                ),
+                color = colors.info,
+                modifier = Modifier.clickable {
+                    ExternalLinkHelper.openUrlSafely(
+                        com.lx.tracklist.data.remote.GameApiConfig.RAWG_SITE_URL,
+                        uriHandler,
+                        context
+                    )
+                }
             )
         }
     }

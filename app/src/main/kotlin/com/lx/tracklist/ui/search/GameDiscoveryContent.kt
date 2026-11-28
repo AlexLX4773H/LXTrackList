@@ -33,6 +33,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,6 +47,8 @@ import com.lx.tracklist.ui.theme.LXPrimaryGreen
 import com.lx.tracklist.ui.theme.LXSurfaceElevated
 import com.lx.tracklist.ui.theme.LXTextPrimary
 import com.lx.tracklist.ui.theme.LXTextSecondary
+import com.lx.tracklist.util.formatFilterCountSuffix
+import com.lx.tracklist.util.formatIncludeExcludeOrDefault
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -68,8 +71,6 @@ fun GameDiscoveryContent(
     onOpenPlatforms: () -> Unit = {},
     onRemoveIncludedPlatform: (String) -> Unit = {},
     onRemoveExcludedPlatform: (String) -> Unit = {},
-    selectedLanguages: Set<String> = emptySet(),
-    onOpenLanguages: () -> Unit = {},
     adultMode: AdultMode,
     onAdultModeChange: (AdultMode) -> Unit,
     onApply: () -> Unit
@@ -90,16 +91,18 @@ fun GameDiscoveryContent(
         ) {
             ContentDiscoveryMode.entries.forEach { mode ->
                 val isSelected = selectedGameMode == mode
+                val cardShape = RoundedCornerShape(8.dp)
                 Surface(
                     modifier = Modifier
                         .weight(1f)
+                        .clip(cardShape)
                         .clickable { onSelectGameMode(mode) },
                     color = if (isSelected) LXPrimaryGreen.copy(alpha = 0.2f) else LXSurfaceElevated,
                     border = BorderStroke(
                         width = if (isSelected) 1.5.dp else 1.dp,
                         color = if (isSelected) LXPrimaryGreen else LXBorder
                     ),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = cardShape
                 ) {
                     Row(
                         modifier = Modifier
@@ -110,14 +113,13 @@ fun GameDiscoveryContent(
                     ) {
                         Text(
                             text = mode.iconEmoji,
-                            fontSize = 14.sp
+                            style = MaterialTheme.typography.titleSmall
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = mode.displayName,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 12.sp
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                             ),
                             color = if (isSelected) LXPrimaryGreen else LXTextPrimary
                         )
@@ -158,8 +160,8 @@ fun GameDiscoveryContent(
                         FilterChip(
                             selected = isSelected,
                             onClick = { onSelectGameSort(sort) },
-                            label = { Text(sort.displayName, fontSize = 11.sp) },
-                            modifier = Modifier.height(30.dp),
+                            label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
+                            modifier = Modifier.height(32.dp),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
                                 selectedLabelColor = LXPrimaryGreen,
@@ -208,16 +210,17 @@ fun GameDiscoveryContent(
 
                         Column {
                             Text(
-                                text = "Select & Exclude Tags",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp),
+                                text = DISCOVERY_TAGS_CARD_TITLE,
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                 color = LXTextPrimary
                             )
                             Text(
-                                text = if (gameIncludedTags.isEmpty() && gameExcludedTags.isEmpty())
-                                    "Filter by game genres"
-                                else
-                                    "${gameIncludedTags.size} included (✓) • ${gameExcludedTags.size} excluded (✕)",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                text = formatIncludeExcludeOrDefault(
+                                    gameIncludedTags.size,
+                                    gameExcludedTags.size,
+                                    "OR within IGDB genres (RAWG approximates VN/Click->Adv, Music->Casual)"
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
                                 color = if (gameIncludedTags.isNotEmpty() || gameExcludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
                             )
                         }
@@ -299,22 +302,17 @@ fun GameDiscoveryContent(
                         Column {
                             Text(
                                 text = "Platforms",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                 color = LXTextPrimary
                             )
-                            val subtitle = when {
-                                gameIncludedPlatforms.isEmpty() && gameExcludedPlatforms.isEmpty() ->
-                                    "Filter by platforms (PC, Switch, PS...)"
-                                gameIncludedPlatforms.isNotEmpty() && gameExcludedPlatforms.isNotEmpty() ->
-                                    "${gameIncludedPlatforms.size} included (OR) • ${gameExcludedPlatforms.size} excluded"
-                                gameIncludedPlatforms.isNotEmpty() ->
-                                    "${gameIncludedPlatforms.size} included (OR condition)"
-                                else ->
-                                    "${gameExcludedPlatforms.size} excluded"
-                            }
+                            val subtitle = formatIncludeExcludeOrDefault(
+                                gameIncludedPlatforms.size,
+                                gameExcludedPlatforms.size,
+                                "Filter by platforms (PC, Switch, PS...)"
+                            )
                             Text(
                                 text = subtitle,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                style = MaterialTheme.typography.labelMedium,
                                 color = if (gameIncludedPlatforms.isNotEmpty() || gameExcludedPlatforms.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
                             )
                         }
@@ -376,20 +374,21 @@ fun GameDiscoveryContent(
                 ContentDiscoveryMode.BY_YEAR -> "Discover Games $yearStr".trim()
                 ContentDiscoveryMode.MOST_POPULAR -> "Discover Most Popular Games"
             }
-            val tagsText = when {
-                gameIncludedTags.isNotEmpty() || gameExcludedTags.isNotEmpty() -> " (+${gameIncludedTags.size}/-${gameExcludedTags.size})"
-                else -> ""
-            }
-            val platformsText = when {
-                gameIncludedPlatforms.isNotEmpty() || gameExcludedPlatforms.isNotEmpty() -> " (+${gameIncludedPlatforms.size}/-${gameExcludedPlatforms.size} plat)"
-                else -> ""
-            }
-            val adultText = when (adultMode) {
-                AdultMode.OFF -> ""
-                AdultMode.INCLUDE -> " • Incl 18+"
-                AdultMode.ONLY -> " • 18+ Only"
-            }
+            val tagsText = formatFilterCountSuffix(gameIncludedTags.size, gameExcludedTags.size)
+            val platformsText = formatFilterCountSuffix(gameIncludedPlatforms.size, gameExcludedPlatforms.size, unit = "plat")
+            val adultText = AdultMode.formatApplySuffix(adultMode)
+            val activeFilters = gameIncludedTags.size + gameExcludedTags.size +
+                gameIncludedPlatforms.size + gameExcludedPlatforms.size +
+                (if (adultMode != AdultMode.OFF) 1 else 0) +
+                (if (selectedGameMode == ContentDiscoveryMode.BY_YEAR) 1 else 0)
 
+            Text(
+                text = "$modeText$tagsText$platformsText$adultText",
+                style = MaterialTheme.typography.bodySmall,
+                color = LXTextSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
             Button(
                 onClick = onApply,
                 colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen),
@@ -399,9 +398,11 @@ fun GameDiscoveryContent(
                     .height(42.dp)
             ) {
                 Text(
-                    text = "$modeText$tagsText$platformsText$adultText",
+                    text = formatDiscoverApplyLabel(activeFilters),
                     fontWeight = FontWeight.Bold,
-                    color = Color.Black
+                    color = com.lx.tracklist.ui.theme.LXOnAccent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

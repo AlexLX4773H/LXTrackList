@@ -22,11 +22,9 @@ object AppUpdateDownloader {
 
     private const val TAG = "AppUpdateDownloader"
 
-    private val downloadClient = OkHttpClient.Builder()
+    private val downloadClient = TmdbDnsHelper.newClientBuilder()
         .connectTimeout(30, TimeUnit.SECONDS)
         .readTimeout(60, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
         .build()
 
     fun canRequestPackageInstalls(context: Context): Boolean {
@@ -60,7 +58,7 @@ object AppUpdateDownloader {
         try {
             val request = Request.Builder()
                 .url(downloadUrl)
-                .header("User-Agent", "LXTrackList-Android/$version")
+                .header("User-Agent", TmdbDnsHelper.userAgentForVersion(version))
                 .header("Accept", "application/octet-stream, application/vnd.android.package-archive, */*")
                 .get()
                 .build()

@@ -196,6 +196,12 @@ interface MediaEntryDao {
     @Query("UPDATE media_entries SET customCategory = NULL, updatedAt = :updatedAt WHERE userId = :userId AND customCategory = :name COLLATE NOCASE")
     suspend fun clearCustomCategory(userId: Long, name: String, updatedAt: Long)
 
+    @Query("UPDATE media_entries SET subCategory = NULL, updatedAt = :updatedAt WHERE userId = :userId AND mediaType = :mediaType AND (customCategory IS NULL OR customCategory = '') AND subCategory = :name COLLATE NOCASE")
+    suspend fun clearSubCategoryForBuiltIn(userId: Long, mediaType: MediaType, name: String, updatedAt: Long)
+
+    @Query("UPDATE media_entries SET subCategory = NULL, updatedAt = :updatedAt WHERE userId = :userId AND customCategory = :customCategory COLLATE NOCASE AND subCategory = :name COLLATE NOCASE")
+    suspend fun clearSubCategoryForCustom(userId: Long, customCategory: String, name: String, updatedAt: Long)
+
     @Query("DELETE FROM media_entries WHERE userId = :userId AND customCategory = :name COLLATE NOCASE")
     suspend fun deleteByCustomCategory(userId: Long, name: String)
 

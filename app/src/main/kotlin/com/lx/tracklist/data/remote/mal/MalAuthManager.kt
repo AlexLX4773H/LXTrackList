@@ -32,7 +32,7 @@ object MalAuthManager {
 
     val authEvents = MutableSharedFlow<MalAuthResult>(extraBufferCapacity = 5)
 
-    private val httpClient = OkHttpClient.Builder()
+    private val httpClient = com.lx.tracklist.data.remote.TmdbDnsHelper.newClientBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
         .build()
@@ -58,7 +58,7 @@ object MalAuthManager {
     fun startOAuth(context: Context, userId: Long): Result<Unit> {
         val clientId = getClientId()
         if (clientId.isBlank()) {
-            return Result.failure(IllegalStateException("MAL_CLIENT_ID is not configured in .env"))
+            return Result.failure(IllegalStateException("MyAnimeList login isn't available in this build (missing client ID)."))
         }
 
         val codeVerifier = generateCodeVerifier()

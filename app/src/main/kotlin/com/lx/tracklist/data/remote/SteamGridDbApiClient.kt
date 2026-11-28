@@ -19,7 +19,8 @@ object SteamGridDbApiClient {
 
     private val gson = Gson()
     private val httpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        TmdbDnsHelper.newClientBuilder()
+            .addInterceptor(HostRateLimitInterceptor())
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .build()

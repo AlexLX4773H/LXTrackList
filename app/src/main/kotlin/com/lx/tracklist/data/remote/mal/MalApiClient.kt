@@ -5,6 +5,7 @@ import android.util.Log
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.lx.tracklist.data.remote.HostRateLimitInterceptor
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -17,7 +18,8 @@ object MalApiClient {
     private const val TAG = "MalApiClient"
     private const val BASE_URL = "https://api.myanimelist.net/v2"
 
-    private val httpClient = OkHttpClient.Builder()
+    private val httpClient = com.lx.tracklist.data.remote.TmdbDnsHelper.newClientBuilder()
+        .addInterceptor(HostRateLimitInterceptor())
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
@@ -201,7 +203,8 @@ object MalApiClient {
         limit: Int = 100
     ): Result<MalAnimeListResponse> = withContext(Dispatchers.IO) {
         val fields = "list_status{num_episodes_watched,score,status,is_rewatching,num_times_rewatched,updated_at}," +
-                     "num_episodes,start_date,end_date,alternative_titles,genres,synopsis,mean"
+                     "num_episodes,start_date,end_date,alternative_titles,genres,synopsis,mean," +
+                     "media_type,studios,average_episode_duration,status"
 
         var url = "$BASE_URL/users/@me/animelist?fields=$fields&limit=$limit&offset=$offset&nsfw=true"
         if (!status.isNullOrBlank()) {
@@ -236,7 +239,8 @@ object MalApiClient {
         limit: Int = 100
     ): Result<MalMangaListResponse> = withContext(Dispatchers.IO) {
         val fields = "list_status{num_volumes_read,num_chapters_read,score,status,is_rereading,num_times_reread,updated_at}," +
-                     "num_volumes,num_chapters,start_date,end_date,alternative_titles,genres,synopsis,mean,media_type"
+                     "num_volumes,num_chapters,start_date,end_date,alternative_titles,genres,synopsis,mean," +
+                     "media_type,authors{first_name,last_name},status"
 
         var url = "$BASE_URL/users/@me/mangalist?fields=$fields&limit=$limit&offset=$offset&nsfw=true"
         if (!status.isNullOrBlank()) {

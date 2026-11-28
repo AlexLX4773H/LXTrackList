@@ -5,6 +5,7 @@ import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.data.model.RelatedMediaItem
 import com.lx.tracklist.ui.search.AdultMode
@@ -17,6 +18,7 @@ import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.URLEncoder
 import java.net.UnknownHostException
+import java.text.Normalizer
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -42,7 +44,7 @@ data class TmdbMediaDetails(
     val synopsis: String? = null,
     val isAiring: Boolean? = null,
     val externalScore: Float? = null,
-    val externalScoreSource: String = "TMDB",
+    val externalScoreSource: String? = null,
     val type: String? = null, // "Movie" or "TV"
     val imdbId: String? = null,
     val sourceProvider: String = "TMDB",
@@ -53,6 +55,7 @@ data class TmdbMediaDetails(
     val studios: List<String> = emptyList(),
     val publishers: List<String> = emptyList(),
     val airedEpisodes: Int? = null,
+    val nextAiringEpoch: Long? = null,
     val directors: List<String> = emptyList(),
     val creators: List<String> = emptyList()
 ) {
@@ -140,7 +143,9 @@ data class TmdbSearchResult(
     val voteAverage: Float? = null,
     val isMovie: Boolean,
     val isAdult: Boolean = false,
-    val originalLanguage: String? = null
+    val originalLanguage: String? = null,
+    val genreIds: List<Int> = emptyList(),
+    val popularity: Float? = null
 ) {
     val webUrl: String
         get() = if (isMovie) "https://www.themoviedb.org/movie/$tmdbId" else "https://www.themoviedb.org/tv/$tmdbId"
@@ -164,11 +169,10 @@ object TmdbApiClient {
     private var preferredBaseUrl: String = DEFAULT_BASE_URL
 
     private fun buildDefaultClient(): OkHttpClient {
-        return OkHttpClient.Builder()
+        return TmdbDnsHelper.newClientBuilder()
+            .addInterceptor(HostRateLimitInterceptor())
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
             .build()
     }
 
@@ -179,12 +183,11 @@ object TmdbApiClient {
     fun initWithDoH(context: Context) {
         try {
             val dohResolver = TmdbDnsHelper.createDoHResolver(context)
-            okHttpClient = OkHttpClient.Builder()
+            okHttpClient = TmdbDnsHelper.newClientBuilder()
                 .dns(dohResolver)
+                .addInterceptor(HostRateLimitInterceptor())
                 .connectTimeout(15, TimeUnit.SECONDS)
                 .readTimeout(15, TimeUnit.SECONDS)
-                .followRedirects(true)
-                .followSslRedirects(true)
                 .build()
             Log.i(TAG, "Initialized TMDB OkHttpClient with DNS-over-HTTPS resolver")
         } catch (e: Exception) {
@@ -247,6 +250,52 @@ object TmdbApiClient {
         if (path.isNullOrBlank()) return null
         val cleanPath = if (path.startsWith("/")) path else "/$path"
         return "$IMAGE_BASE_URL/$size$cleanPath"
+    }
+
+    internal fun parseTmdbSearchItem(item: JsonObject, isMovie: Boolean): TmdbSearchResult? {
+        val id = item.get("id")?.takeIf { !it.isJsonNull }?.asLong ?: return null
+        val titleKey = if (isMovie) "title" else "name"
+        val origTitleKey = if (isMovie) "original_title" else "original_name"
+        val dateKey = if (isMovie) "release_date" else "first_air_date"
+
+        val itemTitle = item.get(titleKey)?.takeIf { !it.isJsonNull }?.asString
+            ?: item.get(origTitleKey)?.takeIf { !it.isJsonNull }?.asString ?: "Untitled"
+        val origTitle = item.get(origTitleKey)?.takeIf { !it.isJsonNull }?.asString
+        val posterPath = item.get("poster_path")?.takeIf { !it.isJsonNull }?.asString
+        val backdropPath = item.get("backdrop_path")?.takeIf { !it.isJsonNull }?.asString
+        val posterUrl = buildImageUrl(posterPath) ?: buildImageUrl(backdropPath)
+        val backdropUrl = buildImageUrl(backdropPath, BACKDROP_SIZE)
+        val dateStr = item.get(dateKey)?.takeIf { !it.isJsonNull }?.asString
+        val releaseDate = parseDateString(dateStr)
+        val releaseYear = dateStr?.take(4)?.takeIf { it.length == 4 && it.all { c -> c.isDigit() } }
+        val voteAvg = item.get("vote_average")?.takeIf { !it.isJsonNull }?.asFloat?.takeIf { it > 0f }
+        val popularity = item.get("popularity")?.takeIf { !it.isJsonNull }?.asFloat
+        val overview = item.get("overview")?.takeIf { !it.isJsonNull }?.asString?.trim()?.ifBlank { null }
+        val isAdult = item.get("adult")?.takeIf { !it.isJsonNull }?.asBoolean ?: false
+        val rawOrigLang = item.get("original_language")?.takeIf { !it.isJsonNull }?.asString?.trim()?.ifBlank { null }
+        val origLang = com.lx.tracklist.ui.search.OriginalLanguageRegistry.normalizeToIso6391(rawOrigLang)
+        val genreIds = item.get("genre_ids")
+            ?.takeIf { it.isJsonArray }
+            ?.asJsonArray
+            ?.mapNotNull { el -> el.takeIf { !it.isJsonNull }?.asInt }
+            ?: emptyList()
+
+        return TmdbSearchResult(
+            tmdbId = id,
+            title = itemTitle,
+            originalTitle = origTitle,
+            posterUrl = posterUrl,
+            backdropUrl = backdropUrl,
+            overview = overview,
+            releaseDate = releaseDate,
+            releaseYear = releaseYear,
+            voteAverage = voteAvg,
+            isMovie = isMovie,
+            isAdult = isAdult,
+            originalLanguage = origLang,
+            genreIds = genreIds,
+            popularity = popularity
+        )
     }
 
     private fun buildRequest(url: String, token: String): Request {
@@ -318,10 +367,42 @@ object TmdbApiClient {
             val jsonObject = gson.fromJson(bodyString, JsonObject::class.java)
                 ?: return Result.failure(Exception("Empty JSON response for movie #$tmdbId"))
 
-            Result.success(parseMovieDetails(jsonObject, tmdbId))
+            val collectionId = jsonObject.optJsonObject("belongs_to_collection")
+                ?.get("id")?.takeIf { !it.isJsonNull }?.asLong
+            val collectionParts = if (collectionId != null && collectionId > 0) {
+                fetchCollectionPartsInternal(collectionId, token, baseUrl)
+            } else {
+                emptyList()
+            }
+
+            Result.success(parseMovieDetails(jsonObject, tmdbId, collectionParts))
         } catch (e: Exception) {
             Log.e(TAG, "Exception fetching TMDB movie #$tmdbId", e)
             Result.failure(e)
+        }
+    }
+
+    private fun fetchCollectionPartsInternal(
+        collectionId: Long,
+        token: String,
+        baseUrl: String
+    ): List<JsonObject> {
+        return try {
+            val collectionEndpoint = "${baseUrl.trimEnd('/')}/collection/$collectionId"
+            val colReq = buildRequest(collectionEndpoint, token)
+            val colResp = okHttpClient.newCall(colReq).execute()
+            val colBody = colResp.body?.string() ?: ""
+            if (!colResp.isSuccessful) return emptyList()
+            val colJson = gson.fromJson(colBody, JsonObject::class.java) ?: return emptyList()
+            val parts = colJson.optJsonArray("parts") ?: return emptyList()
+            val list = mutableListOf<JsonObject>()
+            for (i in 0 until parts.size()) {
+                parts.get(i)?.takeIf { it.isJsonObject }?.asJsonObject?.let { list.add(it) }
+            }
+            list
+        } catch (e: Exception) {
+            Log.w(TAG, "Exception fetching TMDB collection #$collectionId: ${e.message}")
+            emptyList()
         }
     }
 
@@ -388,18 +469,76 @@ object TmdbApiClient {
         }
     }
 
+    internal fun normalizeTitleForMatch(title: String?): String {
+        if (title.isNullOrBlank()) return ""
+        val decomposed = Normalizer.normalize(title, Normalizer.Form.NFKD)
+        return decomposed
+            .replace(Regex("\\p{M}+"), "")
+            .lowercase(Locale.ROOT)
+            .replace(Regex("[^\\p{L}\\p{N}]"), "")
+    }
+
+    internal fun findBestConfidentSearchMatch(
+        queryTitle: String,
+        results: JsonArray,
+        isMovie: Boolean,
+        expectedYear: Int? = null
+    ): JsonObject? {
+        val normQuery = normalizeTitleForMatch(queryTitle)
+        if (normQuery.isBlank()) return null
+
+        val requireYear = expectedYear != null && expectedYear > 1800
+        var bestObj: JsonObject? = null
+        var bestPopularity = Double.NEGATIVE_INFINITY
+
+        for (i in 0 until results.size()) {
+            val obj = results.get(i)?.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+            val candTitle = if (isMovie) {
+                obj.get("title")?.takeIf { !it.isJsonNull }?.asString
+            } else {
+                obj.get("name")?.takeIf { !it.isJsonNull }?.asString
+            }
+            val candOrigTitle = if (isMovie) {
+                obj.get("original_title")?.takeIf { !it.isJsonNull }?.asString
+            } else {
+                obj.get("original_name")?.takeIf { !it.isJsonNull }?.asString
+            }
+
+            val normTitle = normalizeTitleForMatch(candTitle)
+            val normOrigTitle = normalizeTitleForMatch(candOrigTitle)
+            val titleMatches = (normTitle.isNotBlank() && normTitle == normQuery) ||
+                (normOrigTitle.isNotBlank() && normOrigTitle == normQuery)
+            if (!titleMatches) continue
+
+            if (requireYear) {
+                val dateField = if (isMovie) "release_date" else "first_air_date"
+                val candYear = obj.get(dateField)?.takeIf { !it.isJsonNull }?.asString?.trim()?.take(4)?.toIntOrNull()
+                if (candYear == null || candYear != expectedYear) continue
+            }
+
+            val pop = obj.get("popularity")?.takeIf { !it.isJsonNull }?.asDouble ?: 0.0
+            if (bestObj == null || pop > bestPopularity) {
+                bestObj = obj
+                bestPopularity = pop
+            }
+        }
+        return bestObj
+    }
+
     fun searchMovieByTitle(
         title: String,
         context: Context? = null,
-        baseUrl: String = DEFAULT_BASE_URL
+        baseUrl: String = DEFAULT_BASE_URL,
+        expectedYear: Int? = null
     ): Result<TmdbMediaDetails> = withFallback(baseUrl) { activeBaseUrl ->
-        searchMovieByTitleInternal(title, context, activeBaseUrl)
+        searchMovieByTitleInternal(title, context, activeBaseUrl, expectedYear)
     }
 
     private fun searchMovieByTitleInternal(
         title: String,
         context: Context? = null,
-        baseUrl: String = DEFAULT_BASE_URL
+        baseUrl: String = DEFAULT_BASE_URL,
+        expectedYear: Int? = null
     ): Result<TmdbMediaDetails> {
         val token = TmdbConfig.getAccessToken(context)
         if (token.isBlank()) {
@@ -427,8 +566,13 @@ object TmdbApiClient {
                 return Result.failure(TmdbNotFoundException("No movie results for '$title' on TMDB"))
             }
 
-            val firstMatch = results.get(0).asJsonObject
-            val tmdbId = firstMatch.get("id")?.takeIf { !it.isJsonNull }?.asLong
+            val confidentMatch = findBestConfidentSearchMatch(
+                queryTitle = title,
+                results = results,
+                isMovie = true,
+                expectedYear = expectedYear
+            ) ?: return Result.failure(TmdbNotFoundException("No confident movie match for '$title' on TMDB"))
+            val tmdbId = confidentMatch.get("id")?.takeIf { !it.isJsonNull }?.asLong
                 ?: return Result.failure(TmdbNotFoundException("Missing ID in TMDB movie search result"))
 
             // Fetch full movie details to get runtime, full genres, alt titles, imdb_id
@@ -442,15 +586,17 @@ object TmdbApiClient {
     fun searchTvByTitle(
         title: String,
         context: Context? = null,
-        baseUrl: String = DEFAULT_BASE_URL
+        baseUrl: String = DEFAULT_BASE_URL,
+        expectedYear: Int? = null
     ): Result<TmdbMediaDetails> = withFallback(baseUrl) { activeBaseUrl ->
-        searchTvByTitleInternal(title, context, activeBaseUrl)
+        searchTvByTitleInternal(title, context, activeBaseUrl, expectedYear)
     }
 
     private fun searchTvByTitleInternal(
         title: String,
         context: Context? = null,
-        baseUrl: String = DEFAULT_BASE_URL
+        baseUrl: String = DEFAULT_BASE_URL,
+        expectedYear: Int? = null
     ): Result<TmdbMediaDetails> {
         val token = TmdbConfig.getAccessToken(context)
         if (token.isBlank()) {
@@ -478,8 +624,13 @@ object TmdbApiClient {
                 return Result.failure(TmdbNotFoundException("No TV show results for '$title' on TMDB"))
             }
 
-            val firstMatch = results.get(0).asJsonObject
-            val tmdbId = firstMatch.get("id")?.takeIf { !it.isJsonNull }?.asLong
+            val confidentMatch = findBestConfidentSearchMatch(
+                queryTitle = title,
+                results = results,
+                isMovie = false,
+                expectedYear = expectedYear
+            ) ?: return Result.failure(TmdbNotFoundException("No confident TV show match for '$title' on TMDB"))
+            val tmdbId = confidentMatch.get("id")?.takeIf { !it.isJsonNull }?.asLong
                 ?: return Result.failure(TmdbNotFoundException("Missing ID in TMDB TV search result"))
 
             // Fetch full TV details to get seasons, episodes, runtime, full genres, alt titles
@@ -545,39 +696,7 @@ object TmdbApiClient {
 
             val list = mutableListOf<TmdbSearchResult>()
             for (i in 0 until results.size()) {
-                val item = results.get(i).asJsonObject
-                val id = item.get("id")?.takeIf { !it.isJsonNull }?.asLong ?: continue
-                val itemTitle = item.get("title")?.takeIf { !it.isJsonNull }?.asString
-                    ?: item.get("original_title")?.takeIf { !it.isJsonNull }?.asString ?: "Untitled"
-                val origTitle = item.get("original_title")?.takeIf { !it.isJsonNull }?.asString
-                val posterPath = item.get("poster_path")?.takeIf { !it.isJsonNull }?.asString
-                val backdropPath = item.get("backdrop_path")?.takeIf { !it.isJsonNull }?.asString
-                val posterUrl = buildImageUrl(posterPath) ?: buildImageUrl(backdropPath)
-                val backdropUrl = buildImageUrl(backdropPath, BACKDROP_SIZE)
-                val releaseDateStr = item.get("release_date")?.takeIf { !it.isJsonNull }?.asString
-                val releaseDate = parseDateString(releaseDateStr)
-                val releaseYear = releaseDateStr?.take(4)?.takeIf { it.length == 4 && it.all { c -> c.isDigit() } }
-                val voteAvg = item.get("vote_average")?.takeIf { !it.isJsonNull }?.asFloat?.takeIf { it > 0f }
-                val overview = item.get("overview")?.takeIf { !it.isJsonNull }?.asString?.trim()?.ifBlank { null }
-                val isAdult = item.get("adult")?.takeIf { !it.isJsonNull }?.asBoolean ?: false
-                val origLang = item.get("original_language")?.takeIf { !it.isJsonNull }?.asString?.trim()?.ifBlank { null }
-
-                list.add(
-                    TmdbSearchResult(
-                        tmdbId = id,
-                        title = itemTitle,
-                        originalTitle = origTitle,
-                        posterUrl = posterUrl,
-                        backdropUrl = backdropUrl,
-                        overview = overview,
-                        releaseDate = releaseDate,
-                        releaseYear = releaseYear,
-                        voteAverage = voteAvg,
-                        isMovie = true,
-                        isAdult = isAdult,
-                        originalLanguage = origLang
-                    )
-                )
+                parseTmdbSearchItem(results.get(i).asJsonObject, isMovie = true)?.let { list.add(it) }
             }
             val filteredList = when (adultMode) {
                 AdultMode.ONLY -> list.filter { it.isAdult }
@@ -646,39 +765,7 @@ object TmdbApiClient {
 
             val list = mutableListOf<TmdbSearchResult>()
             for (i in 0 until results.size()) {
-                val item = results.get(i).asJsonObject
-                val id = item.get("id")?.takeIf { !it.isJsonNull }?.asLong ?: continue
-                val itemTitle = item.get("name")?.takeIf { !it.isJsonNull }?.asString
-                    ?: item.get("original_name")?.takeIf { !it.isJsonNull }?.asString ?: "Untitled"
-                val origTitle = item.get("original_name")?.takeIf { !it.isJsonNull }?.asString
-                val posterPath = item.get("poster_path")?.takeIf { !it.isJsonNull }?.asString
-                val backdropPath = item.get("backdrop_path")?.takeIf { !it.isJsonNull }?.asString
-                val posterUrl = buildImageUrl(posterPath) ?: buildImageUrl(backdropPath)
-                val backdropUrl = buildImageUrl(backdropPath, BACKDROP_SIZE)
-                val airDateStr = item.get("first_air_date")?.takeIf { !it.isJsonNull }?.asString
-                val releaseDate = parseDateString(airDateStr)
-                val releaseYear = airDateStr?.take(4)?.takeIf { it.length == 4 && it.all { c -> c.isDigit() } }
-                val voteAvg = item.get("vote_average")?.takeIf { !it.isJsonNull }?.asFloat?.takeIf { it > 0f }
-                val overview = item.get("overview")?.takeIf { !it.isJsonNull }?.asString?.trim()?.ifBlank { null }
-                val isAdult = item.get("adult")?.takeIf { !it.isJsonNull }?.asBoolean ?: false
-                val origLang = item.get("original_language")?.takeIf { !it.isJsonNull }?.asString?.trim()?.ifBlank { null }
-
-                list.add(
-                    TmdbSearchResult(
-                        tmdbId = id,
-                        title = itemTitle,
-                        originalTitle = origTitle,
-                        posterUrl = posterUrl,
-                        backdropUrl = backdropUrl,
-                        overview = overview,
-                        releaseDate = releaseDate,
-                        releaseYear = releaseYear,
-                        voteAverage = voteAvg,
-                        isMovie = false,
-                        isAdult = isAdult,
-                        originalLanguage = origLang
-                    )
-                )
+                parseTmdbSearchItem(results.get(i).asJsonObject, isMovie = false)?.let { list.add(it) }
             }
             val filteredList = when (adultMode) {
                 AdultMode.ONLY -> list.filter { it.isAdult }
@@ -792,7 +879,7 @@ object TmdbApiClient {
         val includeAdult = adultMode != AdultMode.OFF
         val withGenres = includedTags.mapNotNull { TmdbTagRegistry.getMovieGenreId(it) }
         val withoutGenres = excludedTags.mapNotNull { TmdbTagRegistry.getMovieGenreId(it) }
-        val withGenresParam = if (withGenres.isNotEmpty()) "&with_genres=${withGenres.joinToString(",")}" else ""
+        val withGenresParam = if (withGenres.isNotEmpty()) "&with_genres=${withGenres.joinToString("|")}" else ""
         val withoutGenresParam = if (withoutGenres.isNotEmpty()) "&without_genres=${withoutGenres.joinToString(",")}" else ""
         val langParam = if (originalLanguages.isNotEmpty()) {
             val joined = originalLanguages.map { it.trim().lowercase() }.joinToString("|")
@@ -815,39 +902,7 @@ object TmdbApiClient {
 
             val list = mutableListOf<TmdbSearchResult>()
             for (i in 0 until results.size()) {
-                val item = results.get(i).asJsonObject
-                val id = item.get("id")?.takeIf { !it.isJsonNull }?.asLong ?: continue
-                val itemTitle = item.get("title")?.takeIf { !it.isJsonNull }?.asString
-                    ?: item.get("original_title")?.takeIf { !it.isJsonNull }?.asString ?: "Untitled"
-                val origTitle = item.get("original_title")?.takeIf { !it.isJsonNull }?.asString
-                val posterPath = item.get("poster_path")?.takeIf { !it.isJsonNull }?.asString
-                val backdropPath = item.get("backdrop_path")?.takeIf { !it.isJsonNull }?.asString
-                val posterUrl = buildImageUrl(posterPath) ?: buildImageUrl(backdropPath)
-                val backdropUrl = buildImageUrl(backdropPath, BACKDROP_SIZE)
-                val releaseDateStr = item.get("release_date")?.takeIf { !it.isJsonNull }?.asString
-                val releaseDate = parseDateString(releaseDateStr)
-                val releaseYear = releaseDateStr?.take(4)?.takeIf { it.length == 4 && it.all { c -> c.isDigit() } }
-                val voteAvg = item.get("vote_average")?.takeIf { !it.isJsonNull }?.asFloat?.takeIf { it > 0f }
-                val overview = item.get("overview")?.takeIf { !it.isJsonNull }?.asString?.trim()?.ifBlank { null }
-                val isAdult = item.get("adult")?.takeIf { !it.isJsonNull }?.asBoolean ?: false
-                val origLang = item.get("original_language")?.takeIf { !it.isJsonNull }?.asString?.trim()?.ifBlank { null }
-
-                list.add(
-                    TmdbSearchResult(
-                        tmdbId = id,
-                        title = itemTitle,
-                        originalTitle = origTitle,
-                        posterUrl = posterUrl,
-                        backdropUrl = backdropUrl,
-                        overview = overview,
-                        releaseDate = releaseDate,
-                        releaseYear = releaseYear,
-                        voteAverage = voteAvg,
-                        isMovie = true,
-                        isAdult = isAdult,
-                        originalLanguage = origLang
-                    )
-                )
+                parseTmdbSearchItem(results.get(i).asJsonObject, isMovie = true)?.let { list.add(it) }
             }
             val filteredList = when (adultMode) {
                 AdultMode.ONLY -> list.filter { it.isAdult }
@@ -985,7 +1040,7 @@ object TmdbApiClient {
         val includeAdult = adultMode != AdultMode.OFF
         val withGenres = includedTags.mapNotNull { TmdbTagRegistry.getTvGenreId(it) }
         val withoutGenres = excludedTags.mapNotNull { TmdbTagRegistry.getTvGenreId(it) }
-        val withGenresParam = if (withGenres.isNotEmpty()) "&with_genres=${withGenres.joinToString(",")}" else ""
+        val withGenresParam = if (withGenres.isNotEmpty()) "&with_genres=${withGenres.joinToString("|")}" else ""
         val withoutGenresParam = if (withoutGenres.isNotEmpty()) "&without_genres=${withoutGenres.joinToString(",")}" else ""
         val langParam = if (originalLanguages.isNotEmpty()) {
             val joined = originalLanguages.map { it.trim().lowercase() }.joinToString("|")
@@ -1008,39 +1063,7 @@ object TmdbApiClient {
 
             val list = mutableListOf<TmdbSearchResult>()
             for (i in 0 until results.size()) {
-                val item = results.get(i).asJsonObject
-                val id = item.get("id")?.takeIf { !it.isJsonNull }?.asLong ?: continue
-                val itemTitle = item.get("name")?.takeIf { !it.isJsonNull }?.asString
-                    ?: item.get("original_name")?.takeIf { !it.isJsonNull }?.asString ?: "Untitled"
-                val origTitle = item.get("original_name")?.takeIf { !it.isJsonNull }?.asString
-                val posterPath = item.get("poster_path")?.takeIf { !it.isJsonNull }?.asString
-                val backdropPath = item.get("backdrop_path")?.takeIf { !it.isJsonNull }?.asString
-                val posterUrl = buildImageUrl(posterPath) ?: buildImageUrl(backdropPath)
-                val backdropUrl = buildImageUrl(backdropPath, BACKDROP_SIZE)
-                val firstAirDateStr = item.get("first_air_date")?.takeIf { !it.isJsonNull }?.asString
-                val firstAirDate = parseDateString(firstAirDateStr)
-                val releaseYear = firstAirDateStr?.take(4)?.takeIf { it.length == 4 && it.all { c -> c.isDigit() } }
-                val voteAvg = item.get("vote_average")?.takeIf { !it.isJsonNull }?.asFloat?.takeIf { it > 0f }
-                val overview = item.get("overview")?.takeIf { !it.isJsonNull }?.asString?.trim()?.ifBlank { null }
-                val isAdult = item.get("adult")?.takeIf { !it.isJsonNull }?.asBoolean ?: false
-                val origLang = item.get("original_language")?.takeIf { !it.isJsonNull }?.asString?.trim()?.ifBlank { null }
-
-                list.add(
-                    TmdbSearchResult(
-                        tmdbId = id,
-                        title = itemTitle,
-                        originalTitle = origTitle,
-                        posterUrl = posterUrl,
-                        backdropUrl = backdropUrl,
-                        overview = overview,
-                        releaseDate = firstAirDate,
-                        releaseYear = releaseYear,
-                        voteAverage = voteAvg,
-                        isMovie = false,
-                        isAdult = isAdult,
-                        originalLanguage = origLang
-                    )
-                )
+                parseTmdbSearchItem(results.get(i).asJsonObject, isMovie = false)?.let { list.add(it) }
             }
             val filteredList = when (adultMode) {
                 AdultMode.ONLY -> list.filter { it.isAdult }
@@ -1092,7 +1115,8 @@ object TmdbApiClient {
         title: String,
         isTv: Boolean,
         context: Context? = null,
-        baseUrl: String = DEFAULT_BASE_URL
+        baseUrl: String = DEFAULT_BASE_URL,
+        expectedYear: Int? = null
     ): Result<TmdbMediaDetails> {
         val rawTitle = title.trim()
         if (rawTitle.isBlank()) return Result.failure(IllegalArgumentException("Title cannot be blank"))
@@ -1101,9 +1125,9 @@ object TmdbApiClient {
 
         // 1. Search primary media type with cleaned title
         val primaryResult = if (isTv) {
-            searchTvByTitle(cleanedTitle, context, baseUrl)
+            searchTvByTitle(cleanedTitle, context, baseUrl, expectedYear)
         } else {
-            searchMovieByTitle(cleanedTitle, context, baseUrl)
+            searchMovieByTitle(cleanedTitle, context, baseUrl, expectedYear)
         }
         if (primaryResult.isSuccess && !primaryResult.getOrNull()?.posterUrl.isNullOrBlank()) {
             return primaryResult
@@ -1112,11 +1136,11 @@ object TmdbApiClient {
         // 2. Try raw title with primary type if cleaned title differed
         if (cleanedTitle != rawTitle) {
             val rawResult = if (isTv) {
-                searchTvByTitle(rawTitle, context, baseUrl)
+                searchTvByTitle(rawTitle, context, baseUrl, expectedYear)
             } else {
-                searchMovieByTitle(rawTitle, context, baseUrl)
+                searchMovieByTitle(rawTitle, context, baseUrl, expectedYear)
             }
-            if (rawResult.isSuccess && !rawResult.getOrNull()?.posterUrl.isNullOrBlank()) {
+            if (rawResult.isSuccess && (primaryResult.isFailure || !rawResult.getOrNull()?.posterUrl.isNullOrBlank())) {
                 return rawResult
             }
         }
@@ -1124,7 +1148,11 @@ object TmdbApiClient {
         return primaryResult
     }
 
-    fun parseMovieDetails(obj: JsonObject, fallbackId: Long): TmdbMediaDetails {
+    fun parseMovieDetails(
+        obj: JsonObject,
+        fallbackId: Long,
+        collectionParts: List<JsonObject>? = null
+    ): TmdbMediaDetails {
         val id = obj.get("id")?.takeIf { !it.isJsonNull }?.asLong ?: fallbackId
         val title = obj.get("title")?.takeIf { !it.isJsonNull }?.asString
             ?: obj.get("original_title")?.takeIf { !it.isJsonNull }?.asString
@@ -1175,10 +1203,8 @@ object TmdbApiClient {
         }
         val alternateTitle = altList.distinct().joinToString("\n").takeIf { it.isNotBlank() }
 
-        val statusStr = obj.get("status")?.takeIf { !it.isJsonNull }?.asString
-        val isAiring = statusStr != null && (statusStr.equals("Post Production", ignoreCase = true) ||
-                statusStr.equals("In Production", ignoreCase = true) ||
-                statusStr.equals("Planned", ignoreCase = true))
+        // PAR-05: Movies rely on airedStartDate for upcoming/NYA; never mark movies as airing
+        val isAiring = false
 
         // Related recommendations and franchise collection (consolidated single-roundtrip)
         val recList = mutableListOf<RelatedMediaItem>()
@@ -1186,11 +1212,69 @@ object TmdbApiClient {
         seenIds.add(id)
 
         val collectionObj = obj.optJsonObject("belongs_to_collection")
+        val collectionId = collectionObj?.get("id")?.takeIf { !it.isJsonNull }?.asLong
         val movieSeriesName = collectionObj?.get("name")?.takeIf { !it.isJsonNull }?.asString?.trim()?.ifBlank { null }
+
+        val rawCollectionParts: List<JsonObject> = collectionParts?.takeIf { it.isNotEmpty() }
+            ?: obj.optJsonObject("collection")?.optJsonArray("parts")
+                ?.mapNotNull { it.takeIf { elem -> elem.isJsonObject }?.asJsonObject }
+            ?: collectionObj?.optJsonArray("parts")
+                ?.mapNotNull { it.takeIf { elem -> elem.isJsonObject }?.asJsonObject }
+            ?: emptyList()
+
+        val sortedCollectionParts = rawCollectionParts.sortedWith(
+            compareBy<JsonObject>(
+                { part ->
+                    part.get("release_date")?.takeIf { !it.isJsonNull }?.asString?.trim()?.takeIf { it.isNotBlank() }
+                        ?: "9999-99-99"
+                },
+                { part ->
+                    part.get("id")?.takeIf { !it.isJsonNull }?.asLong ?: Long.MAX_VALUE
+                }
+            )
+        )
+        val movieSeriesNumber = sortedCollectionParts
+            .indexOfFirst { part -> part.get("id")?.takeIf { !it.isJsonNull }?.asLong == id }
+            .takeIf { it >= 0 }
+            ?.plus(1)
+        val collectionPartIds = sortedCollectionParts
+            .mapNotNull { part -> part.get("id")?.takeIf { !it.isJsonNull }?.asLong }
+            .toSet()
+
+        val currentRelDate = releaseDateStr ?: ""
+        for (part in sortedCollectionParts) {
+            val partId = part.get("id")?.takeIf { !it.isJsonNull }?.asLong ?: continue
+            if (seenIds.contains(partId)) continue
+            seenIds.add(partId)
+
+            val partTitle = part.get("title")?.takeIf { !it.isJsonNull }?.asString ?: continue
+            val partDate = part.get("release_date")?.takeIf { !it.isJsonNull }?.asString ?: ""
+            val partPoster = buildImageUrl(part.get("poster_path")?.takeIf { !it.isJsonNull }?.asString)
+            val partScore = part.get("vote_average")?.takeIf { !it.isJsonNull }?.asFloat
+            val relYear = partDate.take(4).takeIf { it.length == 4 && it.all { c -> c.isDigit() } }
+
+            val relationship = if (partDate.isNotBlank() && currentRelDate.isNotBlank()) {
+                if (partDate > currentRelDate) "Sequel" else if (partDate < currentRelDate) "Prequel" else "Part of Series"
+            } else {
+                "Part of Series"
+            }
+
+            recList.add(
+                RelatedMediaItem(
+                    title = partTitle,
+                    relationship = relationship,
+                    externalId = partId.toString(),
+                    externalSource = "TMDB",
+                    mediaType = MediaType.MOVIE,
+                    posterUrl = partPoster,
+                    releaseYear = relYear,
+                    score = partScore
+                )
+            )
+        }
 
         val recResults = obj.optJsonObject("recommendations")?.optJsonArray("results")
         if (recResults != null) {
-            val currentRelDate = releaseDateStr ?: ""
             for (i in 0 until recResults.size().coerceAtMost(8)) {
                 val elem = recResults.get(i)
                 if (!elem.isJsonObject) continue
@@ -1205,10 +1289,18 @@ object TmdbApiClient {
                 val recScore = rec.get("vote_average")?.takeIf { !it.isJsonNull }?.asFloat
                 val relYear = recDate.take(4).takeIf { it.length == 4 && it.all { c -> c.isDigit() } }
 
-                val relationship = if (recDate.isNotBlank() && currentRelDate.isNotBlank()) {
-                    if (recDate > currentRelDate) "Sequel" else "Prequel"
+                val recCollectionId = rec.optJsonObject("belongs_to_collection")
+                    ?.get("id")?.takeIf { !it.isJsonNull }?.asLong
+                val inSameCollection = (collectionId != null && recCollectionId != null && recCollectionId == collectionId) ||
+                    collectionPartIds.contains(recId)
+                val relationship = if (inSameCollection) {
+                    if (recDate.isNotBlank() && currentRelDate.isNotBlank()) {
+                        if (recDate > currentRelDate) "Sequel" else if (recDate < currentRelDate) "Prequel" else "Part of Series"
+                    } else {
+                        "Part of Series"
+                    }
                 } else {
-                    "Related"
+                    "Recommended"
                 }
 
                 recList.add(
@@ -1226,8 +1318,9 @@ object TmdbApiClient {
             }
         }
 
-        val origLang = obj.get("original_language")?.takeIf { !it.isJsonNull }?.asString?.trim()?.ifBlank { null }
+        val rawOrigLang = obj.get("original_language")?.takeIf { !it.isJsonNull }?.asString?.trim()?.ifBlank { null }
             ?: obj.optJsonArray("spoken_languages")?.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject?.get("iso_639_1")?.takeIf { !it.isJsonNull }?.asString?.trim()?.ifBlank { null }
+        val origLang = com.lx.tracklist.ui.search.OriginalLanguageRegistry.normalizeToIso6391(rawOrigLang)
 
         // Directors from credits.crew
         val directorList = mutableListOf<String>()
@@ -1268,13 +1361,14 @@ object TmdbApiClient {
             synopsis = overview,
             isAiring = isAiring,
             externalScore = externalScore,
-            externalScoreSource = "TMDB",
+            externalScoreSource = if (externalScore != null) ExternalSources.TMDB else null,
             type = "Movie",
             imdbId = imdbId,
             sourceProvider = "TMDB",
             originalLanguage = origLang,
             relatedItems = recList.takeIf { it.isNotEmpty() },
             movieSeriesName = movieSeriesName,
+            movieSeriesNumber = movieSeriesNumber,
             studios = studioList,
             directors = directorList
         )
@@ -1428,7 +1522,7 @@ object TmdbApiClient {
                 recList.add(
                     RelatedMediaItem(
                         title = recTitle,
-                        relationship = "Related",
+                        relationship = "Recommended",
                         externalId = recId.toString(),
                         externalSource = "TMDB",
                         mediaType = MediaType.SHOW,
@@ -1444,8 +1538,9 @@ object TmdbApiClient {
         val tvImdbId = obj.get("imdb_id")?.takeIf { !it.isJsonNull }?.asString?.trim()?.ifBlank { null }
             ?: tvExtIdsObj?.get("imdb_id")?.takeIf { !it.isJsonNull }?.asString?.trim()?.ifBlank { null }
 
-        val tvOrigLang = obj.get("original_language")?.takeIf { !it.isJsonNull }?.asString?.trim()?.ifBlank { null }
+        val rawTvOrigLang = obj.get("original_language")?.takeIf { !it.isJsonNull }?.asString?.trim()?.ifBlank { null }
             ?: obj.optJsonArray("spoken_languages")?.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject?.get("iso_639_1")?.takeIf { !it.isJsonNull }?.asString?.trim()?.ifBlank { null }
+        val tvOrigLang = com.lx.tracklist.ui.search.OriginalLanguageRegistry.normalizeToIso6391(rawTvOrigLang)
 
         // Production companies (Studios)
         val studioList = mutableListOf<String>()
@@ -1480,6 +1575,32 @@ object TmdbApiClient {
             }
         }
 
+        val lastEpObj = obj.optJsonObject("last_episode_to_air")
+        val lastEpSeasonNum = lastEpObj?.get("season_number")?.takeIf { !it.isJsonNull }?.asInt
+        val lastEpNumInSeason = lastEpObj?.get("episode_number")?.takeIf { !it.isJsonNull }?.asInt
+        val cumulativeAiredEpisodes = if (lastEpNumInSeason != null && lastEpNumInSeason > 0) {
+            if (lastEpSeasonNum != null && lastEpSeasonNum > 1) {
+                val priorSeasonsCount = seasonPairs
+                    .filter { (sNum, _) -> sNum in 1 until lastEpSeasonNum }
+                    .sumOf { it.second }
+                priorSeasonsCount + lastEpNumInSeason
+            } else {
+                lastEpNumInSeason
+            }
+        } else if (isAiring) {
+            rawTotalEpisodes
+        } else {
+            null
+        }
+
+        val nextEpObj = obj.optJsonObject("next_episode_to_air")
+        val nextAirDateStr = nextEpObj?.get("air_date")?.takeIf { !it.isJsonNull }?.asString?.trim()
+        val nextAiringEpoch = if (!nextAirDateStr.isNullOrBlank()) {
+            parseDateString(nextAirDateStr)
+        } else {
+            null
+        }
+
         return TmdbMediaDetails(
             tmdbId = id,
             title = name,
@@ -1496,7 +1617,7 @@ object TmdbApiClient {
             synopsis = overview,
             isAiring = isAiring,
             externalScore = externalScore,
-            externalScoreSource = "TMDB",
+            externalScoreSource = if (externalScore != null) ExternalSources.TMDB else null,
             type = "TV",
             imdbId = tvImdbId,
             sourceProvider = "TMDB",
@@ -1504,8 +1625,8 @@ object TmdbApiClient {
             relatedItems = recList.takeIf { it.isNotEmpty() },
             studios = studioList,
             publishers = networkList,
-            airedEpisodes = obj.optJsonObject("last_episode_to_air")?.get("episode_number")?.takeIf { !it.isJsonNull }?.asInt
-                ?: if (isAiring) rawTotalEpisodes else null,
+            airedEpisodes = cumulativeAiredEpisodes,
+            nextAiringEpoch = nextAiringEpoch,
             creators = creatorList
         )
     }
@@ -1627,7 +1748,7 @@ object TmdbApiClient {
                             list.add(
                                 RelatedMediaItem(
                                     title = recTitle,
-                                    relationship = "Related",
+                                    relationship = "Recommended",
                                     externalId = recId.toString(),
                                     externalSource = "TMDB",
                                     mediaType = MediaType.MOVIE,
@@ -1665,7 +1786,7 @@ object TmdbApiClient {
                             list.add(
                                 RelatedMediaItem(
                                     title = recTitle,
-                                    relationship = "Related",
+                                    relationship = "Recommended",
                                     externalId = recId.toString(),
                                     externalSource = "TMDB",
                                     mediaType = MediaType.SHOW,

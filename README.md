@@ -35,7 +35,7 @@
   - Fixed `SearchResultItem.webUrl` for Music so provider links resolve to Apple Music / MusicBrainz rather than falling through to MyAnimeList, and added the Music **Open ▾** dropdown (*MusicBrainz*, *Apple Music*, *Spotify*, *YouTube Music*) directly onto Search result cards.
 
 - **🎵 Full Music Tracking & Discovery (`v0.7.0`–`v0.7.1`)**:
-  - Added end-to-end **Music** (`MediaType.MUSIC`) tracking with Artist, Album, Track/Disc #, duration (`m:ss`), listening dates, relisten counts, and keyless metadata/artwork search via **Apple Music / iTunes**, **MusicBrainz**, and **Cover Art Archive**.
+  - Added end-to-end **Music** (`MediaType.MUSIC`) tracking with Artist, Album, Track #, duration (`m:ss`), listening dates, relisten counts, and keyless metadata/artwork search via **Apple Music / iTunes**, **MusicBrainz**, and **Cover Art Archive**.
   - Added **Music Discovery** (`Top Charts`, `By Genre`, `By Year`) with **Most Popular**, **Release Date**, and **Title (A–Z)** sorting, 21 preset genres (`MusicTagRegistry`), and language filters.
 
 ---
@@ -107,12 +107,12 @@ Seamlessly open external media pages on authoritative platforms without screen c
   - Replaces messy separate platform buttons and ISP workaround rows with a sleek, consolidated dropdown menu across **Search & Discover**, **Edit Entity (Sync from External DB)**, and **Media Details**.
   - Automatically curates relevant platforms based on media category:
     - **Video Games**: *IGDB*, *RAWG*, and *SteamGridDB*.
-    - **Movies & TV Shows**: *The Movie Database (TMDB)*, *IMDb ⭐*, and *Rotten Tomatoes 🍅*.
+    - **Movies & TV Shows**: *The Movie Database (TMDB)*, *IMDb*, and *Rotten Tomatoes*.
     - **Anime**: *MyAnimeList (MAL)*, *AniList*, and *Kitsu*.
     - **Manga & Manhwa**: *MangaDex*, *MyAnimeList (MAL)*, *AniList*, and *Kitsu*.
-    - **Light Novels**: *AniList*, *MyAnimeList (MAL)*, *BookWalker 🇯🇵*, and *MangaDex*.
-    - **Books**: *Google Books*, *Open Library*, and *Goodreads 📚*.
-    - **Music**: *MusicBrainz 🎵*, *Apple Music 🍎*, *Spotify 🎧*, and *YouTube Music ▶️*.
+    - **Light Novels**: *AniList*, *MyAnimeList (MAL)*, *BookWalker*, and *MangaDex*.
+    - **Books**: *Google Books*, *Open Library*, and *Goodreads*.
+    - **Music**: *MusicBrainz*, *Apple Music*, *Spotify*, and *YouTube Music*.
 - **Dynamic Kitsu Exact Slug Resolution (Zero 404s)**:
   - Kitsu's web frontend (SPA) requires exact database slugs (typically Romaji, e.g. `shingeki-no-kyojin`) rather than generic English titles or raw numeric IDs, which previously led to blank `kitsu.app/404` errors.
   - LX Track List dynamically resolves the exact slug via Kitsu's official mappings endpoint (`/mappings?filter[externalSite]=myanimelist&include=item`) using the MAL ID, or queries Kitsu's search API.
@@ -141,8 +141,8 @@ Comprehensive video game tracking with dedicated progress modes, platform icons,
 - **Advanced Game Discovery & Platform Filtering (Search & Discover)**:
   - **Multi-Select Platform Filter & Exclusion**: Search discovery filters across granular PC, PlayStation, Xbox, Nintendo, Mobile, Linux/SteamOS, and Retro platforms with inclusion (`✓` - `OR` condition) and exclusion (`✕`), while Library filters match entries by their six canonical umbrella platforms (**PC**, **PlayStation**, **Xbox**, **Switch**, **Mobile**, **Retro**).
   - **Next Year & Range Selection**: Quick preset chips for next year (e.g. `2027`), current year (`2026`), and previous year (`2025`), alongside custom `From ▾` and `To ▾` year range pickers, matching Movies discovery.
-  - **Game Genre Filtering**: Integrated **Select & Exclude Tags** sub-menu powered by `GameTagRegistry` supporting inclusion (✓) and exclusion (✕) across standard IGDB genres (Action, RPG, Strategy, Visual Novel, etc.).
-  - **Original Language & 3-State 18+ Cycle**: Filter discoveries by language, and cycle through Off, Include 18+, and 18+ Only modes with compact, vertically optimized UI sizing.
+  - **Game Genre Filtering**: Integrated **Select & Exclude Tags** sub-menu powered by `GameTagRegistry` supporting inclusion (✓ OR on IGDB) and exclusion (✕) across IGDB genres (Fighting, RPG, Strategy, Visual Novel, etc.).
+  - **3-State 18+ Cycle**: Cycle through Off, Include 18+, and 18+ Only modes with compact, vertically optimized UI sizing.
 - **Platform Badges with Dedicated Vector Icons**:
   - Entity details showcase distinct, crisp vector icons tailored to each platform:
     - **PC**: Desktop monitor display icon
@@ -177,7 +177,7 @@ Dedicated music library tracking with keyless metadata discovery, sibling album 
 - **Music Discovery (`Top Charts`, `By Genre`, `By Year`)**:
   - Browse trending charts or filter tracks by release year ranges, Original Languages, and 21 preset genres (`MusicTagRegistry`, from *Pop*, *Rock*, and *Hip-Hop / Rap* to *Anime OST*, *Video Game OST*, *J-Pop*, *K-Pop*, and *Ambient / Lo-Fi*), sorted by **Most Popular**, **Release Date**, or **Title (A–Z)**.
 - **Track, Artist & Album Metadata**:
-  - Tracks **Artist** attribution, **Album** name & ID, **Track & Disc numbers**, exact track length (`m:ss`), genres, release dates, listening dates (`My Listening Dates`), and relisten counts (**Listening**, **Completed**, **Plan to Listen**, **On-Hold**, **Dropped**, **Relistened**).
+  - Tracks **Artist** attribution, **Album** name & ID, **Track & Disc numbers**, exact track length (`m:ss`), genres, release dates, listening dates (`My Listening Dates`), and relisten counts (**Listening**, **Completed**, **Plan to Listen**, **On Hold**, **Dropped**, **Relistened**).
 - **Automatic Related Album Tracks**:
   - Viewing any Music entity automatically loads the other tracks from the same album via **Apple Music / iTunes** or **MusicBrainz** release groups/releases, ordered by disc and track number in the **Related** section with rich track previews and one-tap library addition or linking.
 - **Unified Music "Open ▾" & Direct Spotify Deep-Linking**:
@@ -217,7 +217,7 @@ Track each medium with metrics tailored to its natural progression:
 - **Light Novels**: First-class support with dedicated AniList `NOVEL` GraphQL integration. Automatically maps to authoritative MyAnimeList manga IDs (`idMal`) to prevent mismatching with doujinshis or unrelated manga adaptations.
 - **Movies & Live-Action TV Shows**: Track standalone movies or full cinematic franchises, runtime in minutes, TV seasons, and current episode progress.
 - **Books**: Track pages read, total chapters, volume progress, ISBN, and authors via Google Books and Open Library.
-- **Music**: Track songs with Artist attribution, Album & Track/Disc numbers, exact track duration (`m:ss`), listening dates, relisten counts, genres, and automatic sibling album tracks via Apple Music / iTunes, MusicBrainz, and Cover Art Archive.
+- **Music**: Track songs with Artist attribution, Album & Track numbers, exact track duration (`m:ss`), listening dates, relisten counts, genres, and automatic sibling album tracks via Apple Music / iTunes, MusicBrainz, and Cover Art Archive.
 - **Video Games**: Track game completion percentage (0–100%) or custom progress milestones (Levels, Cities, Chapters, Missions, Hours, Quests) with full decimal precision support (e.g. `10.5` hours). Manage multi-platform libraries with distinct, themed vector icons (PC, PS, Xbox, Switch, Mobile, Retro), play dates, replay counts, and franchise series progression.
 - **Custom Categories & Subcategories**: Create custom categories (e.g., *Donghua*, *Web Novels*, *Podcasts*, *Documentaries*) with custom tracking units (Episodes, Chapters, Volumes, Pages) and badge accent colors.
 
@@ -264,8 +264,9 @@ Never worry about duplicate entries when restoring backups after names or IDs ch
 - Individual libraries, progress, scores, external tracking credentials, theme preferences, and statistics remain completely isolated per profile.
 
 ### 📑 Power Library & Batch Management
+- **Card Quick Progress (`+`)**: Every visual theme (including Gate, Beyond, Slime, and Sky) provides a consistent `+` quick-progress action directly on media cards across all categories; `−` decrements are Detail-screen only to prevent accidental card mis-taps.
 - **Multi-Select Batch Actions**: Select multiple entries to perform bulk operations in seconds:
-  - **Set Status**: Bulk update to *Watching/Reading/Playing/Listening*, *Completed*, *On-Hold*, *Dropped*, or *Plan to Watch/Read/Play/Listen*.
+  - **Set Status**: Bulk update to *Watching/Reading/Playing/Listening*, *Completed*, *On Hold*, *Dropped*, or *Plan to Watch/Read/Play/Listen*.
   - **Set Category / Subcategory**: Bulk categorize your items.
   - **Batch DB Sync**: Bulk **Fetch Missing**, **Re-fetch All**, or **Resolve IDs** with background notifications.
   - **Delete**: Bulk removal with confirmation.
@@ -286,7 +287,7 @@ Never worry about duplicate entries when restoring backups after names or IDs ch
 
 ### 📊 Deep Statistics & Visual Analytics
 Gain full visibility into your media consumption habits with precision calculations, proportional status distributions, and interactive score histograms:
-- **Comprehensive Status Distribution**: Visual proportional stacked bar charts and breakdown grids across statuses (*Watching/Reading/Playing/Listening*, *Plan to Watch/Read/Play/Listen*, *Completed*, *On-Hold*, *Dropped*) styled with authentic MAL/AniList theme tokens.
+- **Comprehensive Status Distribution**: Visual proportional stacked bar charts and breakdown grids across statuses (*Watching/Reading/Playing/Listening*, *Plan to Watch/Read/Play/Listen*, *Completed*, *On Hold*, *Dropped*) styled with authentic MAL/AniList theme tokens.
 - **Precision Time Tracking & Dynamic Scaling (`DurationFormatter`)**: Converts total consumed minutes into exact 24-hour days (`Days Spent = Total Minutes / 1440.0`), alongside estimated days remaining to finish your backlog (`To Complete`). When hours become very large, values dynamically format into human intervals (days, weeks, months, years) without UI clipping.
 - **Unskewed Mean Scores & 10-Point Score Distribution**: Interactive 10-bar frequency histograms (Scores 1–10) with peak detection, percentage tooltips, and an arithmetic mean score that strictly excludes unrated entries (`score == 0` or unrated) to prevent skewing.
 - **Multi-Category Metric Breakdown**: Dedicated metrics tailored to each medium (Episodes, Chapters, Volumes, Pages, Track Listening Time, or Playtime Hours).
@@ -296,11 +297,11 @@ Gain full visibility into your media consumption habits with precision calculati
 | Category | Primary Progress Units | Standard Consumption Rate | Time Spent Formula (`Days = Minutes / 1440`) | Remaining Time Formula ("To Complete") | Rewatch / Reread Multiplier |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **Anime** | Episodes | Episode length (defaults to `24 min` if unlisted) | `(Watched Ep + (Rewatch × Total Ep)) × Ep Length` | `(Total Ep - Watched Ep) × Ep Length / 1440` (uncompleted titles) | Full rewatch cycles multiply total series episodes and add to total time |
-| **TV Shows** | Episodes & Seasons | Episode length (defaults to `24 min` if unlisted) | `(Watched Ep + (Rewatch × Total Ep)) × Ep Length` | `(Total Ep - Watched Ep) × Ep Length / 1440` (uncompleted titles) | Rewatches multiply full series episode count and append to watch time |
+| **TV Shows** | Episodes & Seasons | Episode length (defaults to `45 min` if unlisted) | `(Watched Ep + (Rewatch × Total Ep)) × Ep Length` | `(Total Ep - Watched Ep) × Ep Length / 1440` (uncompleted titles) | Rewatches multiply full series episode count and append to watch time |
 | **Movies** | Minutes / Runtime | Exact movie runtime (defaults to `100 min` if unlisted) | `((1 if Completed else 0) + Rewatch) × Duration` | `(Duration - Watched Minutes) / 1440` (uncompleted titles) | Each rewatch adds the full film duration in minutes |
-| **Manga** | Chapters & Volumes | `5 min` per chapter (or `60 min` per volume) | `(Chapters + (Reread × Total Ch)) × 5 min` *(or Volumes × 60m)* | `(Total Ch - Read Ch) × 5 min / 1440` *(or Remaining Vol × 60m)* | Reread cycles multiply total chapter/volume count and accumulate reading time |
-| **Manhwa** | Chapters & Volumes | `5 min` per chapter (or `60 min` per volume) | `(Chapters + (Reread × Total Ch)) × 5 min` *(or Volumes × 60m)* | `(Total Ch - Read Ch) × 5 min / 1440` *(or Remaining Vol × 60m)* | Reread cycles multiply total chapter/volume count and accumulate reading time |
-| **Light Novels** | Pages, Chapters, Volumes | `1.5 min` per page (fallback: `10 min`/ch, `180 min`/vol) | `(Pages + (Reread × Total Pages)) × 1.5 min` | `(Total Pages - Read Pages) × 1.5 min / 1440` | Rereads multiply total pages (or chapters/volumes) into cumulative read time |
+| **Manga** | Pages, Chapters & Volumes | `5 min` per chapter (or `60 min` per volume, `0.25 min` per page) | `(Chapters + (Reread × Total Ch)) × 5 min` *(or Volumes × 60m, Pages × 0.25m)* | `(Total Ch - Read Ch) × 5 min / 1440` *(or Remaining Vol × 60m, Pages × 0.25m)* | Reread cycles multiply total chapter/volume/page count and accumulate reading time |
+| **Manhwa** | Pages, Chapters & Volumes | `5 min` per chapter (or `60 min` per volume, `0.25 min` per page) | `(Chapters + (Reread × Total Ch)) × 5 min` *(or Volumes × 60m, Pages × 0.25m)* | `(Total Ch - Read Ch) × 5 min / 1440` *(or Remaining Vol × 60m, Pages × 0.25m)* | Reread cycles multiply total chapter/volume/page count and accumulate reading time |
+| **Light Novels** *(counted under Books)* | Pages, Chapters, Volumes | `1.5 min` per page (fallback: `10 min`/ch, `180 min`/vol) | `(Pages + (Reread × Total Pages)) × 1.5 min` | `(Total Pages - Read Pages) × 1.5 min / 1440` | Rereads multiply total pages (or chapters/volumes) into cumulative read time |
 | **Books** | Pages, Chapters, Volumes | `1.5 min` per page (fallback: `10 min`/ch, `180 min`/vol) | `(Pages + (Reread × Total Pages)) × 1.5 min` | `(Total Pages - Read Pages) × 1.5 min / 1440` | Rereads multiply total pages (or chapters/volumes) into cumulative read time |
 | **Music** | Tracks & Duration (`m:ss`) | Track length in seconds (`durationMinutes / 60` min) | `((1 if Completed else 0) + Relistens) × Track Sec / 60` | `Track Sec / 60 / 1440` *(0 if Completed)* | Relisten counter multiplies track duration and accumulates total listening time |
 | **Video Games** | Custom Units & % | Average 100% completion time (IGDB/RAWG or manual hours) | `((Progress % / 100) + Replay) × Completion Time` *(or Hours × 60m)* | `((100 - Progress %) / 100) × Completion Time / 1440` (uncompleted titles) | Replay counter tracks total completed playthroughs ("Replayed") |
@@ -308,9 +309,10 @@ Gain full visibility into your media consumption habits with precision calculati
 
 > **Key Analytics Rules**:
 > - **Days Spent Conversion**: All time calculations internally aggregate exact minutes and divide by **`1440.0`** ($24\text{ hours} \times 60\text{ minutes}$) to yield pure 24-hour days of non-stop consumption.
-> - **"To Complete" Remaining Time**: Computed strictly across active uncompleted entries (`Watching`, `Plan to Watch`, `On-Hold`). Entries marked `Completed` or `Dropped` contribute 0 to remaining time.
+> - **"To Complete" Remaining Time**: Computed strictly across active uncompleted entries (`Watching`, `Plan to Watch`, `On Hold`). Entries marked `Completed` or `Dropped` contribute 0 to remaining time.
 > - **Rewatch / Reread Accounting**: Rewatching or rereading an entry does not overwrite your original progress. Instead, every completed cycle increment (`rewatchCount`) multiplies the total episode/chapter/page/runtime count and accumulates into your total time spent, ensuring lifetime stats are never lost.
 > - **Fair Mean Score**: $\text{Mean Score} = \frac{\sum \text{Scores}}{\text{Count of Scored Entries}}$. Entries without a score or scored 0 are strictly excluded from the denominator so unrated backlog items never artificially depress your average.
+> - **Light Novels**: Light Novels are counted under **Books** in Statistics breakdowns and category totals.
 
 ### 🔄 Open Import & Export (Data Sovereignty)
 Your data belongs to you. You can export or import your collection at any time:
@@ -361,7 +363,6 @@ app/src/main/kotlin/com/lx/tracklist/
 │   │   ├── GoogleBooksApiClient.kt # Google Books API client with multi-code language routing
 │   │   ├── IgdbApiClient.kt        # IGDB Twitch OAuth API client (genres, platforms, time to beat)
 │   │   ├── ITunesApiClient.kt      # Apple Music / iTunes track, chart & album search client
-│   │   ├── ITunesCoverApiClient.kt # High-resolution album cover art client
 │   │   ├── JikanApiClient.kt       # Jikan v4 & AniList GraphQL seasonal client
 │   │   ├── KitsuApiClient.kt       # Kitsu JSON:API client & slug resolver
 │   │   ├── MangaDexApiClient.kt
@@ -449,9 +450,22 @@ app/src/main/kotlin/com/lx/tracklist/
    RAWG_API_KEY=your_rawg_api_key_here
    STEAMGRIDDB_API_KEY=your_steamgriddb_api_key_here
    ```
-   *(Note: Jikan, AniList, MangaDex, Kitsu, Open Library, Apple Music / iTunes, MusicBrainz, Cover Art Archive, and Odesli work out-of-the-box without requiring any API keys).*
+   *(Note: Jikan, AniList, MangaDex, Kitsu, Open Library, Apple Music / iTunes, MusicBrainz, Cover Art Archive, and Odesli work out-of-the-box without requiring any API keys. For **publicly distributed APK builds**, leave `.env` API secrets empty or pass `PUBLIC_RELEASE=true` / `-PPUBLIC_RELEASE=true` so secrets like `IGDB_CLIENT_SECRET` are not compiled into `BuildConfig`; end users can configure personal API keys directly in **Settings → External Sync Jobs → API Keys**).*
 
-3. **Build the APK**:
+3. **Release Signing Variables (`KEYSTORE_*`)**:
+   Release builds require an explicit signing keystore and credentials (provided via environment variables or Gradle properties) and will fail without falling back to default passwords or debug signing:
+   ```properties
+   KEYSTORE_PATH=release.jks
+   KEYSTORE_PASSWORD=your_keystore_password
+   KEY_ALIAS=your_key_alias
+   KEY_PASSWORD=your_key_password
+   ```
+   - `KEYSTORE_PATH`: Path to the `.jks`/`.keystore` file (defaults to `app/release.jks` or `release.jks` if present).
+   - `KEYSTORE_PASSWORD`: Password protecting the keystore (required).
+   - `KEY_ALIAS`: Signing key alias inside the keystore (required).
+   - `KEY_PASSWORD`: Signing key password (required; falls back to `KEYSTORE_PASSWORD` if omitted).
+
+4. **Build the APK**:
    ```bash
    # Build Debug APK
    ./gradlew assembleDebug
@@ -459,8 +473,11 @@ app/src/main/kotlin/com/lx/tracklist/
    # Run Unit Tests
    ./gradlew testDebugUnitTest
 
-   # Build Release APK
+   # Build Release APK (requires KEYSTORE_* credentials above)
    ./gradlew assembleRelease
+
+   # Public Release APK without bundled .env API secrets
+   PUBLIC_RELEASE=true ./gradlew assembleRelease
    ```
    The compiled APK will be located in `app/build/outputs/apk/`.
 
@@ -497,20 +514,20 @@ title,mediaType,status,score,currentEpisodes,totalEpisodes,currentChapters,total
 ```
 
 > **Supported CSV Columns**:
-> - `title` / `name` *(Required)*
-> - `mediaType` / `category` (`ANIME`, `MANGA`, `MANHWA`, `MOVIE`, `SHOW`, `BOOK`, `GAME`, `MUSIC`)
-> - `status` (`WATCHING`, `COMPLETED`, `PLAN_TO_WATCH`, `ON_HOLD`, `DROPPED`)
-> - `score` / `rating` (0–10)
-> - `currentEpisodes` / `progress`, `totalEpisodes`
-> - `currentVolumes`, `totalVolumes`
-> - `currentChapters`, `totalChapters`
+> - `title` / `name` *(Required)*, `alternateTitle`
+> - `mediaType` / `category` (`ANIME`, `MANGA`, `MANHWA`, `MOVIE`, `SHOW`, `BOOK`, `GAME`, `MUSIC`), `customCategory`, `subCategory`
+> - `status` (`WATCHING`, `COMPLETED`, `PLAN_TO_WATCH`, `ON_HOLD`, `DROPPED`), `priority` (`LOW`, `MEDIUM`, `HIGH`), `isFavorite`
+> - `score` / `rating` (0–10), `externalScore`, `externalScoreSource`
+> - `progress` (routes by type: episodes / chapters / pages / game %)
+> - `currentEpisodes`, `totalEpisodes`, `totalSeasons`
+> - `currentVolumes`, `totalVolumes`, `currentChapters`, `totalChapters`, `currentPages`, `totalPages`, `trackingUnit`
+> - `platforms`, `gameProgressPercent`, `originalLanguage`
+> - `startDate`, `finishDate`, `releaseDate` (`yyyy-MM-dd` UTC)
 > - `creator` / `artist` / `author` / `developer` / `director`
 > - `album` / `series`, `track` / `track_number`, `musicAlbumId`
-> - `description` / `notes`, `user_comments`
-> - `tags`, `subCategory`
-> - `foreign_database_id`, `foreign_database_source` (e.g. `MAL`, `TMDB`)
-> - `runtime` / `duration` (in minutes)
-> - `rewatch_count`, `is_rewatching`
+> - `description` / `notes`, `user_comments`, `tags`, `coverUrl`
+> - `foreign_database_id` / `external_id`, `foreign_database_source` / `external_source` (e.g. `MAL`, `TMDB`)
+> - `runtime` / `duration` (minutes for Video; minutes/decimal or `m:ss` converted to seconds for `MUSIC`; use `hours` for `GAME` hours → minutes), `rewatch_count`, `is_rewatching`
 
 ### 2. Sample Input JSON (`.json`) for Load / Import
 

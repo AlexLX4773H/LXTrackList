@@ -18,14 +18,13 @@ object OpenLibraryApiClient {
     private const val BASE_SEARCH_URL = "https://openlibrary.org/search.json"
     private const val BASE_ISBN_URL = "https://openlibrary.org/isbn"
     private const val COVERS_CDN_URL = "https://covers.openlibrary.org/b"
-    private const val USER_AGENT = "LXTrackList/1.0 (Android; https://github.com/RyanYuuki/AnymeX)"
+    private val USER_AGENT: String get() = TmdbDnsHelper.USER_AGENT
     private val gson = Gson()
 
-    private val okHttpClient = OkHttpClient.Builder()
+    private val okHttpClient = TmdbDnsHelper.newClientBuilder()
+        .addInterceptor(HostRateLimitInterceptor())
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
         .build()
 
     fun discoverBooks(
@@ -91,6 +90,10 @@ object OpenLibraryApiClient {
             val code = response.code
             val bodyString = response.body?.string().orEmpty()
 
+            if (code == 429) {
+                Log.w(TAG, "OpenLibrary discover rate limited HTTP 429: ${bodyString.take(150)}")
+                return Result.failure(RateLimitException("OpenLibrary HTTP 429: ${bodyString.take(150)}"))
+            }
             if (!response.isSuccessful) {
                 Log.w(TAG, "OpenLibrary discover failed HTTP $code: ${bodyString.take(150)}")
                 return Result.failure(Exception("OpenLibrary HTTP $code: ${bodyString.take(150)}"))
@@ -144,6 +147,10 @@ object OpenLibraryApiClient {
             val code = response.code
             val bodyString = response.body?.string().orEmpty()
 
+            if (code == 429) {
+                Log.w(TAG, "OpenLibrary search rate limited HTTP 429: ${bodyString.take(150)}")
+                return Result.failure(RateLimitException("OpenLibrary HTTP 429: ${bodyString.take(150)}"))
+            }
             if (!response.isSuccessful) {
                 Log.w(TAG, "OpenLibrary search failed HTTP $code: ${bodyString.take(150)}")
                 return Result.failure(Exception("OpenLibrary HTTP $code: ${bodyString.take(150)}"))
@@ -195,6 +202,9 @@ object OpenLibraryApiClient {
                 return searchBooks(clean, limit = 1).map { it.firstOrNull() }
             }
 
+            if (code == 429) {
+                return Result.failure(RateLimitException("OpenLibrary ISBN HTTP 429: ${bodyString.take(150)}"))
+            }
             if (!response.isSuccessful) {
                 return Result.failure(Exception("OpenLibrary ISBN HTTP $code: ${bodyString.take(150)}"))
             }
@@ -229,7 +239,7 @@ object OpenLibraryApiClient {
         }
     }
 
-    private fun parseSearchDoc(docObj: JsonObject, defaultLanguage: String? = null): BookDetails? {
+    internal fun parseSearchDoc(docObj: JsonObject, defaultLanguage: String? = null): BookDetails? {
         val key = docObj.get("key")?.takeIf { !it.isJsonNull }?.asString ?: return null
         val id = key.removePrefix("/works/").removePrefix("/")
 
@@ -272,7 +282,8 @@ object OpenLibraryApiClient {
 
         val ratingAvg = docObj.get("ratings_average")?.takeIf { !it.isJsonNull }?.asFloat
         val scaledScore = ratingAvg?.let { it * 2f }
-        val lang = docObj.getAsJsonArray("language")?.firstOrNull()?.takeIf { !it.isJsonNull }?.asString?.trim() ?: defaultLanguage
+        val rawLang = docObj.getAsJsonArray("language")?.firstOrNull()?.takeIf { !it.isJsonNull }?.asString?.trim() ?: defaultLanguage
+        val lang = OriginalLanguageRegistry.normalizeToIso6391(rawLang)
 
         return BookDetails(
             id = id,
@@ -336,6 +347,9 @@ object OpenLibraryApiClient {
             val bodyString = response.body?.string().orEmpty()
 
             if (code == 404) return Result.success(null)
+            if (code == 429) {
+                return Result.failure(RateLimitException("OpenLibrary work HTTP 429: ${bodyString.take(150)}"))
+            }
             if (!response.isSuccessful) {
                 return Result.failure(Exception("OpenLibrary work HTTP $code: ${bodyString.take(150)}"))
             }
@@ -440,6 +454,9 @@ object OpenLibraryApiClient {
 
                 val req = Request.Builder().url(searchUrl).header("User-Agent", USER_AGENT).header("Accept", "application/json").get().build()
                 val resp = okHttpClient.newCall(req).execute()
+                if (resp.code == 429) {
+                    return Result.failure(RateLimitException("OpenLibrary related search HTTP 429"))
+                }
                 if (resp.isSuccessful) {
                     val root = gson.fromJson(resp.body?.string(), JsonObject::class.java)
                     val doc = root?.getAsJsonArray("docs")?.firstOrNull()?.asJsonObject
@@ -455,6 +472,9 @@ object OpenLibraryApiClient {
             val cleanWorkKey = workKey.removePrefix("/works/").removePrefix("/").trim()
             val workReq = Request.Builder().url("https://openlibrary.org/works/$cleanWorkKey.json").header("User-Agent", USER_AGENT).get().build()
             val workResp = okHttpClient.newCall(workReq).execute()
+            if (workResp.code == 429) {
+                return Result.failure(RateLimitException("OpenLibrary related work HTTP 429"))
+            }
             if (!workResp.isSuccessful) {
                 return Result.success(emptyList())
             }
@@ -488,6 +508,9 @@ object OpenLibraryApiClient {
                 val cleanSeriesKey = seriesKey.removePrefix("/series/").removePrefix("/").trim()
                 val seedsReq = Request.Builder().url("https://openlibrary.org/series/$cleanSeriesKey/seeds.json").header("User-Agent", USER_AGENT).get().build()
                 val seedsResp = okHttpClient.newCall(seedsReq).execute()
+                if (seedsResp.code == 429) {
+                    return Result.failure(RateLimitException("OpenLibrary series HTTP 429"))
+                }
                 if (seedsResp.isSuccessful) {
                     val seedsObj = gson.fromJson(seedsResp.body?.string(), JsonObject::class.java)
                     val entries = seedsObj?.getAsJsonArray("entries")
@@ -544,6 +567,9 @@ object OpenLibraryApiClient {
 
             val fallbackReq = Request.Builder().url(searchEndpoint).header("User-Agent", USER_AGENT).get().build()
             val fallbackResp = okHttpClient.newCall(fallbackReq).execute()
+            if (fallbackResp.code == 429 && list.isEmpty()) {
+                return Result.failure(RateLimitException("OpenLibrary related fallback HTTP 429"))
+            }
             if (fallbackResp.isSuccessful) {
                 val fbRoot = gson.fromJson(fallbackResp.body?.string(), JsonObject::class.java)
                 val docs = fbRoot?.getAsJsonArray("docs")

@@ -20,6 +20,19 @@ if (envFile.exists()) {
   }
 }
 
+fun cleanConfigValue(raw: String?): String? =
+  raw?.trim()?.removeSurrounding("\"")?.removeSurrounding("'")?.trim()?.takeIf { it.isNotBlank() }
+
+fun prop(name: String): String? = cleanConfigValue(envProperties.getProperty(name))
+fun env(name: String): String? = cleanConfigValue(System.getenv(name))
+fun resolveConfig(vararg keys: String): String {
+  for (key in keys) {
+    prop(key)?.let { return it }
+    env(key)?.let { return it }
+  }
+  return ""
+}
+
 android {
   namespace = "com.lx.tracklist"
   compileSdk = 36
@@ -30,34 +43,22 @@ android {
     versionCode = 702
     versionName = "0.7.2"
 
-    val tmdbReadToken = envProperties.getProperty("TMDB_READ_ACCESS_TOKEN")
-      ?: System.getenv("TMDB_READ_ACCESS_TOKEN")
-      ?: envProperties.getProperty("TMDB_API_KEY")
-      ?: System.getenv("TMDB_API_KEY")
-      ?: ""
-    val tmdbApiKey = envProperties.getProperty("TMDB_API_KEY")
-      ?: System.getenv("TMDB_API_KEY")
-      ?: ""
-    val malClientId = envProperties.getProperty("MAL_CLIENT_ID")
-      ?: System.getenv("MAL_CLIENT_ID")
-      ?: ""
-    val googleBooksApiKey = envProperties.getProperty("GOOGLE_BOOKS_API_KEY")
-      ?: System.getenv("GOOGLE_BOOKS_API_KEY")
-      ?: ""
-    val igdbClientId = envProperties.getProperty("IGDB_CLIENT_ID")
-      ?: System.getenv("IGDB_CLIENT_ID")
-      ?: ""
-    val igdbClientSecret = envProperties.getProperty("IGDB_CLIENT_SECRET")
-      ?: System.getenv("IGDB_CLIENT_SECRET")
-      ?: ""
-    val rawgApiKey = envProperties.getProperty("RAWG_API_KEY")
-      ?: System.getenv("RAWG_API_KEY")
-      ?: ""
-    val steamGridDbApiKey = envProperties.getProperty("STEAMGRIDDB_API_KEY")
-      ?: System.getenv("STEAMGRIDDB_API_KEY")
-      ?: ""
+    val isPublicRelease = cleanConfigValue(
+      prop("PUBLIC_RELEASE") ?: env("PUBLIC_RELEASE") ?: (project.findProperty("PUBLIC_RELEASE") as? String)
+    )?.equals("true", ignoreCase = true) == true
+
+    val jikanBaseUrl = resolveConfig("JIKAN_BASE_URL").ifBlank { "https://api.jikan.moe/v4" }
+    // For public APK distributions (PUBLIC_RELEASE=true), keep third-party API secrets out of BuildConfig
+    // and rely on user-entered keys in Settings -> External Sync Jobs -> API Keys.
+    val tmdbReadToken = if (isPublicRelease) "" else resolveConfig("TMDB_READ_ACCESS_TOKEN", "TMDB_API_KEY")
+    val malClientId = if (isPublicRelease) "" else resolveConfig("MAL_CLIENT_ID")
+    val googleBooksApiKey = if (isPublicRelease) "" else resolveConfig("GOOGLE_BOOKS_API_KEY")
+    val igdbClientId = if (isPublicRelease) "" else resolveConfig("IGDB_CLIENT_ID")
+    val igdbClientSecret = if (isPublicRelease) "" else resolveConfig("IGDB_CLIENT_SECRET")
+    val rawgApiKey = if (isPublicRelease) "" else resolveConfig("RAWG_API_KEY")
+    val steamGridDbApiKey = if (isPublicRelease) "" else resolveConfig("STEAMGRIDDB_API_KEY")
+    buildConfigField("String", "JIKAN_BASE_URL", "\"$jikanBaseUrl\"")
     buildConfigField("String", "TMDB_READ_ACCESS_TOKEN", "\"$tmdbReadToken\"")
-    buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
     buildConfigField("String", "MAL_CLIENT_ID", "\"$malClientId\"")
     buildConfigField("String", "GOOGLE_BOOKS_API_KEY", "\"$googleBooksApiKey\"")
     buildConfigField("String", "IGDB_CLIENT_ID", "\"$igdbClientId\"")
@@ -66,31 +67,46 @@ android {
     buildConfigField("String", "STEAMGRIDDB_API_KEY", "\"$steamGridDbApiKey\"")
   }
 
+  val releaseKeystorePath = cleanConfigValue(
+    System.getenv("KEYSTORE_PATH") ?: (project.findProperty("KEYSTORE_PATH") as? String)
+  )
+  val releaseKeystoreFile = if (releaseKeystorePath != null) {
+    val f = file(releaseKeystorePath)
+    if (f.exists()) f else rootProject.file(releaseKeystorePath)
+  } else {
+    val localApp = file("release.jks")
+    val localRoot = rootProject.file("release.jks")
+    if (localApp.exists()) localApp else if (localRoot.exists()) localRoot else null
+  }
+  val releaseStorePassword = cleanConfigValue(
+    System.getenv("KEYSTORE_PASSWORD") ?: (project.findProperty("KEYSTORE_PASSWORD") as? String)
+  )
+  val releaseKeyAlias = cleanConfigValue(
+    System.getenv("KEY_ALIAS") ?: (project.findProperty("KEY_ALIAS") as? String)
+  )
+  val releaseKeyPassword = cleanConfigValue(
+    System.getenv("KEY_PASSWORD")
+      ?: System.getenv("KEYSTORE_PASSWORD")
+      ?: (project.findProperty("KEY_PASSWORD") as? String)
+      ?: (project.findProperty("KEYSTORE_PASSWORD") as? String)
+  )
+
+  val missingSigningItems = buildList {
+    if (releaseKeystoreFile == null || !releaseKeystoreFile.exists()) {
+      add("KEYSTORE_PATH (or release.jks file)")
+    }
+    if (releaseStorePassword == null) add("KEYSTORE_PASSWORD")
+    if (releaseKeyAlias == null) add("KEY_ALIAS")
+    if (releaseKeyPassword == null) add("KEY_PASSWORD")
+  }
+
   signingConfigs {
     create("release") {
-      val keystorePath = System.getenv("KEYSTORE_PATH") ?: project.findProperty("KEYSTORE_PATH") as? String
-      val keystoreFile = if (keystorePath != null) {
-        val f = file(keystorePath)
-        if (f.exists()) f else rootProject.file(keystorePath)
-      } else {
-        val localApp = file("release.jks")
-        val localRoot = rootProject.file("release.jks")
-        if (localApp.exists()) localApp else if (localRoot.exists()) localRoot else null
-      }
-
-      if (keystoreFile != null && keystoreFile.exists()) {
-        storeFile = keystoreFile
-        storePassword = System.getenv("KEYSTORE_PASSWORD")
-          ?: project.findProperty("KEYSTORE_PASSWORD") as? String
-          ?: "lxtracklist123"
-        keyAlias = System.getenv("KEY_ALIAS")
-          ?: project.findProperty("KEY_ALIAS") as? String
-          ?: "lxtracklist"
-        keyPassword = System.getenv("KEY_PASSWORD")
-          ?: System.getenv("KEYSTORE_PASSWORD")
-          ?: project.findProperty("KEY_PASSWORD") as? String
-          ?: project.findProperty("KEYSTORE_PASSWORD") as? String
-          ?: "lxtracklist123"
+      if (missingSigningItems.isEmpty()) {
+        storeFile = releaseKeystoreFile
+        storePassword = releaseStorePassword
+        keyAlias = releaseKeyAlias
+        keyPassword = releaseKeyPassword
         enableV1Signing = true
         enableV2Signing = true
       }
@@ -101,15 +117,23 @@ android {
     release {
       isMinifyEnabled = false
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-      val releaseKeystore = signingConfigs.getByName("release")
-      signingConfig = if (releaseKeystore.storeFile != null && releaseKeystore.storeFile!!.exists()) {
-        releaseKeystore
-      } else {
-        val isCi = System.getenv("CI") == "true" || System.getenv("GITHUB_ACTIONS") == "true"
-        if (isCi) {
-          throw GradleException("FATAL: Release keystore file not found on CI runner! Failing release build to prevent generating an untrusted debug-signed APK.")
-        }
-        signingConfigs.getByName("debug")
+      signingConfig = signingConfigs.getByName("release")
+    }
+  }
+
+  tasks.matching {
+    it.name == "assembleRelease" ||
+      it.name == "bundleRelease" ||
+      it.name.startsWith("packageRelease") ||
+      it.name.startsWith("validateSigningRelease") ||
+      it.name.startsWith("signRelease")
+  }.configureEach {
+    doFirst {
+      if (missingSigningItems.isNotEmpty()) {
+        throw GradleException(
+          "Release build aborted: missing signing configuration (${missingSigningItems.joinToString(", ")}). " +
+            "Set KEYSTORE_PATH (or provide release.jks), KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD."
+        )
       }
     }
   }

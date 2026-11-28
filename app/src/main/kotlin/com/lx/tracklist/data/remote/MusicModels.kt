@@ -52,7 +52,7 @@ data class MusicSearchResult(
             externalId = externalId,
             externalSource = externalSource,
             externalScore = score,
-            externalScoreSource = externalSource,
+            externalScoreSource = if (score != null) (com.lx.tracklist.data.model.ExternalSources.canonical(externalSource) ?: externalSource) else null,
             coverImageUri = coverUrl ?: albumCoverUrl,
             durationMinutes = durationSeconds, // Stores seconds for Music
             tags = genres.joinToString(", ").takeIf { it.isNotBlank() },

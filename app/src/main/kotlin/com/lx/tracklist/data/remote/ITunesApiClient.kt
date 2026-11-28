@@ -19,10 +19,10 @@ object ITunesApiClient {
     private const val TAG = "ITunesApiClient"
     private val gson = Gson()
 
-    private val httpClient = OkHttpClient.Builder()
+    private val httpClient = TmdbDnsHelper.newClientBuilder()
+        .addInterceptor(HostRateLimitInterceptor())
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
-        .followRedirects(true)
         .build()
 
     /**

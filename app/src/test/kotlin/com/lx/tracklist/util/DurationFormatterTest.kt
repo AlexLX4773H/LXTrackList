@@ -64,4 +64,53 @@ class DurationFormatterTest {
             TimeZone.setDefault(originalTz)
         }
     }
+
+    @Test
+    fun `BUG-31 flexible date-only parsing, UTC formatting, and broadcast timezone parsing are consistent across UTC-8 and UTC+5_30`() {
+        val originalTz = TimeZone.getDefault()
+        try {
+            val zones = listOf(
+                TimeZone.getTimeZone("America/Los_Angeles"), // UTC-8
+                TimeZone.getTimeZone("Asia/Kolkata") // UTC+5:30
+            )
+            val entryDates = zones.map { tz ->
+                TimeZone.setDefault(tz)
+                val releaseMillis = DateFormats.parseFlexibleDateOnly("2027-06-01")!!
+                val partialMonth = DateFormats.parseFlexibleDateOnly("2027-06")!!
+                val aniListDay = DateFormats.fromYearMonthDayUtc(2027, 6, 1)!!
+                val entry = com.lx.tracklist.data.model.MediaEntry(
+                    title = "Release Parity Film",
+                    mediaType = com.lx.tracklist.data.model.MediaType.MOVIE,
+                    status = com.lx.tracklist.data.model.MediaStatus.PLAN_TO_WATCH,
+                    airedStartDate = releaseMillis
+                )
+                assertEquals(releaseMillis, aniListDay)
+                assertEquals(releaseMillis, partialMonth)
+                listOf(
+                    DateFormats.formatDateOnly(releaseMillis), // Detail Dates card
+                    entry.formatAiredDateRange(), // Iso card date range
+                    entry.formatAiringSchedule(short = false)!!, // Detail release banner
+                    entry.formatAiringSchedule(short = true)!! // Short card schedule
+                )
+            }
+            assertEquals(entryDates[0], entryDates[1])
+            assertEquals("Jun 1, 2027", entryDates[0][0])
+            assertEquals("2027-06-01", entryDates[0][1])
+            assertEquals("June 1, 2027", entryDates[0][2])
+            assertEquals("Jun 1, 2027", entryDates[0][3])
+
+            // Broadcast zone suffix parsing (JST, UTC, EST, EDT, PST, PDT, KST, CST, and absent -> JST fallback)
+            assertEquals("Asia/Tokyo", DateFormats.parseBroadcastTimeZone("Sundays at 00:00 (JST)").id)
+            assertEquals("UTC", DateFormats.parseBroadcastTimeZone("Mondays at 12:00 (UTC)").id)
+            assertEquals("GMT-05:00", DateFormats.parseBroadcastTimeZone("Tuesdays at 20:00 EST").id)
+            assertEquals("GMT-04:00", DateFormats.parseBroadcastTimeZone("Tuesdays at 20:00 (EDT)").id)
+            assertEquals("GMT-08:00", DateFormats.parseBroadcastTimeZone("Wednesdays at 19:00 PST").id)
+            assertEquals("GMT-07:00", DateFormats.parseBroadcastTimeZone("Wednesdays at 19:00 (PDT)").id)
+            assertEquals("Asia/Seoul", DateFormats.parseBroadcastTimeZone("Fridays at 22:00 (KST)").id)
+            assertEquals("GMT-06:00", DateFormats.parseBroadcastTimeZone("Saturdays at 21:00 (CST)").id)
+            assertEquals("Asia/Tokyo", DateFormats.parseBroadcastTimeZone("Sundays at 17:30").id)
+        } finally {
+            TimeZone.setDefault(originalTz)
+        }
+    }
 }

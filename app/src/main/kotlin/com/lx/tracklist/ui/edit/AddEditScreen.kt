@@ -1,6 +1,5 @@
 package com.lx.tracklist.ui.edit
 
-import android.app.DatePickerDialog
 import android.widget.Toast
 import com.lx.tracklist.data.model.ExternalSources
 import kotlin.math.roundToInt
@@ -66,7 +65,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -133,6 +131,7 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.lx.tracklist.R
 import com.lx.tracklist.data.remote.JikanMediaDetails
+import com.lx.tracklist.data.remote.mal.MalSyncManager
 import com.lx.tracklist.util.ExternalLinkHelper
 import com.lx.tracklist.data.remote.TmdbSearchResult
 import java.text.SimpleDateFormat
@@ -149,9 +148,14 @@ import com.lx.tracklist.data.model.UserProfile
 import com.lx.tracklist.data.remote.GameSearchResult
 import com.lx.tracklist.data.remote.MusicSearchResult
 import com.lx.tracklist.ui.components.CoverImageSearchDialog
+import com.lx.tracklist.ui.components.LXBadge
+import com.lx.tracklist.ui.components.LXChip
+import com.lx.tracklist.ui.components.LXConfirmDialog
+import com.lx.tracklist.ui.components.LXDialog
 import com.lx.tracklist.ui.components.LXOpenMenu
 import com.lx.tracklist.ui.components.SteamGridDbPickerSheet
 import com.lx.tracklist.ui.components.UserAvatarButton
+import com.lx.tracklist.ui.theme.LocalLXColors
 import com.lx.tracklist.ui.search.OriginalLanguageRegistry
 import com.lx.tracklist.ui.theme.LXBackgroundBlack
 import com.lx.tracklist.ui.theme.ThemeManager
@@ -177,18 +181,11 @@ fun AddEditScreen(
     val syncState by viewModel.syncState.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var showExternalSyncDialog by remember { mutableStateOf(false) }
-    val defaultExternalSource = remember(state.mediaType) {
-        when {
-            state.mediaType == MediaType.MUSIC -> ExternalDbSource.MUSICBRAINZ
-            state.mediaType == MediaType.GAME -> ExternalDbSource.IGDB
-            state.mediaType == MediaType.MANHWA -> ExternalDbSource.MANGADEX
-            state.mediaType == MediaType.BOOK -> ExternalDbSource.GOOGLE_BOOKS
-            state.mediaType == MediaType.MOVIE || state.mediaType == MediaType.SHOW -> ExternalDbSource.TMDB
-            else -> ExternalDbSource.MAL
-        }
-    }
-    var selectedExternalSource by remember(state.mediaType) { mutableStateOf(defaultExternalSource) }
     val context = LocalContext.current
+    val defaultExternalSource = remember(state.mediaType, context) {
+        AddEditViewModel.getDefaultSourceForType(state.mediaType, context)
+    }
+    var selectedExternalSource by remember(defaultExternalSource) { mutableStateOf(defaultExternalSource) }
     val customCategories by viewModel.customCategories.collectAsState(initial = emptyList())
     val subCategories by viewModel.subCategories.collectAsState(initial = emptyList())
     var showCoverSearchDialog by remember { mutableStateOf(false) }
@@ -205,24 +202,28 @@ fun AddEditScreen(
     val focusManager = LocalFocusManager.current
     val pendingFieldCommits = remember { LinkedHashMap<String, () -> Boolean>() }
     val handleSave: () -> Unit = {
-        val results = pendingFieldCommits.values.toList().map { it() }
-        if (results.all { it }) {
-            focusManager.clearFocus()
-            viewModel.saveEntry()
+        if (!state.isSaving && !state.isSaved) {
+            val results = pendingFieldCommits.values.toList().map { it() }
+            if (results.all { it }) {
+                focusManager.clearFocus()
+                viewModel.saveEntry()
+            }
         }
     }
 
-    BackHandler(onBack = onNavigateBack)
-
-    LaunchedEffect(Unit) {
-        viewModel.savedEvent.collect {
+    var showDiscardChangesDialog by remember { mutableStateOf(false) }
+    val handleBackRequest: () -> Unit = {
+        if (viewModel.hasUnsavedChanges()) {
+            showDiscardChangesDialog = true
+        } else {
             onNavigateBack()
         }
     }
 
-    LaunchedEffect(state.isSaved) {
-        if (state.isSaved) {
-            viewModel.resetSavedState()
+    BackHandler(onBack = handleBackRequest)
+
+    LaunchedEffect(Unit) {
+        viewModel.savedEvent.collect {
             onNavigateBack()
         }
     }
@@ -233,6 +234,20 @@ fun AddEditScreen(
             snackbarHostState.showSnackbar(msg)
             viewModel.clearSyncMessage()
         }
+    }
+
+    if (showDiscardChangesDialog) {
+        LXConfirmDialog(
+            title = "Discard changes?",
+            message = "You have unsaved changes. Leave without saving?",
+            confirmText = "Discard",
+            destructive = true,
+            onConfirm = {
+                showDiscardChangesDialog = false
+                onNavigateBack()
+            },
+            onDismiss = { showDiscardChangesDialog = false }
+        )
     }
 
     Scaffold(
@@ -253,7 +268,7 @@ fun AddEditScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(start = 4.dp)
                     ) {
-                        IconButton(onClick = onNavigateBack) {
+                        IconButton(onClick = handleBackRequest) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                                 contentDescription = "Back",
@@ -270,11 +285,14 @@ fun AddEditScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = handleSave) {
+                    IconButton(
+                        onClick = handleSave,
+                        enabled = !state.isSaving && !state.isSaved
+                    ) {
                         Icon(
                             imageVector = Icons.Default.Check,
                             contentDescription = "Save",
-                            tint = LXPrimaryGreen
+                            tint = if (state.isSaving || state.isSaved) LXTextSecondary else LXPrimaryGreen
                         )
                     }
                 },
@@ -342,8 +360,7 @@ fun AddEditScreen(
                         Text(
                             text = "Sync from External DB",
                             color = LXPrimaryGreen,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
@@ -362,51 +379,7 @@ fun AddEditScreen(
                             .border(1.dp, LXBorder, RoundedCornerShape(8.dp))
                     ) {
                         val orderedMenuSources = remember(state.mediaType) {
-                            when {
-                                state.mediaType == MediaType.MUSIC -> listOf(
-                                    ExternalDbSource.MUSICBRAINZ
-                                )
-                                state.mediaType == MediaType.GAME -> listOf(
-                                    ExternalDbSource.IGDB,
-                                    ExternalDbSource.RAWG
-                                )
-                                state.mediaType == MediaType.MANHWA -> listOf(
-                                    ExternalDbSource.MANGADEX,
-                                    ExternalDbSource.ANILIST,
-                                    ExternalDbSource.MAL
-                                )
-                                state.mediaType == MediaType.MANGA -> listOf(
-                                    ExternalDbSource.MAL,
-                                    ExternalDbSource.MANGADEX,
-                                    ExternalDbSource.ANILIST
-                                )
-                                state.mediaType == MediaType.ANIME -> listOf(
-                                    ExternalDbSource.MAL,
-                                    ExternalDbSource.ANILIST,
-                                    ExternalDbSource.TMDB
-                                )
-                                state.mediaType == MediaType.MOVIE || state.mediaType == MediaType.SHOW -> listOf(
-                                    ExternalDbSource.TMDB,
-                                    ExternalDbSource.MAL,
-                                    ExternalDbSource.ANILIST
-                                )
-                                state.mediaType == MediaType.BOOK -> listOf(
-                                    ExternalDbSource.GOOGLE_BOOKS,
-                                    ExternalDbSource.OPEN_LIBRARY,
-                                    ExternalDbSource.ANILIST,
-                                    ExternalDbSource.MAL
-                                )
-                                state.mediaType.isReadType -> listOf(
-                                    ExternalDbSource.MANGADEX,
-                                    ExternalDbSource.ANILIST,
-                                    ExternalDbSource.MAL
-                                )
-                                else -> listOf(
-                                    ExternalDbSource.MAL,
-                                    ExternalDbSource.ANILIST,
-                                    ExternalDbSource.TMDB
-                                )
-                            }
+                            AddEditViewModel.externalSyncSourcesFor(state.mediaType)
                         }
 
                         orderedMenuSources.forEachIndexed { idx, src ->
@@ -417,15 +390,9 @@ fun AddEditScreen(
                                 ExternalDbSource.MUSICBRAINZ -> {
                                     DropdownMenuItem(
                                         text = {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Text("🎵", fontSize = 16.sp)
-                                                Column {
-                                                    Text("MusicBrainz", fontWeight = FontWeight.Bold, color = LXTextPrimary)
-                                                    Text("Music tracks, albums, artists & cover art", fontSize = 11.sp, color = LXTextSecondary)
-                                                }
+                                            Column {
+                                                Text(src.displayName, fontWeight = FontWeight.Bold, color = LXTextPrimary)
+                                                Text("Tracks, albums, artists & cover art", style = MaterialTheme.typography.labelMedium, color = LXTextSecondary)
                                             }
                                         },
                                         onClick = {
@@ -439,15 +406,15 @@ fun AddEditScreen(
                                 ExternalDbSource.MAL -> {
                                     DropdownMenuItem(
                                         text = {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Text("🎌", fontSize = 16.sp)
-                                                Column {
-                                                    Text("MyAnimeList (MAL)", fontWeight = FontWeight.Bold, color = LXTextPrimary)
-                                                    Text("Anime, Manga, Manhwa, Light Novels", fontSize = 11.sp, color = LXTextSecondary)
+                                            Column {
+                                                Text(src.displayName, fontWeight = FontWeight.Bold, color = LXTextPrimary)
+                                                val malSubtitle = when (state.mediaType) {
+                                                    MediaType.BOOK -> "Light Novels & Web Novels"
+                                                    MediaType.MANGA -> "Manga & Asian Comics"
+                                                    MediaType.MANHWA -> "Manhwa & Webtoons"
+                                                    else -> "Anime & OVAs"
                                                 }
+                                                Text(malSubtitle, style = MaterialTheme.typography.labelMedium, color = LXTextSecondary)
                                             }
                                         },
                                         onClick = {
@@ -461,15 +428,9 @@ fun AddEditScreen(
                                 ExternalDbSource.MANGADEX -> {
                                     DropdownMenuItem(
                                         text = {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Text("📖", fontSize = 16.sp)
-                                                Column {
-                                                    Text("MangaDex", fontWeight = FontWeight.Bold, color = LXTextPrimary)
-                                                    Text("Manga, Manhwa, Manhua", fontSize = 11.sp, color = LXTextSecondary)
-                                                }
+                                            Column {
+                                                Text(src.displayName, fontWeight = FontWeight.Bold, color = LXTextPrimary)
+                                                Text("Manga, Manhwa, Manhua", style = MaterialTheme.typography.labelMedium, color = LXTextSecondary)
                                             }
                                         },
                                         onClick = {
@@ -493,8 +454,8 @@ fun AddEditScreen(
                                                     modifier = Modifier.height(14.dp).width(20.dp)
                                                 )
                                                 Column {
-                                                    Text("The Movie Database (TMDB)", fontWeight = FontWeight.Bold, color = LXTextPrimary)
-                                                    Text("Movies & TV Shows", fontSize = 11.sp, color = LXTextSecondary)
+                                                    Text(src.displayName, fontWeight = FontWeight.Bold, color = LXTextPrimary)
+                                                    Text("Movies & TV Shows", style = MaterialTheme.typography.labelMedium, color = LXTextSecondary)
                                                 }
                                             }
                                         },
@@ -509,15 +470,9 @@ fun AddEditScreen(
                                 ExternalDbSource.GOOGLE_BOOKS -> {
                                     DropdownMenuItem(
                                         text = {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Text("📚", fontSize = 16.sp)
-                                                Column {
-                                                    Text("Google Books", fontWeight = FontWeight.Bold, color = LXTextPrimary)
-                                                    Text("Books, Novels, ISBNs (Open Library fallback)", fontSize = 11.sp, color = LXTextSecondary)
-                                                }
+                                            Column {
+                                                Text(src.displayName, fontWeight = FontWeight.Bold, color = LXTextPrimary)
+                                                Text("Books & ISBNs", style = MaterialTheme.typography.labelMedium, color = LXTextSecondary)
                                             }
                                         },
                                         onClick = {
@@ -531,15 +486,9 @@ fun AddEditScreen(
                                 ExternalDbSource.OPEN_LIBRARY -> {
                                     DropdownMenuItem(
                                         text = {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Text("📖", fontSize = 16.sp)
-                                                Column {
-                                                    Text("Open Library", fontWeight = FontWeight.Bold, color = LXTextPrimary)
-                                                    Text("Books & Open Library Works", fontSize = 11.sp, color = LXTextSecondary)
-                                                }
+                                            Column {
+                                                Text(src.displayName, fontWeight = FontWeight.Bold, color = LXTextPrimary)
+                                                Text("Books & Open Library Works", style = MaterialTheme.typography.labelMedium, color = LXTextSecondary)
                                             }
                                         },
                                         onClick = {
@@ -553,29 +502,21 @@ fun AddEditScreen(
                                 ExternalDbSource.ANILIST, ExternalDbSource.ANILIST_NOVEL -> {
                                     DropdownMenuItem(
                                         text = {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Text("✨", fontSize = 16.sp)
-                                                Column {
-                                                    val title = when (state.mediaType) {
-                                                        MediaType.MANHWA -> "AniList"
-                                                        MediaType.MANGA -> "AniList"
-                                                        MediaType.ANIME -> "AniList"
-                                                        MediaType.BOOK -> "AniList (Light Novels)"
-                                                        else -> "AniList"
-                                                    }
-                                                    val subtitle = when (state.mediaType) {
-                                                        MediaType.MANHWA -> "Korean Webtoons & Manhwa"
-                                                        MediaType.MANGA -> "Manga & Asian Comics"
-                                                        MediaType.ANIME -> "Anime & Movies"
-                                                        MediaType.BOOK -> "Light Novels & Web Novels"
-                                                        else -> "Anime, Manga & Novels"
-                                                    }
-                                                    Text(title, fontWeight = FontWeight.Bold, color = LXTextPrimary)
-                                                    Text(subtitle, fontSize = 11.sp, color = LXTextSecondary)
+                                            Column {
+                                                val title = if (state.mediaType == MediaType.BOOK) {
+                                                    "AniList (Light Novels)"
+                                                } else {
+                                                    src.displayName
                                                 }
+                                                val subtitle = when (state.mediaType) {
+                                                    MediaType.MANHWA -> "Korean Webtoons & Manhwa"
+                                                    MediaType.MANGA -> "Manga & Asian Comics"
+                                                    MediaType.ANIME -> "Anime & OVAs"
+                                                    MediaType.BOOK -> "Light Novels & Web Novels"
+                                                    else -> if (state.mediaType.isReadType) "Manga & Web Novels" else "Anime & OVAs"
+                                                }
+                                                Text(title, fontWeight = FontWeight.Bold, color = LXTextPrimary)
+                                                Text(subtitle, style = MaterialTheme.typography.labelMedium, color = LXTextSecondary)
                                             }
                                         },
                                         onClick = {
@@ -589,15 +530,9 @@ fun AddEditScreen(
                                 ExternalDbSource.IGDB -> {
                                     DropdownMenuItem(
                                         text = {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Text("🎮", fontSize = 16.sp)
-                                                Column {
-                                                    Text("IGDB (Twitch)", fontWeight = FontWeight.Bold, color = LXTextPrimary)
-                                                    Text("Video Games, Platforms & Franchises", fontSize = 11.sp, color = LXTextSecondary)
-                                                }
+                                            Column {
+                                                Text(src.displayName, fontWeight = FontWeight.Bold, color = LXTextPrimary)
+                                                Text("Games, Platforms & Franchises", style = MaterialTheme.typography.labelMedium, color = LXTextSecondary)
                                             }
                                         },
                                         onClick = {
@@ -611,15 +546,9 @@ fun AddEditScreen(
                                 ExternalDbSource.RAWG -> {
                                     DropdownMenuItem(
                                         text = {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Text("🕹️", fontSize = 16.sp)
-                                                Column {
-                                                    Text("RAWG", fontWeight = FontWeight.Bold, color = LXTextPrimary)
-                                                    Text("Video Games Database (Zero-OAuth Fallback)", fontSize = 11.sp, color = LXTextSecondary)
-                                                }
+                                            Column {
+                                                Text(src.displayName, fontWeight = FontWeight.Bold, color = LXTextPrimary)
+                                                Text("Games Database (API key required)", style = MaterialTheme.typography.labelMedium, color = LXTextSecondary)
                                             }
                                         },
                                         onClick = {
@@ -658,27 +587,18 @@ fun AddEditScreen(
                         Text(
                             text = "+ Add Alternate Title",
                             color = LXPrimaryGreen,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold)
                         )
                     }
                 }
 
                 if (state.alternateTitles.isEmpty()) {
-                    OutlinedButton(
-                        onClick = { viewModel.addAlternateTitle() },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(36.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = LXPrimaryGreen),
-                        border = BorderStroke(1.dp, LXBorder),
-                        shape = RoundedCornerShape(8.dp)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, tint = LXPrimaryGreen, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text("+ Add Alternate Title (e.g. Japanese, Korean)", color = LXTextPrimary, fontSize = 12.sp)
-                    }
+                    Text(
+                        text = "No alternate titles added",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LXTextSecondary.copy(alpha = 0.7f),
+                        modifier = Modifier.padding(vertical = 2.dp)
+                    )
                 } else {
                     state.alternateTitles.forEachIndexed { index, altTitle ->
                         Row(
@@ -690,7 +610,7 @@ fun AddEditScreen(
                                 value = altTitle,
                                 onValueChange = { viewModel.updateAlternateTitle(index, it) },
                                 label = { Text("Alternate Title ${index + 1}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                placeholder = { Text("e.g. Shingeki no Kyojin, 進撃の巨人...") },
+                                placeholder = { Text(state.mediaType.alternateTitlePlaceholderExample(state.customCategory)) },
                                 singleLine = true,
                                 maxLines = 1,
                                 modifier = Modifier.weight(1f),
@@ -716,8 +636,8 @@ fun AddEditScreen(
                             FilterChip(
                                 selected = state.status == st,
                                 onClick = { viewModel.updateStatus(st) },
-                                label = { Text(st.getDisplayLabel(state.mediaType), fontSize = 12.sp) },
-                                modifier = Modifier.height(30.dp),
+                                label = { Text(st.getDisplayLabel(state.mediaType), style = MaterialTheme.typography.bodySmall) },
+                                modifier = Modifier.height(32.dp),
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = LXPrimaryGreen,
                                     selectedLabelColor = LXBackgroundBlack,
@@ -739,7 +659,7 @@ fun AddEditScreen(
                 ) {
                     Text("Score", style = MaterialTheme.typography.titleSmall, color = LXTextPrimary)
                     Text(
-                        text = if (state.score != null) "${state.score}/10" else "Unrated",
+                        text = if (state.score != null && state.score!! > 0) "${state.score}/10" else "Unrated",
                         style = MaterialTheme.typography.bodyMedium,
                         color = LXScoreGold,
                         fontWeight = FontWeight.Bold
@@ -751,21 +671,59 @@ fun AddEditScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     (0..10).forEach { s ->
+                        val isSelected = if (s == 0) (state.score == null || state.score!! <= 0) else state.score == s
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .height(30.dp)
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(if (state.score == s) LXScoreGold else LXSurfaceElevated)
-                                .clickable { viewModel.updateScore(if (state.score == s) null else s) },
+                                .background(if (isSelected) LXScoreGold else LXSurfaceElevated)
+                                .clickable {
+                                    viewModel.updateScore(if (s == 0 || state.score == s) null else s)
+                                },
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = if (s == 0) "-" else "$s",
-                                color = if (state.score == s) LXBackgroundBlack else LXTextSecondary,
+                                color = if (isSelected) LXBackgroundBlack else LXTextSecondary,
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                             )
                         }
+                    }
+                }
+            }
+
+            // Priority Picker (Low / Medium / High)
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                val themeColors = LocalLXColors.current
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Priority",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = themeColors.textPrimary
+                    )
+                    Text(
+                        text = state.priority.displayName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = themeColors.primary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Priority.entries.forEach { priority ->
+                        LXChip(
+                            selected = state.priority == priority,
+                            label = priority.displayName,
+                            onClick = { viewModel.updatePriority(priority) },
+                            modifier = Modifier.weight(1f)
+                        )
                     }
                 }
             }
@@ -802,7 +760,7 @@ fun AddEditScreen(
                                 OutlinedTextField(
                                     value = if (state.currentEpisodes > 0) state.currentEpisodes.toString() else "",
                                     onValueChange = { viewModel.updateCurrentEpisodes(it.toIntOrNull() ?: 0) },
-                                    label = { Text(if (hasSeasonTracking) "Season Ep" else "Watched Ep", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    label = { Text(if (hasSeasonTracking) "Season Episodes" else "Watched Episodes", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     singleLine = true,
                                     maxLines = 1,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -815,7 +773,7 @@ fun AddEditScreen(
                                     OutlinedTextField(
                                         value = if (state.airedEpisodes > 0) state.airedEpisodes.toString() else "",
                                         onValueChange = { viewModel.updateAiredEpisodes(it.toIntOrNull() ?: 0) },
-                                        label = { Text("Aired Ep", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                        label = { Text("Aired Episodes", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                         singleLine = true,
                                         maxLines = 1,
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -828,7 +786,7 @@ fun AddEditScreen(
                                 OutlinedTextField(
                                     value = if (state.totalEpisodes > 0) state.totalEpisodes.toString() else "",
                                     onValueChange = { viewModel.updateTotalEpisodes(it.toIntOrNull() ?: 0) },
-                                    label = { Text("Total Ep", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    label = { Text("Total Episodes", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     singleLine = true,
                                     maxLines = 1,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -984,7 +942,7 @@ fun AddEditScreen(
                             OutlinedTextField(
                                 value = if (state.episodeLengthMinutes != null && state.episodeLengthMinutes!! > 0) state.episodeLengthMinutes.toString() else "",
                                 onValueChange = { viewModel.updateEpisodeLengthMinutes(it.toIntOrNull()?.takeIf { len -> len > 0 }) },
-                                label = { Text("Episode Runtime (mins)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text("Episode Length (min)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 placeholder = { Text("e.g. 24") },
                                 singleLine = true,
                                 maxLines = 1,
@@ -1032,7 +990,7 @@ fun AddEditScreen(
                                             FilterChip(
                                                 selected = readingUnit == unit,
                                                 onClick = { viewModel.updateTrackingUnit(unit) },
-                                                label = { Text(unit.displayName, fontSize = 12.sp) },
+                                                label = { Text(unit.displayName, style = MaterialTheme.typography.bodySmall) },
                                                 modifier = Modifier.height(28.dp),
                                                 colors = FilterChipDefaults.filterChipColors(
                                                     selectedContainerColor = LXPrimaryGreen,
@@ -1069,7 +1027,7 @@ fun AddEditScreen(
                                         OutlinedTextField(
                                             value = if (state.airedChapters > 0) state.airedChapters.toString() else "",
                                             onValueChange = { viewModel.updateAiredChapters(it.toIntOrNull() ?: 0) },
-                                            label = { Text("Aired Ch", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                            label = { Text("Published Chapters", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                             singleLine = true,
                                             maxLines = 1,
                                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -1215,9 +1173,9 @@ fun AddEditScreen(
                             }
 
                             OutlinedTextField(
-                                value = if (state.durationMinutes != null && state.durationMinutes!! > 0) state.durationMinutes.toString() else "",
+                                value = state.runtimeMinutes?.takeIf { it > 0 }?.toString() ?: "",
                                 onValueChange = { viewModel.updateDurationMinutes(it.toIntOrNull()?.takeIf { len -> len > 0 }) },
-                                label = { Text("Movie Runtime (mins)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text("Runtime (min)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 placeholder = { Text("e.g. 110") },
                                 singleLine = true,
                                 maxLines = 1,
@@ -1228,7 +1186,7 @@ fun AddEditScreen(
 
                             CurrentPlaybackTimeSection(
                                 currentTimeMinutes = state.currentTimeMinutes,
-                                runtimeMinutes = state.durationMinutes,
+                                runtimeMinutes = state.runtimeMinutes,
                                 onUpdateTime = { viewModel.updateCurrentTimeMinutes(it) },
                                 pendingCommits = pendingFieldCommits
                             )
@@ -1245,7 +1203,7 @@ fun AddEditScreen(
                                     MediaEntry.CANONICAL_GAME_PLATFORMS
                                 }
                                 val currentPlatforms = remember(state.gamePlatforms) {
-                                    MediaEntry.parseGamePlatforms(state.gamePlatforms)
+                                    MediaEntry.splitRawGamePlatforms(state.gamePlatforms)
                                 }
                                 CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
                                     FlowRow(
@@ -1253,12 +1211,15 @@ fun AddEditScreen(
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         presetPlatforms.forEach { platform ->
-                                            val isSelected = currentPlatforms.any { it.equals(platform, ignoreCase = true) }
+                                            val isSelected = currentPlatforms.any {
+                                                it.equals(platform, ignoreCase = true) ||
+                                                    MediaEntry.canonicalizeGamePlatform(it).equals(platform, ignoreCase = true)
+                                            }
                                             FilterChip(
                                                 selected = isSelected,
                                                 onClick = { viewModel.toggleGamePlatform(platform) },
-                                                label = { Text(platform, fontSize = 11.sp) },
-                                                modifier = Modifier.height(26.dp),
+                                                label = { Text(platform, style = MaterialTheme.typography.labelMedium) },
+                                                modifier = Modifier.height(28.dp),
                                                 colors = FilterChipDefaults.filterChipColors(
                                                     selectedContainerColor = LXPrimaryGreen,
                                                     selectedLabelColor = LXBackgroundBlack,
@@ -1273,7 +1234,7 @@ fun AddEditScreen(
                                     value = state.gamePlatforms,
                                     onValueChange = { viewModel.updateGamePlatforms(it) },
                                     label = { Text("Platform(s) (comma-separated or custom)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                                    placeholder = { Text("e.g. PC, PS, XBox, Switch, Mobile, Retro") },
+                                    placeholder = { Text("e.g. PC, PlayStation, Xbox, Switch, Mobile, Retro") },
                                     singleLine = true,
                                     maxLines = 1,
                                     modifier = Modifier.fillMaxWidth(),
@@ -1297,7 +1258,7 @@ fun AddEditScreen(
                                 FilterChip(
                                     selected = state.trackingUnit != TrackingUnit.CUSTOM,
                                     onClick = { viewModel.updateTrackingUnit(TrackingUnit.PERCENTAGE) },
-                                    label = { Text("Percentage (0..100%)", fontSize = 11.sp) },
+                                    label = { Text("Percentage (0–100%)", style = MaterialTheme.typography.labelMedium) },
                                     modifier = Modifier.weight(1f).height(28.dp),
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = LXPrimaryGreen,
@@ -1309,7 +1270,7 @@ fun AddEditScreen(
                                 FilterChip(
                                     selected = state.trackingUnit == TrackingUnit.CUSTOM,
                                     onClick = { viewModel.updateTrackingUnit(TrackingUnit.CUSTOM) },
-                                    label = { Text("Custom Units", fontSize = 11.sp) },
+                                    label = { Text("Custom Unit", style = MaterialTheme.typography.labelMedium) },
                                     modifier = Modifier.weight(1f).height(28.dp),
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = LXPrimaryGreen,
@@ -1341,8 +1302,7 @@ fun AddEditScreen(
                                                 Text(
                                                     text = "Completed",
                                                     color = LXPrimaryGreen,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.SemiBold,
+                                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                                 )
                                             }
@@ -1367,8 +1327,7 @@ fun AddEditScreen(
                                         val durStr = if (h > 0 && m > 0) "${h}h ${m}m" else if (h > 0) "${h}h" else "${m}m"
                                         Text(
                                             text = "⏱️ Avg 100% Completion: ~$durStr",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium,
+                                            style = MaterialTheme.typography.labelMedium,
                                             color = LXPrimaryGreen.copy(alpha = 0.9f)
                                         )
                                     }
@@ -1383,14 +1342,14 @@ fun AddEditScreen(
                                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                             modifier = Modifier.height(32.dp)
                                         ) {
-                                            Text("-5%", fontSize = 11.sp)
+                                            Text("-5%", style = MaterialTheme.typography.labelMedium)
                                         }
                                         OutlinedButton(
                                             onClick = { viewModel.updateGameProgressPercent(state.gameProgressPercent - 1) },
                                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                             modifier = Modifier.height(32.dp)
                                         ) {
-                                            Text("-1%", fontSize = 11.sp)
+                                            Text("-1%", style = MaterialTheme.typography.labelMedium)
                                         }
                                         val focusRequester = remember { FocusRequester() }
                                         val focusManager = LocalFocusManager.current
@@ -1418,10 +1377,9 @@ fun AddEditScreen(
                                                     viewModel.updateGameProgressPercent(0)
                                                 }
                                             },
-                                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                            textStyle = MaterialTheme.typography.labelLarge.copy(
                                                 color = LXTextPrimary,
                                                 fontWeight = FontWeight.Bold,
-                                                fontSize = 13.sp,
                                                 textAlign = TextAlign.Center
                                             ),
                                             keyboardOptions = KeyboardOptions(
@@ -1461,8 +1419,7 @@ fun AddEditScreen(
                                                         Text(
                                                             text = "0",
                                                             color = LXTextSecondary.copy(alpha = 0.4f),
-                                                            fontWeight = FontWeight.Bold,
-                                                            fontSize = 13.sp,
+                                                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                                             textAlign = TextAlign.Center
                                                         )
                                                     }
@@ -1475,14 +1432,14 @@ fun AddEditScreen(
                                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                             modifier = Modifier.height(32.dp)
                                         ) {
-                                            Text("+1%", fontSize = 11.sp)
+                                            Text("+1%", style = MaterialTheme.typography.labelMedium)
                                         }
                                         OutlinedButton(
                                             onClick = { viewModel.updateGameProgressPercent(state.gameProgressPercent + 5) },
                                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                                             modifier = Modifier.height(32.dp)
                                         ) {
-                                            Text("+5%", fontSize = 11.sp)
+                                            Text("+5%", style = MaterialTheme.typography.labelMedium)
                                         }
                                     }
                                 }
@@ -1507,8 +1464,8 @@ fun AddEditScreen(
                                                 FilterChip(
                                                     selected = isSelected,
                                                     onClick = { viewModel.updateCustomUnitLabel(preset) },
-                                                    label = { Text(preset, fontSize = 11.sp) },
-                                                    modifier = Modifier.height(26.dp),
+                                                    label = { Text(preset, style = MaterialTheme.typography.labelMedium) },
+                                                    modifier = Modifier.height(28.dp),
                                                     colors = FilterChipDefaults.filterChipColors(
                                                         selectedContainerColor = LXPrimaryGreen,
                                                         selectedLabelColor = LXBackgroundBlack,
@@ -1593,8 +1550,8 @@ fun AddEditScreen(
                                             },
                                             label = { Text("Total Target", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                             placeholder = {
-                                                val targetPlaceholder = if (state.customUnitLabel.equals("Hours", ignoreCase = true) && (state.durationMinutes ?: 0) > 0) {
-                                                    "Avg: ${MediaEntry.formatCustomUnitValue(state.durationMinutes!! / 60.0)}"
+                                                val targetPlaceholder = if (state.customUnitLabel.equals("Hours", ignoreCase = true) && (state.avgCompletionMinutes ?: 0) > 0) {
+                                                    "Avg: ${MediaEntry.formatCustomUnitValue(state.avgCompletionMinutes!! / 60.0)}"
                                                 } else "Optional"
                                                 Text(targetPlaceholder)
                                             },
@@ -1613,7 +1570,7 @@ fun AddEditScreen(
                             // Average Completion Time (Editable & Auto-Populated)
                             val gameHoursField = rememberEditableParsedField(
                                 fieldKey = "game_hours",
-                                externalValue = state.durationMinutes,
+                                externalValue = state.avgCompletionMinutes,
                                 formatExternal = AddEditInputParsers::formatMinutesAsHours,
                                 parse = AddEditInputParsers::parseGameHoursToMinutes,
                                 onCommit = { viewModel.updateDurationMinutes(it) },
@@ -1623,7 +1580,7 @@ fun AddEditScreen(
                             OutlinedTextField(
                                 value = gameHoursField.text(),
                                 onValueChange = gameHoursField.onValueChange,
-                                label = { Text("Avg 100% Completion (Hours)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text("Avg 100% Completion (h)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 placeholder = { Text("e.g. 50 (auto-synced from IGDB/RAWG)") },
                                 singleLine = true,
                                 maxLines = 1,
@@ -1655,7 +1612,7 @@ fun AddEditScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 OutlinedTextField(
-                                    value = state.movieSeriesName,
+                                    value = state.albumName,
                                     onValueChange = { viewModel.updateMovieSeriesName(it) },
                                     label = { Text("Album Name", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     singleLine = true,
@@ -1666,7 +1623,7 @@ fun AddEditScreen(
                                     colors = outlinedColors()
                                 )
                                 OutlinedTextField(
-                                    value = if ((state.movieSeriesNumber ?: 0) > 0) state.movieSeriesNumber.toString() else "",
+                                    value = state.trackNumber?.takeIf { it > 0 }?.toString() ?: "",
                                     onValueChange = { viewModel.updateMovieSeriesNumber(it.toIntOrNull()?.takeIf { v -> v > 0 }) },
                                     label = { Text("Track #", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     placeholder = { Text("Optional") },
@@ -1682,7 +1639,7 @@ fun AddEditScreen(
 
                             val musicDurationField = rememberEditableParsedField(
                                 fieldKey = "music_duration",
-                                externalValue = state.durationMinutes,
+                                externalValue = state.trackDurationSeconds,
                                 formatExternal = AddEditInputParsers::formatMusicDurationSeconds,
                                 parse = AddEditInputParsers::parseMusicDurationSeconds,
                                 onCommit = { viewModel.updateDurationMinutes(it) },
@@ -1692,7 +1649,7 @@ fun AddEditScreen(
                             OutlinedTextField(
                                 value = musicDurationField.text(),
                                 onValueChange = musicDurationField.onValueChange,
-                                label = { Text("Duration (m:ss or seconds)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text("Track Length (m:ss)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 placeholder = { Text("e.g. 3:45 or 225") },
                                 singleLine = true,
                                 maxLines = 1,
@@ -1733,15 +1690,9 @@ fun AddEditScreen(
                         color = LXPrimaryGreen
                     )
 
-                    // Personal Watch / Reading Dates
-                    val personalLabel = when (state.mediaType) {
-                        MediaType.MUSIC -> "My Listening Dates"
-                        MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> "My Reading Dates"
-                        MediaType.GAME -> "My Play Dates"
-                        else -> "My Watch Dates"
-                    }
+                    // Personal Watch / Reading / Playing / Listening Dates (WRD-08)
                     Text(
-                        text = personalLabel,
+                        text = state.mediaType.personalDatesLabel(),
                         style = MaterialTheme.typography.labelLarge,
                         color = LXTextPrimary,
                         fontWeight = FontWeight.SemiBold
@@ -1751,35 +1702,45 @@ fun AddEditScreen(
                         startLabel = "Started",
                         startTimestamp = state.startDate,
                         onStartDateSelected = { viewModel.updateStartDate(it) },
-                        endLabel = "Completed",
+                        endLabel = "Finished",
                         endTimestamp = state.finishDate,
                         onEndDateSelected = { viewModel.updateFinishDate(it) }
                     )
 
                     HorizontalDivider(color = LXBorder.copy(alpha = 0.5f), thickness = 0.5.dp)
 
-                    // Broadcast / Publishing Dates
-                    val airedLabel = when (state.mediaType) {
-                        MediaType.ANIME, MediaType.SHOW -> "Airing / Broadcast Dates"
-                        MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> "Publishing Dates"
-                        MediaType.MOVIE -> "Theatrical / Release Dates"
-                        MediaType.GAME, MediaType.MUSIC -> "Release Date"
-                    }
-                    Text(
-                        text = airedLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = LXTextPrimary,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    // Broadcast / Publishing / Release Dates
+                    val isSingleReleaseDate = state.mediaType == MediaType.MOVIE ||
+                        state.mediaType == MediaType.GAME ||
+                        state.mediaType == MediaType.MUSIC
+                    if (isSingleReleaseDate) {
+                        DatePickerField(
+                            label = "Release Date",
+                            timestamp = state.airedStartDate,
+                            onDateSelected = {
+                                viewModel.updateAiredStartDate(it)
+                                viewModel.updateAiredEndDate(null)
+                            },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        val airedLabel = if (state.mediaType.isWatchType) "Aired Dates" else "Published Dates"
+                        Text(
+                            text = airedLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = LXTextPrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
 
-                    AdaptiveDateRow(
-                        startLabel = "From",
-                        startTimestamp = state.airedStartDate,
-                        onStartDateSelected = { viewModel.updateAiredStartDate(it) },
-                        endLabel = "To",
-                        endTimestamp = state.airedEndDate,
-                        onEndDateSelected = { viewModel.updateAiredEndDate(it) }
-                    )
+                        AdaptiveDateRow(
+                            startLabel = if (state.mediaType.isWatchType) "Aired From" else "Published From",
+                            startTimestamp = state.airedStartDate,
+                            onStartDateSelected = { viewModel.updateAiredStartDate(it) },
+                            endLabel = if (state.mediaType.isWatchType) "Aired To" else "Published To",
+                            endTimestamp = state.airedEndDate,
+                            onEndDateSelected = { viewModel.updateAiredEndDate(it) }
+                        )
+                    }
                 }
             }
 
@@ -1794,9 +1755,8 @@ fun AddEditScreen(
                     modifier = Modifier.padding(10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    val isGame = state.mediaType == MediaType.GAME
                     Text(
-                        text = if (isGame) "Replay Details" else "Rewatch Details",
+                        text = "${state.mediaType.repeatVerb()} Details",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = LXPrimaryGreen
                     )
@@ -1809,12 +1769,12 @@ fun AddEditScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (isGame) "Currently Replaying?" else "Currently Rewatching?",
+                                text = "Currently ${state.mediaType.repeatingLabel()}?",
                                 color = LXTextPrimary,
                                 style = MaterialTheme.typography.bodyMedium
                             )
                             Text(
-                                text = if (isGame) "Flag that you are re-playing this title" else "Flag that you are re-experiencing this title",
+                                text = "Flag that you are ${state.mediaType.repeatingLabel().lowercase(Locale.ROOT)} this title",
                                 color = LXTextSecondary,
                                 style = MaterialTheme.typography.bodySmall
                             )
@@ -1831,7 +1791,7 @@ fun AddEditScreen(
                     OutlinedTextField(
                         value = if (state.rewatchCount > 0) state.rewatchCount.toString() else "",
                         onValueChange = { viewModel.updateRewatchCount(it.toIntOrNull() ?: 0) },
-                        label = { Text(if (isGame) "Times Replayed" else "Times Rewatched / Re-read", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                        label = { Text(state.mediaType.timesRepeatedLabel(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                         placeholder = { Text("0") },
                         singleLine = true,
                         maxLines = 1,
@@ -1860,12 +1820,12 @@ fun AddEditScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Foreign Database Information",
+                                text = "External Database Information",
                                 style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                 color = LXPrimaryGreen
                             )
                             Text(
-                                text = "Source database and external ID (e.g. TMDB ID for Movies/Shows, MAL ID for Anime/Manga)",
+                                text = "Source database and external ID (e.g. TMDB ID for Movies / TV Shows, MAL ID for Anime / Manga)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = LXTextSecondary
                             )
@@ -1876,7 +1836,7 @@ fun AddEditScreen(
                             ) {
                                 Icon(Icons.Default.Lock, contentDescription = null, tint = LXScoreGold, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Edit", color = LXScoreGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Text("Edit", color = LXScoreGold, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold))
                             }
                         }
                     }
@@ -1906,7 +1866,7 @@ fun AddEditScreen(
                                 readOnly = true,
                                 singleLine = true,
                                 maxLines = 1,
-                                label = { Text("Database Source", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                label = { Text("External Source", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                 trailingIcon = {
                                     ExposedDropdownMenuDefaults.TrailingIcon(expanded = databaseSourceExpanded)
                                 },
@@ -1923,12 +1883,10 @@ fun AddEditScreen(
                                 modifier = Modifier.background(LXSurfaceElevated)
                             ) {
                                 val allSources = remember(state.externalSource, state.mediaType) {
-                                    val list = if (state.mediaType == MediaType.GAME) {
-                                        mutableListOf("IGDB", "RAWG", "Steam", "GOG", "Epic Games")
-                                    } else {
-                                        mutableListOf("MAL", "MangaDex", "AniList", "Kitsu", "TMDB", "IMDb", "TVDb", "Tachiyomi")
-                                    }
-                                    if (state.externalSource.isNotBlank() && !list.contains(state.externalSource)) {
+                                    val list = com.lx.tracklist.data.model.ExternalSources
+                                        .editableDatabaseSourcesFor(state.mediaType)
+                                        .toMutableList()
+                                    if (state.externalSource.isNotBlank() && list.none { it.equals(state.externalSource, ignoreCase = true) }) {
                                         list.add(0, state.externalSource)
                                     }
                                     list
@@ -1969,22 +1927,33 @@ fun AddEditScreen(
                                 )
                             }
                         }
-                        OutlinedTextField(
-                            value = state.externalId,
-                            onValueChange = {
-                                if (isForeignDbUnlocked) viewModel.updateExternalId(it)
-                                else showForeignDbWarningDialog = true
-                            },
-                            readOnly = !isForeignDbUnlocked,
-                            label = { Text("Foreign Database ID", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            placeholder = { Text("e.g. 38101") },
-                            singleLine = true,
-                            maxLines = 1,
+                        Box(
                             modifier = Modifier
                                 .weight(1.5f)
-                                .fillMaxHeight(),
-                            colors = outlinedColors()
-                        )
+                                .fillMaxHeight()
+                        ) {
+                            OutlinedTextField(
+                                value = state.externalId,
+                                onValueChange = {
+                                    if (isForeignDbUnlocked) viewModel.updateExternalId(it)
+                                    else showForeignDbWarningDialog = true
+                                },
+                                readOnly = !isForeignDbUnlocked,
+                                label = { Text("External ID", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                placeholder = { Text("e.g. 38101") },
+                                singleLine = true,
+                                maxLines = 1,
+                                modifier = Modifier.fillMaxSize(),
+                                colors = outlinedColors()
+                            )
+                            if (!isForeignDbUnlocked) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .clickable { showForeignDbWarningDialog = true }
+                                )
+                            }
+                        }
                     }
 
                     val externalScoreField = rememberEditableParsedField(
@@ -2038,9 +2007,11 @@ fun AddEditScreen(
                                 onDismissRequest = { externalScoreSourceExpanded = false },
                                 modifier = Modifier.background(LXSurfaceElevated)
                             ) {
-                                val allScoreSources = remember(state.externalScoreSource) {
-                                    val list = mutableListOf("MAL", "MangaDex", "AniList", "Kitsu", "TMDB", "IMDb", "Rotten Tomatoes", "Metacritic")
-                                    if (state.externalScoreSource.isNotBlank() && !list.contains(state.externalScoreSource)) {
+                                val allScoreSources = remember(state.externalScoreSource, state.mediaType) {
+                                    val list = com.lx.tracklist.data.model.ExternalSources
+                                        .editableScoreSourcesFor(state.mediaType)
+                                        .toMutableList()
+                                    if (state.externalScoreSource.isNotBlank() && list.none { it.equals(state.externalScoreSource, ignoreCase = true) }) {
                                         list.add(0, state.externalScoreSource)
                                     }
                                     list
@@ -2082,38 +2053,50 @@ fun AddEditScreen(
                             }
                         }
 
-                        OutlinedTextField(
-                            value = externalScoreField.text(),
-                            onValueChange = { input ->
-                                if (isForeignDbUnlocked) {
-                                    externalScoreField.onValueChange(input)
-                                } else {
-                                    showForeignDbWarningDialog = true
-                                }
-                            },
-                            readOnly = !isForeignDbUnlocked,
-                            isError = externalScoreField.error() != null,
-                            label = { Text("External Score", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            placeholder = { Text("e.g. 8.5") },
-                            keyboardOptions = KeyboardOptions(
-                                keyboardType = KeyboardType.Decimal,
-                                imeAction = ImeAction.Done
-                            ),
-                            keyboardActions = KeyboardActions(
-                                onDone = {
-                                    if (externalScoreField.commit()) {
-                                        focusManager.clearFocus()
-                                    }
-                                }
-                            ),
-                            singleLine = true,
-                            maxLines = 1,
+                        Box(
                             modifier = Modifier
                                 .weight(1.5f)
                                 .fillMaxHeight()
-                                .then(externalScoreField.modifier),
-                            colors = outlinedColors()
-                        )
+                        ) {
+                            OutlinedTextField(
+                                value = externalScoreField.text(),
+                                onValueChange = { input ->
+                                    if (isForeignDbUnlocked) {
+                                        externalScoreField.onValueChange(input)
+                                    } else {
+                                        showForeignDbWarningDialog = true
+                                    }
+                                },
+                                readOnly = !isForeignDbUnlocked,
+                                isError = externalScoreField.error() != null,
+                                label = { Text("External Score", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                placeholder = { Text("e.g. 8.5") },
+                                keyboardOptions = KeyboardOptions(
+                                    keyboardType = KeyboardType.Decimal,
+                                    imeAction = ImeAction.Done
+                                ),
+                                keyboardActions = KeyboardActions(
+                                    onDone = {
+                                        if (externalScoreField.commit()) {
+                                            focusManager.clearFocus()
+                                        }
+                                    }
+                                ),
+                                singleLine = true,
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .then(externalScoreField.modifier),
+                                colors = outlinedColors()
+                            )
+                            if (!isForeignDbUnlocked) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .clickable { showForeignDbWarningDialog = true }
+                                )
+                            }
+                        }
                     }
                     externalScoreField.error()?.let { scoreErr ->
                         Text(
@@ -2121,6 +2104,19 @@ fun AddEditScreen(
                             color = LXErrorRed,
                             style = MaterialTheme.typography.bodySmall,
                             modifier = Modifier.padding(start = 12.dp)
+                        )
+                    }
+
+                    if (state.mediaType == MediaType.MUSIC) {
+                        OutlinedTextField(
+                            value = state.musicAlbumId.orEmpty().ifBlank { "Not linked" },
+                            onValueChange = {},
+                            readOnly = true,
+                            singleLine = true,
+                            maxLines = 1,
+                            label = { Text("Album ID (Synced)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = outlinedColors()
                         )
                     }
 
@@ -2148,7 +2144,12 @@ fun AddEditScreen(
                             ) {
                                 Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Open in External DB (IGDB / RAWG / Steam) ▾", fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    text = if (gameOpenOptions.size > 1) "Open ▾" else "Open",
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
 
                             LXOpenMenu(
@@ -2191,7 +2192,7 @@ fun AddEditScreen(
                         ) {
                             Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("SteamGridDB", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            Text("SteamGridDB", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold), maxLines = 1, softWrap = false)
                         }
                         Button(
                             onClick = { showCoverSearchDialog = true },
@@ -2205,7 +2206,7 @@ fun AddEditScreen(
                         ) {
                             Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Search Web", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                            Text("Search Web", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold), maxLines = 1, softWrap = false)
                         }
                     }
                 }
@@ -2227,7 +2228,7 @@ fun AddEditScreen(
                     ) {
                         Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Search Web", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
+                        Text("Search Web", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold), maxLines = 1, softWrap = false)
                     }
                 }
             }
@@ -2257,7 +2258,7 @@ fun AddEditScreen(
                                 color = if (isCoverImageError) LXErrorRed else LXBorder,
                                 shape = RoundedCornerShape(6.dp)
                             )
-                            .background(Color(0xFF1E1E1E)),
+                            .background(com.lx.tracklist.ui.theme.LXSurfaceVariant),
                         contentAlignment = Alignment.Center
                     ) {
                         AsyncImage(
@@ -2281,15 +2282,14 @@ fun AddEditScreen(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (isCoverImageError) "Cover preview (Failed to load)" else "Cover preview",
+                            text = if (isCoverImageError) "Cover Preview (Failed to Load)" else "Cover Preview",
                             color = if (isCoverImageError) LXErrorRed else LXPrimaryGreen,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold)
                         )
                         Text(
                             text = state.coverImageUri,
                             color = if (isCoverImageError) LXErrorRed.copy(alpha = 0.85f) else LXTextSecondary,
-                            fontSize = 11.sp,
+                            style = MaterialTheme.typography.labelMedium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -2297,8 +2297,7 @@ fun AddEditScreen(
                             Text(
                                 text = "Image URL is not accessible or failed to load",
                                 color = LXErrorRed,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Medium
+                                style = MaterialTheme.typography.labelSmall
                             )
                         }
                     }
@@ -2328,7 +2327,7 @@ fun AddEditScreen(
                         Text(
                             text = "Image could not be loaded from this URL. Server may block hotlinking or URL is broken.",
                             color = LXErrorRed,
-                            fontSize = 11.sp
+                            style = MaterialTheme.typography.labelMedium
                         )
                     }
                 } else null,
@@ -2337,7 +2336,15 @@ fun AddEditScreen(
             )
 
             if (showCoverSearchDialog) {
-                val q = (state.title.ifBlank { "manga" }) + " cover"
+                val catLabel = if (state.mediaType == MediaType.BOOK && state.customCategory?.contains("light novel", ignoreCase = true) == true) {
+                    "Light Novel"
+                } else {
+                    state.mediaType.singularName
+                }
+                val q = state.mediaType.formatCoverSearchSeed(
+                    title = state.title,
+                    categoryLabel = catLabel
+                )
                 CoverImageSearchDialog(
                     initialQuery = q,
                     onImageSelected = { url ->
@@ -2449,26 +2456,65 @@ fun AddEditScreen(
                 Text("Mark as Favorite", color = LXTextPrimary, style = MaterialTheme.typography.bodyMedium)
             }
 
-            // External Tracking Toggle
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { viewModel.updateIsExternallyTracked(!state.isExternallyTracked) }
-                    .padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Sync,
-                    contentDescription = null,
-                    tint = if (state.isExternallyTracked) LXPrimaryGreen else LXTextSecondary
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Column {
-                    Text("External Tracking", color = LXTextPrimary, style = MaterialTheme.typography.bodyMedium)
-                    Text(
-                        text = if (state.isExternallyTracked) "Live sync enabled for linked MyAnimeList ID" else "Sync disabled (local only)",
-                        color = LXTextSecondary,
-                        style = MaterialTheme.typography.bodySmall
+            // External Tracking Toggle (matches Detail gating via MalSyncManager)
+            val canTrack = MalSyncManager.canBeExternallyTracked(
+                mediaType = state.mediaType,
+                externalSource = state.externalSource,
+                externalId = state.externalId
+            )
+            val showExternalTrackingRow = state.mediaType == MediaType.ANIME ||
+                state.mediaType == MediaType.MANGA ||
+                state.mediaType == MediaType.MANHWA ||
+                MediaEntry.isLightNovelCategory(state.mediaType, state.customCategory, state.subCategory) ||
+                canTrack ||
+                state.isExternallyTracked
+            if (showExternalTrackingRow) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Sync,
+                            contentDescription = "External Tracking",
+                            tint = if (state.isExternallyTracked) LXPrimaryGreen else LXTextSecondary
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text("External Tracking", color = LXTextPrimary, style = MaterialTheme.typography.bodyMedium)
+                            Text(
+                                text = when {
+                                    state.isExternallyTracked -> "Live sync enabled for linked MyAnimeList ID"
+                                    canTrack -> "Sync disabled (local only)"
+                                    else -> "Link a MyAnimeList ID to enable live sync"
+                                },
+                                color = LXTextSecondary,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = state.isExternallyTracked,
+                        onCheckedChange = { enabled ->
+                            if (canTrack || !enabled) {
+                                viewModel.updateIsExternallyTracked(enabled)
+                            }
+                        },
+                        enabled = canTrack || state.isExternallyTracked,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = LXBackgroundBlack,
+                            checkedTrackColor = LXPrimaryGreen,
+                            uncheckedThumbColor = LXTextSecondary,
+                            uncheckedTrackColor = LXSurfaceElevated
+                        )
                     )
                 }
             }
@@ -2477,46 +2523,25 @@ fun AddEditScreen(
             if (pendingMainCategory != null) {
                 val target = pendingMainCategory!!
                 val currentCategoryDisplayName = state.customCategory ?: state.mediaType.displayName
-                val message = if (state.subCategory.isNullOrBlank()) {
-                    "Are you sure you want to change the category from \"$currentCategoryDisplayName\" to \"${target.displayName}\"?"
-                } else {
-                    "Are you sure you want to change the category from \"$currentCategoryDisplayName\" to \"${target.displayName}\"? This will reset the sub category."
+                val switchEffects = remember(state, target) {
+                    describeCategorySwitchChanges(state, target.mediaType)
                 }
-                AlertDialog(
-                    onDismissRequest = { pendingMainCategory = null },
-                    title = {
-                        Text(
-                            text = "Change Main Category?",
-                            color = LXTextPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
+                val message = buildString {
+                    append("Are you sure you want to change the category from \"$currentCategoryDisplayName\" to \"${target.displayName}\"?")
+                    if (switchEffects.isNotEmpty()) {
+                        append("\n\nAffected fields:\n• ")
+                        append(switchEffects.joinToString("\n• "))
+                    }
+                }
+                LXConfirmDialog(
+                    title = "Change Main Category?",
+                    message = message,
+                    confirmText = "Change",
+                    onConfirm = {
+                        viewModel.selectCategory(target.mediaType, target.customCategory)
+                        pendingMainCategory = null
                     },
-                    text = {
-                        Text(
-                            text = message,
-                            color = LXTextSecondary
-                        )
-                    },
-                    confirmButton = {
-                        Button(
-                            onClick = {
-                                viewModel.selectCategory(target.mediaType, target.customCategory)
-                                pendingMainCategory = null
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = LXPrimaryGreen,
-                                contentColor = LXBackgroundBlack
-                            )
-                        ) {
-                            Text("Change", fontWeight = FontWeight.Bold)
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { pendingMainCategory = null }) {
-                            Text("Cancel", color = LXTextSecondary)
-                        }
-                    },
-                    containerColor = LXSurfaceElevated
+                    onDismiss = { pendingMainCategory = null }
                 )
             }
 
@@ -2526,54 +2551,28 @@ fun AddEditScreen(
                 val currentSubName = if (state.subCategory.isNullOrBlank()) "None" else state.subCategory!!
                 val targetDisplay = targetName ?: "None"
                 val dialogMessage = if (targetName == null) {
-                    "Are you sure you want to remove the sub category \"$currentSubName\"?"
+                    "Are you sure you want to remove the subcategory \"$currentSubName\"?"
                 } else if (state.subCategory.isNullOrBlank()) {
-                    "Are you sure you want to set the sub category to \"$targetDisplay\"?"
+                    "Are you sure you want to set the subcategory to \"$targetDisplay\"?"
                 } else {
-                    "Are you sure you want to change the sub category from \"$currentSubName\" to \"$targetDisplay\"?"
+                    "Are you sure you want to change the subcategory from \"$currentSubName\" to \"$targetDisplay\"?"
                 }
 
-                AlertDialog(
-                    onDismissRequest = { pendingSubCategoryChange = null },
-                    title = {
-                        Text(
-                            text = "Change Sub Category?",
-                            color = LXTextPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
+                LXConfirmDialog(
+                    title = "Change Subcategory?",
+                    message = dialogMessage,
+                    confirmText = "Change",
+                    onConfirm = {
+                        viewModel.updateSubCategory(targetName)
+                        pendingSubCategoryChange = null
                     },
-                    text = {
-                        Text(
-                            text = dialogMessage,
-                            color = LXTextSecondary
-                        )
-                    },
-                    confirmButton = {
-                        Button(
-                            onClick = {
-                                viewModel.updateSubCategory(targetName)
-                                pendingSubCategoryChange = null
-                            },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = LXPrimaryGreen,
-                                contentColor = LXBackgroundBlack
-                            )
-                        ) {
-                            Text("Change", fontWeight = FontWeight.Bold)
-                        }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = { pendingSubCategoryChange = null }) {
-                            Text("Cancel", color = LXTextSecondary)
-                        }
-                    },
-                    containerColor = LXSurfaceElevated
+                    onDismiss = { pendingSubCategoryChange = null }
                 )
             }
 
             // Warning Dialog for Foreign Database ID / Source editing
             if (showForeignDbWarningDialog) {
-                AlertDialog(
+                LXDialog(
                     onDismissRequest = { showForeignDbWarningDialog = false },
                     title = {
                         Row(
@@ -2582,7 +2581,7 @@ fun AddEditScreen(
                         ) {
                             Icon(Icons.Default.Warning, contentDescription = null, tint = LXScoreGold)
                             Text(
-                                text = "Edit Foreign Database ID?",
+                                text = "Edit External ID?",
                                 color = LXTextPrimary,
                                 fontWeight = FontWeight.Bold
                             )
@@ -2590,7 +2589,7 @@ fun AddEditScreen(
                     },
                     text = {
                         Text(
-                            text = "Modifying the foreign database ID or source may affect automated poster fetching and synchronization with external databases (such as TMDB or MyAnimeList). Are you sure you want to edit this?",
+                            text = "Modifying the external ID or source may affect automated poster fetching and synchronization with external databases (such as TMDB or MyAnimeList). Are you sure you want to edit this?",
                             color = LXTextSecondary
                         )
                     },
@@ -2600,6 +2599,7 @@ fun AddEditScreen(
                                 isForeignDbUnlocked = true
                                 showForeignDbWarningDialog = false
                             },
+                            shape = RoundedCornerShape(10.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = LXPrimaryGreen,
                                 contentColor = LXBackgroundBlack
@@ -2612,8 +2612,7 @@ fun AddEditScreen(
                         TextButton(onClick = { showForeignDbWarningDialog = false }) {
                             Text("Cancel", color = LXTextSecondary)
                         }
-                    },
-                    containerColor = LXSurfaceElevated
+                    }
                 )
             }
 
@@ -2706,7 +2705,7 @@ fun AddEditScreen(
                     value = currentSubCategoryDisplayName,
                     onValueChange = {},
                     readOnly = true,
-                    label = { Text("Sub Category (Optional)") },
+                    label = { Text("Subcategory (Optional)") },
                     trailingIcon = {
                         ExposedDropdownMenuDefaults.TrailingIcon(expanded = subCategoryExpanded)
                     },
@@ -2813,17 +2812,13 @@ fun AddEditScreen(
                 )
             }
 
-            // Original Language (Media categories only, exclude games)
-            if (state.mediaType != MediaType.GAME) {
+            // Original Language (All categories including Games)
+            run {
                 val currentLangOpt = remember(state.originalLanguage) {
                     OriginalLanguageRegistry.findByCode(state.originalLanguage)
                 }
-                val langDisplayText = remember(state.originalLanguage, currentLangOpt) {
-                    when {
-                        currentLangOpt != null -> "${currentLangOpt.flagEmoji} ${currentLangOpt.displayName} (${currentLangOpt.code})"
-                        !state.originalLanguage.isNullOrBlank() -> "🌐 ${state.originalLanguage}"
-                        else -> "None (Not specified)"
-                    }
+                val langDisplayText = remember(state.originalLanguage) {
+                    formatLanguageFieldValue(state.originalLanguage)
                 }
 
                 Box(modifier = Modifier.fillMaxWidth()) {
@@ -2835,7 +2830,7 @@ fun AddEditScreen(
                         leadingIcon = {
                             Text(
                                 text = currentLangOpt?.flagEmoji ?: "🌐",
-                                fontSize = 18.sp,
+                                style = MaterialTheme.typography.titleMedium,
                                 modifier = Modifier.padding(start = 4.dp)
                             )
                         },
@@ -2883,6 +2878,7 @@ fun AddEditScreen(
             // Save Button
             Button(
                 onClick = handleSave,
+                enabled = !state.isSaving && !state.isSaved,
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(48.dp),
@@ -2941,101 +2937,162 @@ private fun AdaptiveDateRow(
     onEndDateSelected: (Long?) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        if (maxWidth < 280.dp) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                DatePickerField(
-                    label = startLabel,
-                    timestamp = startTimestamp,
-                    onDateSelected = onStartDateSelected,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                DatePickerField(
-                    label = endLabel,
-                    timestamp = endTimestamp,
-                    onDateSelected = onEndDateSelected,
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                DatePickerField(
-                    label = startLabel,
-                    timestamp = startTimestamp,
-                    onDateSelected = onStartDateSelected,
+    val dateRangeError = remember(startTimestamp, endTimestamp) {
+        validateDateRange(startTimestamp, endTimestamp)
+    }
+    Column(modifier = modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            if (maxWidth < 280.dp) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    DatePickerField(
+                        label = startLabel,
+                        timestamp = startTimestamp,
+                        onDateSelected = onStartDateSelected,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    DatePickerField(
+                        label = endLabel,
+                        timestamp = endTimestamp,
+                        minDateMillis = startTimestamp,
+                        onDateSelected = onEndDateSelected,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            } else {
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                )
-                DatePickerField(
-                    label = endLabel,
-                    timestamp = endTimestamp,
-                    onDateSelected = onEndDateSelected,
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                )
+                        .fillMaxWidth()
+                        .height(IntrinsicSize.Min),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    DatePickerField(
+                        label = startLabel,
+                        timestamp = startTimestamp,
+                        onDateSelected = onStartDateSelected,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    )
+                    DatePickerField(
+                        label = endLabel,
+                        timestamp = endTimestamp,
+                        minDateMillis = startTimestamp,
+                        onDateSelected = onEndDateSelected,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    )
+                }
             }
+        }
+        if (dateRangeError != null) {
+            Text(
+                text = dateRangeError,
+                style = MaterialTheme.typography.bodySmall,
+                color = LXErrorRed
+            )
         }
     }
 }
 
+internal fun formatLanguageFieldValue(code: String?): String {
+    val clean = code?.trim()?.takeIf { it.isNotEmpty() } ?: return "None (Not specified)"
+    val opt = OriginalLanguageRegistry.findByCode(clean)
+    return if (opt != null) "${opt.displayName} (${opt.code})" else clean
+}
+
+internal fun validateDateRange(startTimestamp: Long?, endTimestamp: Long?): String? =
+    if (startTimestamp != null && endTimestamp != null && endTimestamp < startTimestamp) {
+        "End date cannot be before start date."
+    } else {
+        null
+    }
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DatePickerField(
     label: String,
     timestamp: Long?,
     onDateSelected: (Long?) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    minDateMillis: Long? = null
 ) {
-    val context = LocalContext.current
-    val sdf = remember { SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()) }
+    val colors = com.lx.tracklist.ui.theme.LocalLXColors.current
     val displayValue = remember(timestamp) {
-        timestamp?.let { sdf.format(Date(it)) } ?: ""
+        timestamp?.let { com.lx.tracklist.util.DateFormats.formatDateOnly(it, "MMM d, yyyy") } ?: ""
     }
+    var showPicker by remember { mutableStateOf(false) }
 
-    val calendar = remember(timestamp) {
-        Calendar.getInstance().apply {
-            if (timestamp != null && timestamp > 0L) {
-                timeInMillis = timestamp
+    if (showPicker) {
+        val selectableDates = remember(minDateMillis) {
+            object : androidx.compose.material3.SelectableDates {
+                override fun isSelectableDate(utcTimeMillis: Long): Boolean =
+                    minDateMillis == null || utcTimeMillis >= minDateMillis
             }
         }
-    }
-
-    val showDialog = {
-        val y = calendar.get(Calendar.YEAR)
-        val m = calendar.get(Calendar.MONTH)
-        val d = calendar.get(Calendar.DAY_OF_MONTH)
-        DatePickerDialog(
-            context,
-            { _, year, month, dayOfMonth ->
-                val selectedCal = Calendar.getInstance().apply {
-                    set(Calendar.YEAR, year)
-                    set(Calendar.MONTH, month)
-                    set(Calendar.DAY_OF_MONTH, dayOfMonth)
-                    set(Calendar.HOUR_OF_DAY, 0)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
+        val pickerState = androidx.compose.material3.rememberDatePickerState(
+            initialSelectedDateMillis = timestamp?.takeIf { it > 0L },
+            selectableDates = selectableDates
+        )
+        androidx.compose.material3.DatePickerDialog(
+            onDismissRequest = { showPicker = false },
+            colors = androidx.compose.material3.DatePickerDefaults.colors(
+                containerColor = colors.surfaceElevated
+            ),
+            shape = RoundedCornerShape(16.dp),
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pickerState.selectedDateMillis?.let { onDateSelected(it) }
+                        showPicker = false
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = colors.primary,
+                        contentColor = colors.onAccent
+                    ),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("OK", fontWeight = FontWeight.Bold)
                 }
-                onDateSelected(selectedCal.timeInMillis)
             },
-            y, m, d
-        ).show()
+            dismissButton = {
+                TextButton(onClick = { showPicker = false }) {
+                    Text("Cancel", color = colors.textSecondary)
+                }
+            }
+        ) {
+            androidx.compose.material3.DatePicker(
+                state = pickerState,
+                colors = androidx.compose.material3.DatePickerDefaults.colors(
+                    containerColor = colors.surfaceElevated,
+                    titleContentColor = colors.textPrimary,
+                    headlineContentColor = colors.textPrimary,
+                    weekdayContentColor = colors.textSecondary,
+                    subheadContentColor = colors.textSecondary,
+                    yearContentColor = colors.textPrimary,
+                    currentYearContentColor = colors.primary,
+                    selectedYearContentColor = colors.onAccent,
+                    selectedYearContainerColor = colors.primary,
+                    dayContentColor = colors.textPrimary,
+                    disabledDayContentColor = colors.textDisabled,
+                    selectedDayContentColor = colors.onAccent,
+                    selectedDayContainerColor = colors.primary,
+                    todayContentColor = colors.primary,
+                    todayDateBorderColor = colors.primary,
+                    dividerColor = colors.border
+                )
+            )
+        }
     }
 
     Surface(
         modifier = modifier
-            .height(48.dp)
+            .height(56.dp)
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = showDialog),
+            .clickable { showPicker = true },
         shape = RoundedCornerShape(8.dp),
         color = LXSurfaceElevated.copy(alpha = 0.5f),
         border = BorderStroke(
@@ -3064,19 +3121,15 @@ private fun DatePickerField(
             ) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelSmall.copy(
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Medium
-                    ),
+                    style = MaterialTheme.typography.labelSmall,
                     color = if (timestamp != null) LXPrimaryGreen else LXTextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(1.dp))
                 Text(
-                    text = displayValue.ifEmpty { "Select date" },
+                    text = displayValue.ifEmpty { "Select Date" },
                     style = MaterialTheme.typography.bodySmall.copy(
-                        fontSize = 12.sp,
                         fontWeight = if (timestamp != null) FontWeight.SemiBold else FontWeight.Normal
                     ),
                     color = if (timestamp != null) LXTextPrimary else LXTextSecondary.copy(alpha = 0.45f),
@@ -3138,51 +3191,7 @@ private fun ExternalDbSyncDialog(
     }
 
     val availableSources = remember(mediaType, syncState.selectedSource) {
-        val base = when {
-            mediaType == MediaType.MUSIC -> listOf(
-                ExternalDbSource.MUSICBRAINZ
-            )
-            mediaType == MediaType.GAME -> listOf(
-                ExternalDbSource.IGDB,
-                ExternalDbSource.RAWG
-            )
-            mediaType == MediaType.MANHWA -> listOf(
-                ExternalDbSource.MANGADEX,
-                ExternalDbSource.ANILIST,
-                ExternalDbSource.MAL
-            )
-            mediaType == MediaType.MANGA -> listOf(
-                ExternalDbSource.MAL,
-                ExternalDbSource.MANGADEX,
-                ExternalDbSource.ANILIST
-            )
-            mediaType == MediaType.ANIME -> listOf(
-                ExternalDbSource.MAL,
-                ExternalDbSource.ANILIST,
-                ExternalDbSource.TMDB
-            )
-            mediaType == MediaType.MOVIE || mediaType == MediaType.SHOW -> listOf(
-                ExternalDbSource.TMDB,
-                ExternalDbSource.MAL,
-                ExternalDbSource.ANILIST
-            )
-            mediaType == MediaType.BOOK -> listOf(
-                ExternalDbSource.GOOGLE_BOOKS,
-                ExternalDbSource.OPEN_LIBRARY,
-                ExternalDbSource.ANILIST,
-                ExternalDbSource.MAL
-            )
-            mediaType.isReadType -> listOf(
-                ExternalDbSource.MANGADEX,
-                ExternalDbSource.ANILIST,
-                ExternalDbSource.MAL
-            )
-            else -> listOf(
-                ExternalDbSource.MAL,
-                ExternalDbSource.ANILIST,
-                ExternalDbSource.TMDB
-            )
-        }
+        val base = AddEditViewModel.externalSyncSourcesFor(mediaType)
         if (syncState.selectedSource !in base) {
             base + syncState.selectedSource
         } else {
@@ -3190,28 +3199,19 @@ private fun ExternalDbSyncDialog(
         }
     }
 
-    AlertDialog(
+    LXDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(Icons.Default.Sync, contentDescription = null, tint = LXPrimaryGreen)
-                    Text(
-                        text = "Sync from External DB",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = LXTextPrimary
-                    )
-                }
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = LXTextSecondary)
-                }
+                Icon(Icons.Default.Sync, contentDescription = null, tint = LXPrimaryGreen)
+                Text(
+                    text = "Sync from External DB",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = LXTextPrimary
+                )
             }
         },
         text = {
@@ -3264,185 +3264,45 @@ private fun ExternalDbSyncDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     availableSources.forEach { source ->
-                        when (source) {
-                            ExternalDbSource.MUSICBRAINZ -> {
-                                FilterChip(
-                                    selected = syncState.selectedSource == ExternalDbSource.MUSICBRAINZ,
-                                    onClick = {
-                                        if (syncState.selectedSource != ExternalDbSource.MUSICBRAINZ) {
-                                            expandedItemKey = null
-                                            onSearch(searchInput, ExternalDbSource.MUSICBRAINZ)
-                                        }
-                                    },
-                                    label = { Text("🎵 MusicBrainz", fontSize = 12.sp, maxLines = 1, softWrap = false) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = LXPrimaryGreen,
-                                        selectedLabelColor = LXBackgroundBlack,
-                                        containerColor = LXSurfaceElevated,
-                                        labelColor = LXTextSecondary
-                                    )
-                                )
-                            }
-                            ExternalDbSource.MAL -> {
-                                FilterChip(
-                                    selected = syncState.selectedSource == ExternalDbSource.MAL,
-                                    onClick = {
-                                        if (syncState.selectedSource != ExternalDbSource.MAL) {
-                                            expandedItemKey = null
-                                            onSearch(searchInput, ExternalDbSource.MAL)
-                                        }
-                                    },
-                                    label = { Text("🎌 MAL", fontSize = 12.sp, maxLines = 1, softWrap = false) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = LXPrimaryGreen,
-                                        selectedLabelColor = LXBackgroundBlack,
-                                        containerColor = LXSurfaceElevated,
-                                        labelColor = LXTextSecondary
-                                    )
-                                )
-                            }
-                            ExternalDbSource.MANGADEX -> {
-                                FilterChip(
-                                    selected = syncState.selectedSource == ExternalDbSource.MANGADEX,
-                                    onClick = {
-                                        if (syncState.selectedSource != ExternalDbSource.MANGADEX) {
-                                            expandedItemKey = null
-                                            onSearch(searchInput, ExternalDbSource.MANGADEX)
-                                        }
-                                    },
-                                    label = { Text("📖 MangaDex", fontSize = 12.sp, maxLines = 1, softWrap = false) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = LXPrimaryGreen,
-                                        selectedLabelColor = LXBackgroundBlack,
-                                        containerColor = LXSurfaceElevated,
-                                        labelColor = LXTextSecondary
-                                    )
-                                )
-                            }
-                            ExternalDbSource.TMDB -> {
-                                FilterChip(
-                                    selected = syncState.selectedSource == ExternalDbSource.TMDB,
-                                    onClick = {
-                                        if (syncState.selectedSource != ExternalDbSource.TMDB) {
-                                            expandedItemKey = null
-                                            onSearch(searchInput, ExternalDbSource.TMDB)
-                                        }
-                                    },
-                                    label = {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            Image(
-                                                painter = painterResource(R.drawable.ic_tmdb_logo),
-                                                contentDescription = "TMDB",
-                                                modifier = Modifier.height(12.dp).width(18.dp)
-                                            )
-                                            Text("TMDB", fontSize = 12.sp, maxLines = 1, softWrap = false)
-                                        }
-                                    },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = LXPrimaryGreen,
-                                        selectedLabelColor = LXBackgroundBlack,
-                                        containerColor = LXSurfaceElevated,
-                                        labelColor = LXTextSecondary
-                                    )
-                                )
-                            }
-                            ExternalDbSource.GOOGLE_BOOKS -> {
-                                FilterChip(
-                                    selected = syncState.selectedSource == ExternalDbSource.GOOGLE_BOOKS,
-                                    onClick = {
-                                        if (syncState.selectedSource != ExternalDbSource.GOOGLE_BOOKS) {
-                                            expandedItemKey = null
-                                            onSearch(searchInput, ExternalDbSource.GOOGLE_BOOKS)
-                                        }
-                                    },
-                                    label = { Text("📚 Google Books", fontSize = 12.sp, maxLines = 1, softWrap = false) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = LXPrimaryGreen,
-                                        selectedLabelColor = LXBackgroundBlack,
-                                        containerColor = LXSurfaceElevated,
-                                        labelColor = LXTextSecondary
-                                    )
-                                )
-                            }
-                            ExternalDbSource.OPEN_LIBRARY -> {
-                                FilterChip(
-                                    selected = syncState.selectedSource == ExternalDbSource.OPEN_LIBRARY,
-                                    onClick = {
-                                        if (syncState.selectedSource != ExternalDbSource.OPEN_LIBRARY) {
-                                            expandedItemKey = null
-                                            onSearch(searchInput, ExternalDbSource.OPEN_LIBRARY)
-                                        }
-                                    },
-                                    label = { Text("📖 Open Library", fontSize = 12.sp, maxLines = 1, softWrap = false) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = LXPrimaryGreen,
-                                        selectedLabelColor = LXBackgroundBlack,
-                                        containerColor = LXSurfaceElevated,
-                                        labelColor = LXTextSecondary
-                                    )
-                                )
-                            }
-                            ExternalDbSource.ANILIST, ExternalDbSource.ANILIST_NOVEL -> {
-                                FilterChip(
-                                    selected = syncState.selectedSource == ExternalDbSource.ANILIST || syncState.selectedSource == ExternalDbSource.ANILIST_NOVEL,
-                                    onClick = {
-                                        if (syncState.selectedSource != ExternalDbSource.ANILIST) {
-                                            expandedItemKey = null
-                                            onSearch(searchInput, ExternalDbSource.ANILIST)
-                                        }
-                                    },
-                                    label = {
-                                        val labelText = if (mediaType == MediaType.BOOK) "✨ AniList (Light Novel)" else "✨ AniList"
-                                        Text(labelText, fontSize = 12.sp, maxLines = 1, softWrap = false)
-                                    },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = LXPrimaryGreen,
-                                        selectedLabelColor = LXBackgroundBlack,
-                                        containerColor = LXSurfaceElevated,
-                                        labelColor = LXTextSecondary
-                                    )
-                                )
-                            }
-                            ExternalDbSource.IGDB -> {
-                                FilterChip(
-                                    selected = syncState.selectedSource == ExternalDbSource.IGDB,
-                                    onClick = {
-                                        if (syncState.selectedSource != ExternalDbSource.IGDB) {
-                                            expandedItemKey = null
-                                            onSearch(searchInput, ExternalDbSource.IGDB)
-                                        }
-                                    },
-                                    label = { Text("🎮 IGDB", fontSize = 12.sp, maxLines = 1, softWrap = false) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = LXPrimaryGreen,
-                                        selectedLabelColor = LXBackgroundBlack,
-                                        containerColor = LXSurfaceElevated,
-                                        labelColor = LXTextSecondary
-                                    )
-                                )
-                            }
-                            ExternalDbSource.RAWG -> {
-                                FilterChip(
-                                    selected = syncState.selectedSource == ExternalDbSource.RAWG,
-                                    onClick = {
-                                        if (syncState.selectedSource != ExternalDbSource.RAWG) {
-                                            expandedItemKey = null
-                                            onSearch(searchInput, ExternalDbSource.RAWG)
-                                        }
-                                    },
-                                    label = { Text("🕹️ RAWG", fontSize = 12.sp, maxLines = 1, softWrap = false) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = LXPrimaryGreen,
-                                        selectedLabelColor = LXBackgroundBlack,
-                                        containerColor = LXSurfaceElevated,
-                                        labelColor = LXTextSecondary
-                                    )
-                                )
-                            }
+                        val effectiveTarget = if (source == ExternalDbSource.ANILIST_NOVEL) ExternalDbSource.ANILIST else source
+                        val isChipSelected = syncState.selectedSource == source ||
+                            (effectiveTarget == ExternalDbSource.ANILIST && syncState.selectedSource == ExternalDbSource.ANILIST_NOVEL)
+                        val chipLabelText = when {
+                            effectiveTarget == ExternalDbSource.ANILIST && mediaType == MediaType.BOOK -> "AniList (Light Novel)"
+                            else -> effectiveTarget.displayName
                         }
+                        FilterChip(
+                            selected = isChipSelected,
+                            onClick = {
+                                if (!isChipSelected) {
+                                    expandedItemKey = null
+                                    onSearch(searchInput, effectiveTarget)
+                                }
+                            },
+                            label = {
+                                if (effectiveTarget == ExternalDbSource.TMDB) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Image(
+                                            painter = painterResource(R.drawable.ic_tmdb_logo),
+                                            contentDescription = effectiveTarget.shortName,
+                                            modifier = Modifier.height(12.dp).width(18.dp)
+                                        )
+                                        Text(effectiveTarget.shortName, style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false)
+                                    }
+                                } else {
+                                    Text(chipLabelText, style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false)
+                                }
+                            },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = LXPrimaryGreen,
+                                selectedLabelColor = LXBackgroundBlack,
+                                containerColor = LXSurfaceElevated,
+                                labelColor = LXTextSecondary
+                            )
+                        )
                     }
                 }
 
@@ -3460,10 +3320,12 @@ private fun ExternalDbSyncDialog(
                         ) {
                             CircularProgressIndicator(color = LXPrimaryGreen, modifier = Modifier.size(36.dp))
                             Spacer(modifier = Modifier.height(12.dp))
+                            val executedQuery = syncState.query.ifBlank { searchInput }
                             Text(
-                                text = "Searching ${syncState.selectedSource.shortName} for '$searchInput'...",
+                                text = "Searching ${syncState.selectedSource.shortName} for '$executedQuery'...",
                                 color = LXTextSecondary,
-                                fontSize = 12.sp
+                                style = MaterialTheme.typography.bodySmall,
+                                textAlign = TextAlign.Center
                             )
                         }
                     } else if (syncState.errorMessage != null) {
@@ -3477,13 +3339,14 @@ private fun ExternalDbSyncDialog(
                             Text(
                                 text = syncState.errorMessage,
                                 color = LXTextSecondary,
-                                fontSize = 13.sp
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center
                             )
                         }
                     } else if (syncState.selectedSource == ExternalDbSource.IGDB || syncState.selectedSource == ExternalDbSource.RAWG) {
                         if (syncState.gameResults.isEmpty()) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("Enter a game title and tap search.", color = LXTextSecondary, fontSize = 13.sp)
+                                Text("Enter a game title and tap search.", color = LXTextSecondary, style = MaterialTheme.typography.bodyMedium)
                             }
                         } else {
                             LazyColumn(
@@ -3502,300 +3365,46 @@ private fun ExternalDbSyncDialog(
                                         )
                                     }
 
-                                    Card(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .animateContentSize(),
-                                        colors = CardDefaults.cardColors(containerColor = LXSurfaceElevated),
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, if (isExpanded) LXPrimaryGreen.copy(alpha = 0.6f) else LXBorder)
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .clickable { expandedItemKey = if (isExpanded) null else itemKey },
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                if (!item.coverUrl.isNullOrBlank()) {
-                                                    AsyncImage(
-                                                        model = item.coverUrl,
-                                                        contentDescription = null,
-                                                        modifier = Modifier
-                                                            .size(width = 46.dp, height = 64.dp)
-                                                            .clip(RoundedCornerShape(4.dp)),
-                                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                                                    )
-                                                } else {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(width = 46.dp, height = 64.dp)
-                                                            .clip(RoundedCornerShape(4.dp))
-                                                            .background(LXBackgroundBlack),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(Icons.Default.Image, contentDescription = null, tint = LXTextSecondary.copy(alpha = 0.5f))
-                                                    }
-                                                }
-
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = item.title,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = LXTextPrimary,
-                                                        fontSize = 13.sp,
-                                                        maxLines = if (isExpanded) Int.MAX_VALUE else 2,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    if (!item.alternateTitle.isNullOrBlank()) {
-                                                        Text(
-                                                            text = item.alternateTitle.replace("\n", " • "),
-                                                            color = LXTextSecondary,
-                                                            fontSize = 11.sp,
-                                                            maxLines = if (isExpanded) 3 else 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    }
-                                                    Spacer(modifier = Modifier.height(4.dp))
-                                                    FlowRow(
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                                    ) {
-                                                        val formattedScore = formatScore(item.score)
-                                                        if (formattedScore != null) {
-                                                            Text(
-                                                                text = "★ $formattedScore",
-                                                                color = LXScoreGold,
-                                                                fontSize = 11.sp,
-                                                                fontWeight = FontWeight.Bold,
-                                                                maxLines = 1,
-                                                                softWrap = false
-                                                            )
-                                                        }
-                                                        if (!item.releaseYear.isNullOrBlank()) {
-                                                            Text(
-                                                                text = item.releaseYear,
-                                                                color = LXTextSecondary,
-                                                                fontSize = 11.sp,
-                                                                maxLines = 1,
-                                                                softWrap = false
-                                                            )
-                                                        }
-                                                        if (item.platforms.isNotEmpty()) {
-                                                            Surface(
-                                                                color = LXPrimaryGreen.copy(alpha = 0.15f),
-                                                                shape = RoundedCornerShape(4.dp)
-                                                            ) {
-                                                                Text(
-                                                                    text = item.platforms.take(2).joinToString(", ") + if (item.platforms.size > 2) " +${item.platforms.size - 2}" else "",
-                                                                    color = LXPrimaryGreen,
-                                                                    fontSize = 10.sp,
-                                                                    fontWeight = FontWeight.SemiBold,
-                                                                    maxLines = 1,
-                                                                    softWrap = false,
-                                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                                                                )
-                                                            }
-                                                        }
-                                                    }
-                                                }
-
-                                                Column(
-                                                    horizontalAlignment = Alignment.End,
-                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                                ) {
-                                                    Button(
-                                                        onClick = { onSelectGame(item) },
-                                                        colors = ButtonDefaults.buttonColors(
-                                                            containerColor = LXPrimaryGreen,
-                                                            contentColor = LXBackgroundBlack
-                                                        ),
-                                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                                        shape = RoundedCornerShape(6.dp),
-                                                        modifier = Modifier.height(28.dp)
-                                                    ) {
-                                                        Text("Apply", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                                    }
-
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                                    ) {
-                                                        var showCardGameMenu by remember { mutableStateOf(false) }
-                                                        if (openOptions.isNotEmpty()) {
-                                                            Box {
-                                                                IconButton(
-                                                                    onClick = {
-                                                                        if (openOptions.size > 1) {
-                                                                            showCardGameMenu = true
-                                                                        } else {
-                                                                            openExternalUrl(openOptions.first().url)
-                                                                        }
-                                                                    },
-                                                                    modifier = Modifier.size(26.dp)
-                                                                ) {
-                                                                    Icon(
-                                                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                                                        contentDescription = "Open",
-                                                                        tint = LXTextSecondary,
-                                                                        modifier = Modifier.size(16.dp)
-                                                                    )
-                                                                }
-
-                                                                if (openOptions.size > 1) {
-                                                                    LXOpenMenu(
-                                                                        options = openOptions,
-                                                                        expanded = showCardGameMenu,
-                                                                        onDismiss = { showCardGameMenu = false },
-                                                                        onOpen = { option -> openExternalUrl(option.url) }
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
-                                                        IconButton(
-                                                            onClick = { expandedItemKey = if (isExpanded) null else itemKey },
-                                                            modifier = Modifier.size(26.dp)
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                                                contentDescription = if (isExpanded) "Collapse" else "Expand details",
-                                                                tint = LXPrimaryGreen,
-                                                                modifier = Modifier.size(18.dp)
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
-
-                                            // Expanded details
-                                            if (isExpanded) {
-                                                HorizontalDivider(color = LXBorder.copy(alpha = 0.6f))
-                                                Column(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                                ) {
-                                                    if (item.platforms.isNotEmpty()) {
-                                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                            Text("Platforms:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = LXTextSecondary)
-                                                            Text(item.platforms.joinToString(", "), fontSize = 11.sp, color = LXTextPrimary)
-                                                        }
-                                                    }
-                                                    if (item.genres.isNotEmpty()) {
-                                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                            Text("Genres:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = LXTextSecondary)
-                                                            Text(item.genres.joinToString(", "), fontSize = 11.sp, color = LXTextPrimary)
-                                                        }
-                                                    }
-                                                    if (!item.summary.isNullOrBlank()) {
-                                                        Spacer(modifier = Modifier.height(2.dp))
-                                                        Column(
-                                                            modifier = Modifier
-                                                                .fillMaxWidth()
-                                                                .background(LXBackgroundBlack, RoundedCornerShape(6.dp))
-                                                                .padding(8.dp)
-                                                        ) {
-                                                            Text(
-                                                                text = "Summary",
-                                                                fontSize = 11.sp,
-                                                                fontWeight = FontWeight.Bold,
-                                                                color = LXPrimaryGreen
-                                                            )
-                                                            Spacer(modifier = Modifier.height(4.dp))
-                                                            Text(
-                                                                text = item.summary,
-                                                                fontSize = 11.sp,
-                                                                color = LXTextPrimary.copy(alpha = 0.9f),
-                                                                lineHeight = 16.sp
-                                                            )
-                                                        }
-                                                    }
-
-                                                    Spacer(modifier = Modifier.height(2.dp))
-
-                                                    // Bottom expanded actions for Games
-                                                    Row(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                        verticalAlignment = Alignment.CenterVertically
-                                                    ) {
-                                                        if (openOptions.isNotEmpty()) {
-                                                            var showExpandedGameMenu by remember { mutableStateOf(false) }
-                                                            Box(modifier = Modifier.weight(1.35f)) {
-                                                                OutlinedButton(
-                                                                    onClick = {
-                                                                        if (openOptions.size > 1) {
-                                                                            showExpandedGameMenu = true
-                                                                        } else {
-                                                                            openExternalUrl(openOptions.first().url)
-                                                                        }
-                                                                    },
-                                                                    modifier = Modifier
-                                                                        .fillMaxWidth()
-                                                                        .heightIn(min = 34.dp),
-                                                                    shape = RoundedCornerShape(6.dp),
-                                                                    border = BorderStroke(1.dp, LXBorder),
-                                                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = LXPrimaryGreen),
-                                                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                                                                ) {
-                                                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
-                                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                                    Text(
-                                                                        text = if (openOptions.size > 1) "Open ▾" else "Open",
-                                                                        fontSize = 11.sp,
-                                                                        fontWeight = FontWeight.Medium,
-                                                                        maxLines = 1,
-                                                                        softWrap = false,
-                                                                        overflow = TextOverflow.Ellipsis
-                                                                    )
-                                                                }
-
-                                                                if (openOptions.size > 1) {
-                                                                    LXOpenMenu(
-                                                                        options = openOptions,
-                                                                        expanded = showExpandedGameMenu,
-                                                                        onDismiss = { showExpandedGameMenu = false },
-                                                                        onOpen = { option -> openExternalUrl(option.url) }
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
-
-                                                        Button(
-                                                            onClick = { onSelectGame(item) },
-                                                            modifier = Modifier
-                                                                .weight(1f)
-                                                                .heightIn(min = 34.dp),
-                                                            shape = RoundedCornerShape(6.dp),
-                                                            colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen),
-                                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                                                        ) {
-                                                            Text(
-                                                                text = "Apply",
-                                                                color = LXBackgroundBlack,
-                                                                fontSize = 12.sp,
-                                                                fontWeight = FontWeight.Bold,
-                                                                maxLines = 1
-                                                            )
-                                                        }
-                                                    }
-                                                }
+                                    val cardModel = remember(item) {
+                                        val metaItems = buildList {
+                                            if (!item.releaseYear.isNullOrBlank()) add(item.releaseYear)
+                                            if (item.platforms.isNotEmpty()) {
+                                                add(item.platforms.take(2).joinToString(", ") + if (item.platforms.size > 2) " +${item.platforms.size - 2}" else "")
                                             }
                                         }
+                                        val details = buildList {
+                                            if (item.platforms.isNotEmpty()) add("Platforms:" to item.platforms.joinToString(", "))
+                                            if (item.genres.isNotEmpty()) add("Genres:" to item.genres.joinToString(", "))
+                                        }
+                                        SyncResultCardModel(
+                                            title = item.title,
+                                            subtitle = item.alternateTitle?.replace("\n", " • "),
+                                            coverUrl = item.coverUrl,
+                                            isMusicArtwork = false,
+                                            sourceLabel = ExternalSources.canonical(item.externalSource, item.externalId)
+                                                ?: item.externalSource,
+                                            scoreText = formatScore(item.score),
+                                            metaItems = metaItems,
+                                            alternateTitlesList = emptyList(),
+                                            expandedDetails = details,
+                                            descriptionText = item.summary
+                                        )
                                     }
+                                    SyncResultCard(
+                                        item = cardModel,
+                                        expanded = isExpanded,
+                                        onToggleExpand = { expandedItemKey = if (isExpanded) null else itemKey },
+                                        onApply = { onSelectGame(item) },
+                                        openOptions = openOptions,
+                                        onOpenUrl = { openExternalUrl(it) }
+                                    )
                                 }
                             }
                         }
                     } else if (syncState.selectedSource == ExternalDbSource.MUSICBRAINZ) {
                         if (syncState.musicResults.isEmpty()) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("Enter a track or artist title and tap search.", color = LXTextSecondary, fontSize = 13.sp)
+                                Text("Enter a track or artist title and tap search.", color = LXTextSecondary, style = MaterialTheme.typography.bodyMedium)
                             }
                         } else {
                             LazyColumn(
@@ -3803,6 +3412,8 @@ private fun ExternalDbSyncDialog(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 itemsIndexed(syncState.musicResults, key = { idx, item -> "${item.externalSource}_${item.externalId}_$idx" }) { _, item ->
+                                    val itemKey = "music_${item.externalSource}_${item.externalId}_${item.title}"
+                                    val isExpanded = expandedItemKey == itemKey
                                     val openOptions = remember(item) {
                                         ExternalLinkHelper.buildMusicOpenOptions(
                                             title = item.title,
@@ -3813,133 +3424,50 @@ private fun ExternalDbSyncDialog(
                                             webUrl = item.webUrl
                                         )
                                     }
-
-                                    Card(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        colors = CardDefaults.cardColors(containerColor = LXSurfaceElevated),
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, LXBorder)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(8.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            if (!item.coverUrl.isNullOrBlank()) {
-                                                AsyncImage(
-                                                    model = item.coverUrl,
-                                                    contentDescription = null,
-                                                    modifier = Modifier
-                                                        .size(52.dp)
-                                                        .clip(RoundedCornerShape(6.dp)),
-                                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                                                )
-                                            } else {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(52.dp)
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(LXBackgroundBlack),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(Icons.Default.MusicNote, contentDescription = null, tint = LXPrimaryGreen.copy(alpha = 0.7f))
-                                                }
+                                    val cardModel = remember(item) {
+                                        val metaItems = buildList {
+                                            if (!item.albumName.isNullOrBlank()) add(item.albumName)
+                                            if (item.durationSeconds != null && item.durationSeconds > 0) {
+                                                add(MediaEntry.formatMusicDuration(item.durationSeconds))
                                             }
-
-                                            Column(modifier = Modifier.weight(1f)) {
-                                                Text(
-                                                    text = item.title,
-                                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                                    color = LXTextPrimary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                if (!item.artist.isNullOrBlank()) {
-                                                    Text(
-                                                        text = item.artist,
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = LXPrimaryGreen,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                                val metaList = mutableListOf<String>()
-                                                if (!item.albumName.isNullOrBlank()) metaList.add(item.albumName)
-                                                if (item.durationSeconds != null && item.durationSeconds > 0) {
-                                                    metaList.add(MediaEntry.formatMusicDuration(item.durationSeconds))
-                                                }
-                                                if (item.releaseYear != null) metaList.add(item.releaseYear.toString())
-                                                if (metaList.isNotEmpty()) {
-                                                    Text(
-                                                        text = metaList.joinToString(" • "),
-                                                        style = MaterialTheme.typography.bodySmall,
-                                                        color = LXTextSecondary,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                            }
-
-                                            Column(
-                                                horizontalAlignment = Alignment.End,
-                                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Button(
-                                                    onClick = { onSelectMusic(item) },
-                                                    colors = ButtonDefaults.buttonColors(
-                                                        containerColor = LXPrimaryGreen,
-                                                        contentColor = LXBackgroundBlack
-                                                    ),
-                                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                                    shape = RoundedCornerShape(6.dp),
-                                                    modifier = Modifier.height(28.dp)
-                                                ) {
-                                                    Text("Apply", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                                }
-
-                                                if (openOptions.isNotEmpty()) {
-                                                    var showMusicMenu by remember { mutableStateOf(false) }
-                                                    Box {
-                                                        IconButton(
-                                                            onClick = {
-                                                                if (openOptions.size > 1) {
-                                                                    showMusicMenu = true
-                                                                } else {
-                                                                    openExternalUrl(openOptions.first().url)
-                                                                }
-                                                            },
-                                                            modifier = Modifier.size(24.dp)
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                                                contentDescription = "Open",
-                                                                tint = LXTextSecondary,
-                                                                modifier = Modifier.size(15.dp)
-                                                            )
-                                                        }
-
-                                                        if (openOptions.size > 1) {
-                                                            LXOpenMenu(
-                                                                options = openOptions,
-                                                                expanded = showMusicMenu,
-                                                                onDismiss = { showMusicMenu = false },
-                                                                onOpen = { opt -> openExternalUrl(opt.url) }
-                                                            )
-                                                        }
-                                                    }
-                                                }
-                                            }
+                                            if (item.releaseYear != null) add(item.releaseYear.toString())
                                         }
+                                        val details = buildList {
+                                            if (!item.artist.isNullOrBlank()) add("Artist:" to item.artist)
+                                            if (!item.albumName.isNullOrBlank()) add("Album:" to item.albumName)
+                                            if (item.durationSeconds != null && item.durationSeconds > 0) {
+                                                add("Duration:" to MediaEntry.formatMusicDuration(item.durationSeconds))
+                                            }
+                                            if (item.releaseYear != null) add("Release Year:" to item.releaseYear.toString())
+                                        }
+                                        SyncResultCardModel(
+                                            title = item.title,
+                                            subtitle = item.artist,
+                                            coverUrl = item.coverUrl,
+                                            isMusicArtwork = true,
+                                            sourceLabel = ExternalSources.canonical(
+                                                item.externalSource,
+                                                item.externalId
+                                            ) ?: item.externalSource,
+                                            metaItems = metaItems,
+                                            expandedDetails = details
+                                        )
                                     }
+                                    SyncResultCard(
+                                        item = cardModel,
+                                        expanded = isExpanded,
+                                        onToggleExpand = { expandedItemKey = if (isExpanded) null else itemKey },
+                                        onApply = { onSelectMusic(item) },
+                                        openOptions = openOptions,
+                                        onOpenUrl = { openExternalUrl(it) }
+                                    )
                                 }
                             }
                         }
                     } else if (syncState.selectedSource != ExternalDbSource.TMDB) {
                         if (syncState.malResults.isEmpty()) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("Enter a title and tap search.", color = LXTextSecondary, fontSize = 13.sp)
+                                Text("Enter a title and tap search.", color = LXTextSecondary, style = MaterialTheme.typography.bodyMedium)
                             }
                         } else {
                             LazyColumn(
@@ -3955,402 +3483,81 @@ private fun ExternalDbSyncDialog(
                                         val prefRef = item.preferredExternalRef()
                                         val extId = prefRef?.second ?: item.malId?.toString() ?: item.url?.substringAfterLast('/')
                                         val extSrc = prefRef?.first ?: ExternalSources.canonical(item.sourceProvider) ?: item.sourceProvider
-                                        when {
-                                            mediaType == MediaType.ANIME -> ExternalLinkHelper.buildAnimeOpenOptions(
-                                                title = displayTitle,
-                                                externalId = extId,
-                                                externalSource = extSrc,
-                                                directMalId = item.malId,
-                                                directAniListId = item.aniListId,
-                                                directSiteUrl = item.url,
-                                                webUrl = item.webUrl
-                                            )
-                                            mediaType == MediaType.MANGA || mediaType == MediaType.MANHWA -> ExternalLinkHelper.buildMangaOpenOptions(
-                                                title = displayTitle,
-                                                externalId = extId,
-                                                externalSource = extSrc,
-                                                directMalId = item.malId,
-                                                directAniListId = item.aniListId,
-                                                directSiteUrl = item.url,
-                                                webUrl = item.webUrl
-                                            )
-                                            mediaType == MediaType.BOOK -> ExternalLinkHelper.buildBookOpenOptions(
-                                                title = displayTitle,
-                                                externalId = extId,
-                                                externalSource = extSrc,
-                                                webUrl = item.webUrl
-                                            )
-                                            else -> item.webUrl?.let {
-                                                listOf(ExternalLinkHelper.ExternalOpenOption("Open in Browser", it, it))
-                                            } ?: emptyList()
-                                        }
+                                        ExternalLinkHelper.buildMalOrBookSyncResultOpenOptions(
+                                            mediaType = mediaType,
+                                            title = displayTitle,
+                                            externalId = extId,
+                                            externalSource = extSrc,
+                                            directMalId = item.malId,
+                                            directAniListId = item.aniListId,
+                                            directSiteUrl = item.url,
+                                            webUrl = item.webUrl
+                                        )
                                     }
 
-                                    Card(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .animateContentSize(),
-                                        colors = CardDefaults.cardColors(containerColor = LXSurfaceElevated),
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, if (isExpanded) LXPrimaryGreen.copy(alpha = 0.6f) else LXBorder)
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            // Header row: Clickable to expand/collapse
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .clickable { expandedItemKey = if (isExpanded) null else itemKey },
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                if (!item.posterUrl.isNullOrBlank()) {
-                                                    AsyncImage(
-                                                        model = item.posterUrl,
-                                                        contentDescription = null,
-                                                        modifier = Modifier
-                                                            .size(width = 46.dp, height = 64.dp)
-                                                            .clip(RoundedCornerShape(4.dp)),
-                                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                                                    )
+                                    val cardModel = remember(item, mediaType) {
+                                        val metaItems = buildList {
+                                            if (item.totalEpisodes != null && item.totalEpisodes > 0) {
+                                                add("${item.totalEpisodes} eps")
+                                            } else if (item.totalChapters != null && item.totalChapters > 0) {
+                                                add("${item.totalChapters} ch")
+                                            } else if (item.totalPages != null && item.totalPages > 0) {
+                                                add("${item.totalPages} pages")
+                                            }
+                                            if (item.totalVolumes != null && item.totalVolumes > 0) {
+                                                add("Vol ${item.totalVolumes}")
+                                            }
+                                        }
+                                        val details = buildList {
+                                            formatDateRange(item.airedStartDate, item.airedEndDate)?.let { dateRange ->
+                                                val datePrefix = when {
+                                                    mediaType == MediaType.MOVIE || mediaType == MediaType.GAME || mediaType == MediaType.MUSIC -> "Release Date:"
+                                                    mediaType.isWatchType -> "Aired:"
+                                                    else -> "Published:"
+                                                }
+                                                add(datePrefix to dateRange)
+                                            }
+                                            item.isAiring?.let { airing ->
+                                                val ongoingText = mediaType.ongoingLabel() ?: "Ongoing"
+                                                add("Status:" to if (airing) ongoingText else "Finished")
+                                            }
+                                            if (item.totalVolumes != null && item.totalVolumes > 0) {
+                                                add("Volumes:" to "Vol ${item.totalVolumes}")
+                                            }
+                                            if (item.durationMinutes != null && item.durationMinutes > 0) {
+                                                val durLabel = if (mediaType == MediaType.MOVIE) {
+                                                    com.lx.tracklist.util.DurationFormatter.formatRuntime(item.durationMinutes)
                                                 } else {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(width = 46.dp, height = 64.dp)
-                                                            .clip(RoundedCornerShape(4.dp))
-                                                            .background(LXBackgroundBlack),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(Icons.Default.Image, contentDescription = null, tint = LXTextSecondary.copy(alpha = 0.5f))
-                                                    }
+                                                    com.lx.tracklist.util.DurationFormatter.formatPerEpisode(item.durationMinutes)
                                                 }
-
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = item.title ?: "Unknown",
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = LXTextPrimary,
-                                                        fontSize = 13.sp,
-                                                        maxLines = if (isExpanded) Int.MAX_VALUE else 2,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    if (!item.alternateTitle.isNullOrBlank()) {
-                                                        Text(
-                                                            text = item.alternateTitle.replace("\n", " • "),
-                                                            color = LXTextSecondary,
-                                                            fontSize = 11.sp,
-                                                            maxLines = if (isExpanded) 3 else 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    }
-                                                    Spacer(modifier = Modifier.height(4.dp))
-                                                    FlowRow(
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                                    ) {
-                                                        val formattedScore = formatScore(item.externalScore)
-                                                        if (formattedScore != null) {
-                                                            Text(
-                                                                text = "★ $formattedScore",
-                                                                color = LXScoreGold,
-                                                                fontSize = 11.sp,
-                                                                fontWeight = FontWeight.Bold,
-                                                                maxLines = 1,
-                                                                softWrap = false
-                                                            )
-                                                        }
-                                                        if (item.totalEpisodes != null && item.totalEpisodes > 0) {
-                                                            Text(
-                                                                text = "${item.totalEpisodes} eps",
-                                                                color = LXTextSecondary,
-                                                                fontSize = 11.sp,
-                                                                maxLines = 1,
-                                                                softWrap = false
-                                                            )
-                                                        } else if (item.totalChapters != null && item.totalChapters > 0) {
-                                                            Text(
-                                                                text = "${item.totalChapters} ch",
-                                                                color = LXTextSecondary,
-                                                                fontSize = 11.sp,
-                                                                maxLines = 1,
-                                                                softWrap = false
-                                                            )
-                                                        } else if (item.totalPages != null && item.totalPages > 0) {
-                                                            Text(
-                                                                text = "${item.totalPages} pages",
-                                                                color = LXTextSecondary,
-                                                                fontSize = 11.sp,
-                                                                maxLines = 1,
-                                                                softWrap = false
-                                                            )
-                                                        }
-                                                        if (item.totalVolumes != null && item.totalVolumes > 0) {
-                                                            Text(
-                                                                text = "${item.totalVolumes} vols",
-                                                                color = LXTextSecondary,
-                                                                fontSize = 11.sp,
-                                                                maxLines = 1,
-                                                                softWrap = false
-                                                            )
-                                                        }
-                                                        if (!item.type.isNullOrBlank()) {
-                                                            Surface(
-                                                                color = LXPrimaryGreen.copy(alpha = 0.15f),
-                                                                shape = RoundedCornerShape(4.dp)
-                                                            ) {
-                                                                Text(
-                                                                    text = item.type,
-                                                                    color = LXPrimaryGreen,
-                                                                    fontSize = 10.sp,
-                                                                    fontWeight = FontWeight.SemiBold,
-                                                                    maxLines = 1,
-                                                                    softWrap = false,
-                                                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                                                                )
-                                                            }
-                                                        }
-                                                        val provLabel = item.sourceProvider
-                                                        Text(
-                                                            text = "($provLabel)",
-                                                            color = LXTextSecondary.copy(alpha = 0.6f),
-                                                            fontSize = 10.sp,
-                                                            maxLines = 1,
-                                                            softWrap = false
-                                                        )
-                                                    }
-                                                }
-
-                                                Column(
-                                                    horizontalAlignment = Alignment.End,
-                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                                ) {
-                                                    Button(
-                                                        onClick = { onSelectMal(item) },
-                                                        colors = ButtonDefaults.buttonColors(
-                                                            containerColor = LXPrimaryGreen,
-                                                            contentColor = LXBackgroundBlack
-                                                        ),
-                                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                                        shape = RoundedCornerShape(6.dp),
-                                                        modifier = Modifier.height(28.dp)
-                                                    ) {
-                                                        Text("Apply", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                                    }
-
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                                    ) {
-                                                        var showCardMalMenu by remember { mutableStateOf(false) }
-                                                        if (openOptions.isNotEmpty()) {
-                                                            Box {
-                                                                IconButton(
-                                                                    onClick = {
-                                                                        if (openOptions.size > 1) {
-                                                                            showCardMalMenu = true
-                                                                        } else {
-                                                                            openExternalUrl(openOptions.first().url)
-                                                                        }
-                                                                    },
-                                                                    modifier = Modifier.size(26.dp)
-                                                                ) {
-                                                                    Icon(
-                                                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                                                        contentDescription = "Open",
-                                                                        tint = LXTextSecondary,
-                                                                        modifier = Modifier.size(16.dp)
-                                                                    )
-                                                                }
-
-                                                                if (openOptions.size > 1) {
-                                                                    LXOpenMenu(
-                                                                        options = openOptions,
-                                                                        expanded = showCardMalMenu,
-                                                                        onDismiss = { showCardMalMenu = false },
-                                                                        onOpen = { option -> openExternalUrl(option.url) }
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
-                                                        IconButton(
-                                                            onClick = { expandedItemKey = if (isExpanded) null else itemKey },
-                                                            modifier = Modifier.size(26.dp)
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                                                contentDescription = if (isExpanded) "Collapse" else "Expand details",
-                                                                tint = LXPrimaryGreen,
-                                                                modifier = Modifier.size(18.dp)
-                                                            )
-                                                        }
-                                                    }
-                                                }
+                                                add("Duration:" to durLabel)
                                             }
-
-                                            // Expanded details
-                                            if (isExpanded) {
-                                                HorizontalDivider(color = LXBorder.copy(alpha = 0.6f))
-
-                                                Column(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                                ) {
-                                                    if (!item.alternateTitle.isNullOrBlank()) {
-                                                        Text(
-                                                            text = "Alternative Titles:",
-                                                            fontSize = 11.sp,
-                                                            fontWeight = FontWeight.SemiBold,
-                                                            color = LXTextSecondary
-                                                        )
-                                                        Text(
-                                                            text = item.alternateTitle.lines().filter { it.isNotBlank() }.joinToString("\n• ", prefix = "• "),
-                                                            fontSize = 11.sp,
-                                                            color = LXTextPrimary.copy(alpha = 0.9f)
-                                                        )
-                                                    }
-
-                                                    val dateRange = formatDateRange(item.airedStartDate, item.airedEndDate)
-                                                    if (dateRange != null) {
-                                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                            Text("Aired:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = LXTextSecondary)
-                                                            Text(dateRange, fontSize = 11.sp, color = LXTextPrimary)
-                                                        }
-                                                    }
-
-                                                    if (item.isAiring != null) {
-                                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                            Text("Status:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = LXTextSecondary)
-                                                            val isWatch = mediaType.isWatchType
-                                                            val ongoingText = if (isWatch) "Currently Airing" else "Publishing"
-                                                            Text(
-                                                                text = if (item.isAiring) ongoingText else "Finished",
-                                                                fontSize = 11.sp,
-                                                                color = if (item.isAiring) LXPrimaryGreen else LXTextPrimary
-                                                            )
-                                                        }
-                                                    }
-
-                                                    if (item.totalVolumes != null && item.totalVolumes > 0) {
-                                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                            Text("Volumes:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = LXTextSecondary)
-                                                            Text("${item.totalVolumes} vol", fontSize = 11.sp, color = LXTextPrimary)
-                                                        }
-                                                    }
-
-                                                    if (item.durationMinutes != null && item.durationMinutes > 0) {
-                                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                            Text("Duration:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = LXTextSecondary)
-                                                            Text("${item.durationMinutes} min/ep", fontSize = 11.sp, color = LXTextPrimary)
-                                                        }
-                                                    }
-
-                                                    if (!item.tags.isNullOrBlank()) {
-                                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                            Text("Genres:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = LXTextSecondary)
-                                                            Text(item.tags, fontSize = 11.sp, color = LXTextPrimary)
-                                                        }
-                                                    }
-
-                                                    if (!item.synopsis.isNullOrBlank()) {
-                                                        Spacer(modifier = Modifier.height(2.dp))
-                                                        Column(
-                                                            modifier = Modifier
-                                                                .fillMaxWidth()
-                                                                .background(LXBackgroundBlack, RoundedCornerShape(6.dp))
-                                                                .padding(8.dp)
-                        ) {
-                            Text(
-                                                                text = "Synopsis",
-                                                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = LXPrimaryGreen
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                                                text = item.synopsis,
-                                                                fontSize = 11.sp,
-                                                                color = LXTextPrimary.copy(alpha = 0.9f),
-                                                                lineHeight = 16.sp
-                                                            )
-                                                        }
-                                                    }
-
-                                                    Spacer(modifier = Modifier.height(2.dp))
-
-                                                    // Bottom expanded actions
-                                                    Row(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                        verticalAlignment = Alignment.CenterVertically
-                                                    ) {
-                                                        if (openOptions.isNotEmpty()) {
-                                                            var showExpandedMalMenu by remember { mutableStateOf(false) }
-                                                            Box(modifier = Modifier.weight(1.35f)) {
-                                                                OutlinedButton(
-                                                                    onClick = {
-                                                                        if (openOptions.size > 1) {
-                                                                            showExpandedMalMenu = true
-                                                                        } else {
-                                                                            openExternalUrl(openOptions.first().url)
-                                                                        }
-                                                                    },
-                                                                    modifier = Modifier
-                                                                        .fillMaxWidth()
-                                                                        .heightIn(min = 34.dp),
-                                                                    shape = RoundedCornerShape(6.dp),
-                                                                    border = BorderStroke(1.dp, LXBorder),
-                                                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = LXPrimaryGreen),
-                                                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                                                                ) {
-                                                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
-                                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                                    Text(
-                                                                        text = if (openOptions.size > 1) "Open ▾" else "Open",
-                                                                        fontSize = 11.sp,
-                                                                        fontWeight = FontWeight.Medium,
-                                                                        maxLines = 1,
-                                                                        softWrap = false,
-                                                                        overflow = TextOverflow.Ellipsis
-                                                                    )
-                                                                }
-
-                                                                if (openOptions.size > 1) {
-                                                                    LXOpenMenu(
-                                                                        options = openOptions,
-                                                                        expanded = showExpandedMalMenu,
-                                                                        onDismiss = { showExpandedMalMenu = false },
-                                                                        onOpen = { option -> openExternalUrl(option.url) }
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
-
-                                                        Button(
-                                                            onClick = { onSelectMal(item) },
-                                                            modifier = Modifier
-                                                                .weight(if (webUrl != null) 0.9f else 1f)
-                                                                .heightIn(min = 34.dp),
-                                                            shape = RoundedCornerShape(6.dp),
-                                                            colors = ButtonDefaults.buttonColors(
-                                                                containerColor = LXPrimaryGreen,
-                                                                contentColor = LXBackgroundBlack
-                                                            ),
-                                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                                                        ) {
-                                                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp))
-                                                            Spacer(modifier = Modifier.width(4.dp))
-                                                            Text("Apply", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                                                        }
-                                                    }
-                                                }
+                                            if (!item.tags.isNullOrBlank()) {
+                                                add("Genres:" to item.tags)
                                             }
                                         }
+                                        SyncResultCardModel(
+                                            title = item.title ?: "Unknown",
+                                            subtitle = item.alternateTitle?.replace("\n", " • "),
+                                            coverUrl = item.posterUrl,
+                                            isMusicArtwork = false,
+                                            sourceLabel = ExternalSources.canonical(item.sourceProvider) ?: item.sourceProvider,
+                                            scoreText = formatScore(item.externalScore),
+                                            metaItems = metaItems,
+                                            typeBadge = item.type?.takeIf { it.isNotBlank() },
+                                            alternateTitlesList = item.alternateTitle?.lines()?.filter { it.isNotBlank() }.orEmpty(),
+                                            expandedDetails = details,
+                                            descriptionText = item.synopsis
+                                        )
                                     }
+                                    SyncResultCard(
+                                        item = cardModel,
+                                        expanded = isExpanded,
+                                        onToggleExpand = { expandedItemKey = if (isExpanded) null else itemKey },
+                                        onApply = { onSelectMal(item) },
+                                        openOptions = openOptions,
+                                        onOpenUrl = { openExternalUrl(it) }
+                                    )
                                 }
                             }
                         }
@@ -4358,7 +3565,7 @@ private fun ExternalDbSyncDialog(
                         // TMDB results
                         if (syncState.tmdbResults.isEmpty()) {
                             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                Text("Enter a title and tap search.", color = LXTextSecondary, fontSize = 13.sp)
+                                Text("Enter a title and tap search.", color = LXTextSecondary, style = MaterialTheme.typography.bodyMedium)
                             }
                         } else {
                             LazyColumn(
@@ -4379,297 +3586,37 @@ private fun ExternalDbSyncDialog(
                                         )
                                     }
 
-                                    Card(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .animateContentSize(),
-                                        colors = CardDefaults.cardColors(containerColor = LXSurfaceElevated),
-                                        shape = RoundedCornerShape(8.dp),
-                                        border = BorderStroke(1.dp, if (isExpanded) LXPrimaryGreen.copy(alpha = 0.6f) else LXBorder)
-                                    ) {
-                                        Column(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(8.dp),
-                                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                                        ) {
-                                            // Header row: Clickable to expand/collapse
-                                            Row(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .clickable { expandedItemKey = if (isExpanded) null else itemKey },
-                                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                                verticalAlignment = Alignment.CenterVertically
-                                            ) {
-                                                if (!item.posterUrl.isNullOrBlank()) {
-                                                    AsyncImage(
-                                                        model = item.posterUrl,
-                                                        contentDescription = null,
-                                                        modifier = Modifier
-                                                            .size(width = 46.dp, height = 64.dp)
-                                                            .clip(RoundedCornerShape(4.dp)),
-                                                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
-                                                    )
-                                                } else {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(width = 46.dp, height = 64.dp)
-                                                            .clip(RoundedCornerShape(4.dp))
-                                                            .background(LXBackgroundBlack),
-                                                        contentAlignment = Alignment.Center
-                                                    ) {
-                                                        Icon(Icons.Default.Image, contentDescription = null, tint = LXTextSecondary.copy(alpha = 0.5f))
-                                                    }
-                                                }
-
-                                                Column(modifier = Modifier.weight(1f)) {
-                                                    Text(
-                                                        text = item.title,
-                                                        fontWeight = FontWeight.Bold,
-                                                        color = LXTextPrimary,
-                                                        fontSize = 13.sp,
-                                                        maxLines = if (isExpanded) Int.MAX_VALUE else 2,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                    if (!item.originalTitle.isNullOrBlank() && item.originalTitle != item.title) {
-                                                        Text(
-                                                            text = item.originalTitle,
-                                                            color = LXTextSecondary,
-                                                            fontSize = 11.sp,
-                                                            maxLines = if (isExpanded) 3 else 1,
-                                                            overflow = TextOverflow.Ellipsis
-                                                        )
-                                                    }
-                                                    Spacer(modifier = Modifier.height(4.dp))
-                                                    FlowRow(
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                                    ) {
-                                                        val formattedScore = formatScore(item.voteAverage)
-                                                        if (formattedScore != null) {
-                                                            Text(
-                                                                text = "★ $formattedScore",
-                                                                color = LXScoreGold,
-                                                                fontSize = 11.sp,
-                                                                fontWeight = FontWeight.Bold,
-                                                                maxLines = 1,
-                                                                softWrap = false
-                                                            )
-                                                        }
-                                                        if (!item.releaseYear.isNullOrBlank()) {
-                                                            Text(
-                                                                text = item.releaseYear,
-                                                                color = LXTextSecondary,
-                                                                fontSize = 11.sp,
-                                                                maxLines = 1,
-                                                                softWrap = false
-                                                            )
-                                                        }
-                                                        Surface(
-                                                            color = LXPrimaryGreen.copy(alpha = 0.15f),
-                                                            shape = RoundedCornerShape(4.dp)
-                                                        ) {
-                                                            Text(
-                                                                text = if (item.isMovie) "Movie" else "TV Show",
-                                                                color = LXPrimaryGreen,
-                                                                fontSize = 10.sp,
-                                                                fontWeight = FontWeight.SemiBold,
-                                                                maxLines = 1,
-                                                                softWrap = false,
-                                                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp)
-                                                            )
-                                                        }
-                                                    }
-                                                }
-
-                                                Column(
-                                                    horizontalAlignment = Alignment.End,
-                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                                ) {
-                                                    Button(
-                                                        onClick = { onSelectTmdb(item) },
-                                                        colors = ButtonDefaults.buttonColors(
-                                                            containerColor = LXPrimaryGreen,
-                                                            contentColor = LXBackgroundBlack
-                                                        ),
-                                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                                        shape = RoundedCornerShape(6.dp),
-                                                        modifier = Modifier.height(28.dp)
-                                                    ) {
-                                                        Text("Apply", fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                                    }
-
-                                                    Row(
-                                                        verticalAlignment = Alignment.CenterVertically,
-                                                        horizontalArrangement = Arrangement.spacedBy(2.dp)
-                                                    ) {
-                                                        var showCardTmdbMenu by remember { mutableStateOf(false) }
-                                                        if (openOptions.isNotEmpty()) {
-                                                            Box {
-                                                                IconButton(
-                                                                    onClick = {
-                                                                        if (openOptions.size > 1) {
-                                                                            showCardTmdbMenu = true
-                                                                        } else {
-                                                                            openExternalUrl(openOptions.first().url)
-                                                                        }
-                                                                    },
-                                                                    modifier = Modifier.size(26.dp)
-                                                                ) {
-                                                                    Icon(
-                                                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                                                        contentDescription = "Open",
-                                                                        tint = LXTextSecondary,
-                                                                        modifier = Modifier.size(16.dp)
-                                                                    )
-                                                                }
-
-                                                                if (openOptions.size > 1) {
-                                                                    LXOpenMenu(
-                                                                        options = openOptions,
-                                                                        expanded = showCardTmdbMenu,
-                                                                        onDismiss = { showCardTmdbMenu = false },
-                                                                        onOpen = { option -> openExternalUrl(option.url) }
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
-                                                        IconButton(
-                                                            onClick = { expandedItemKey = if (isExpanded) null else itemKey },
-                                                            modifier = Modifier.size(26.dp)
-                                                        ) {
-                                                            Icon(
-                                                                imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                                                contentDescription = if (isExpanded) "Collapse" else "Expand details",
-                                                                tint = LXPrimaryGreen,
-                                                                modifier = Modifier.size(18.dp)
-                                                            )
-                                                        }
-                                                    }
-                                                }
+                                    val cardModel = remember(item) {
+                                        val details = buildList {
+                                            if (!item.originalTitle.isNullOrBlank() && item.originalTitle != item.title) {
+                                                add("Original Title:" to item.originalTitle)
                                             }
-
-                                            // Expanded details
-                                            if (isExpanded) {
-                                                HorizontalDivider(color = LXBorder.copy(alpha = 0.6f))
-
-                                                Column(
-                                                    modifier = Modifier.fillMaxWidth(),
-                                                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                                                ) {
-                                                    if (!item.originalTitle.isNullOrBlank() && item.originalTitle != item.title) {
-                                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                            Text("Original Title:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = LXTextSecondary)
-                                                            Text(item.originalTitle, fontSize = 11.sp, color = LXTextPrimary)
-                                                        }
-                                                    }
-
-                                                    if (!item.releaseYear.isNullOrBlank()) {
-                                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                            Text("Release Year:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = LXTextSecondary)
-                                                            Text(item.releaseYear, fontSize = 11.sp, color = LXTextPrimary)
-                                                        }
-                                                    }
-
-                                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                                        Text("Type:", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = LXTextSecondary)
-                                                        Text(if (item.isMovie) "Movie" else "TV Show", fontSize = 11.sp, color = LXPrimaryGreen)
-                                                    }
-
-                                                    if (!item.overview.isNullOrBlank()) {
-                                                        Spacer(modifier = Modifier.height(2.dp))
-                                                        Column(
-                                                            modifier = Modifier
-                                                                .fillMaxWidth()
-                                                                .background(LXBackgroundBlack, RoundedCornerShape(6.dp))
-                                                                .padding(8.dp)
-                                                        ) {
-                                                            Text(
-                                                                text = "Overview",
-                                                                fontSize = 11.sp,
-                                                                fontWeight = FontWeight.Bold,
-                                                                color = LXPrimaryGreen
-                                                            )
-                                                            Spacer(modifier = Modifier.height(4.dp))
-                                                            Text(
-                                                                text = item.overview,
-                                                                fontSize = 11.sp,
-                                                                color = LXTextPrimary.copy(alpha = 0.9f),
-                                                                lineHeight = 16.sp
-                                                            )
-                                                        }
-                                                    }
-
-                                                    // Bottom expanded actions
-                                                    var showExpandedTmdbMenu by remember { mutableStateOf(false) }
-                                                    Row(
-                                                        modifier = Modifier.fillMaxWidth(),
-                                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                                        verticalAlignment = Alignment.CenterVertically
-                                                    ) {
-                                                        if (openOptions.isNotEmpty()) {
-                                                            Box(modifier = Modifier.weight(1.35f)) {
-                                                                OutlinedButton(
-                                                                    onClick = {
-                                                                        if (openOptions.size > 1) {
-                                                                            showExpandedTmdbMenu = true
-                                                                        } else {
-                                                                            openExternalUrl(openOptions.first().url)
-                                                                        }
-                                                                    },
-                                                                    modifier = Modifier
-                                                                        .fillMaxWidth()
-                                                                        .heightIn(min = 34.dp),
-                                                                    shape = RoundedCornerShape(6.dp),
-                                                                    border = BorderStroke(1.dp, LXBorder),
-                                                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = LXPrimaryGreen),
-                                                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                                                                ) {
-                                                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
-                                                                    Spacer(modifier = Modifier.width(4.dp))
-                                                                    Text(
-                                                                        text = if (openOptions.size > 1) "Open ▾" else "Open",
-                                                                        fontSize = 11.sp,
-                                                                        fontWeight = FontWeight.Medium,
-                                                                        maxLines = 1,
-                                                                        softWrap = false,
-                                                                        overflow = TextOverflow.Ellipsis
-                                                                    )
-                                                                }
-
-                                                                if (openOptions.size > 1) {
-                                                                    LXOpenMenu(
-                                                                        options = openOptions,
-                                                                        expanded = showExpandedTmdbMenu,
-                                                                        onDismiss = { showExpandedTmdbMenu = false },
-                                                                        onOpen = { option -> openExternalUrl(option.url) }
-                                                                    )
-                                                                }
-                                                            }
-                                                        }
-
-                                                        Button(
-                                                            onClick = { onSelectTmdb(item) },
-                                                            modifier = Modifier
-                                                                .weight(0.9f)
-                                                                .heightIn(min = 34.dp),
-                                                            shape = RoundedCornerShape(6.dp),
-                                                            colors = ButtonDefaults.buttonColors(
-                                                                containerColor = LXPrimaryGreen,
-                                                                contentColor = LXBackgroundBlack
-                                                            ),
-                                                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                                                        ) {
-                                                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp))
-                                                            Spacer(modifier = Modifier.width(4.dp))
-                                                            Text("Apply", fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                                                        }
-                                                    }
-                                                }
+                                            if (!item.releaseYear.isNullOrBlank()) {
+                                                add("Release Year:" to item.releaseYear)
                                             }
+                                            add("Type:" to if (item.isMovie) "Movie" else "TV Show")
                                         }
+                                        SyncResultCardModel(
+                                            title = item.title,
+                                            subtitle = item.originalTitle?.takeIf { it.isNotBlank() && it != item.title },
+                                            coverUrl = item.posterUrl,
+                                            isMusicArtwork = false,
+                                            sourceLabel = ExternalSources.TMDB,
+                                            scoreText = formatScore(item.voteAverage),
+                                            metaItems = listOfNotNull(item.releaseYear?.takeIf { it.isNotBlank() }),
+                                            typeBadge = if (item.isMovie) "Movie" else "TV Show",
+                                            expandedDetails = details,
+                                            descriptionText = item.overview
+                                        )
                                     }
+                                    SyncResultCard(
+                                        item = cardModel,
+                                        expanded = isExpanded,
+                                        onToggleExpand = { expandedItemKey = if (isExpanded) null else itemKey },
+                                        onApply = { onSelectTmdb(item) },
+                                        openOptions = openOptions,
+                                        onOpenUrl = { openExternalUrl(it) }
+                                    )
                                 }
                             }
                         }
@@ -4682,19 +3629,333 @@ private fun ExternalDbSyncDialog(
             TextButton(onClick = onDismiss) {
                 Text("Cancel", color = LXTextSecondary)
             }
-        },
-        containerColor = LXSurfaceBlack,
-        shape = RoundedCornerShape(12.dp)
+        }
     )
+}
+
+private data class SyncResultCardModel(
+    val title: String,
+    val subtitle: String? = null,
+    val coverUrl: String? = null,
+    val isMusicArtwork: Boolean = false,
+    val sourceLabel: String,
+    val scoreText: String? = null,
+    val metaItems: List<String> = emptyList(),
+    val typeBadge: String? = null,
+    val alternateTitlesList: List<String> = emptyList(),
+    val expandedDetails: List<Pair<String, String>> = emptyList(),
+    val descriptionText: String? = null
+)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SyncResultCard(
+    item: SyncResultCardModel,
+    expanded: Boolean,
+    onToggleExpand: () -> Unit,
+    onApply: () -> Unit,
+    openOptions: List<ExternalLinkHelper.ExternalOpenOption>,
+    onOpenUrl: (String) -> Unit
+) {
+    val lxColors = LocalLXColors.current
+    val artworkHeight = if (item.isMusicArtwork) 52.dp else 72.dp
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .animateContentSize(),
+        colors = CardDefaults.cardColors(containerColor = LXSurfaceElevated),
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, if (expanded) LXPrimaryGreen.copy(alpha = 0.6f) else LXBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onToggleExpand),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (!item.coverUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = item.coverUrl,
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(width = 52.dp, height = artworkHeight)
+                            .clip(RoundedCornerShape(6.dp)),
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 52.dp, height = artworkHeight)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(LXBackgroundBlack),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (item.isMusicArtwork) Icons.Default.MusicNote else Icons.Default.Image,
+                            contentDescription = null,
+                            tint = if (item.isMusicArtwork) LXPrimaryGreen.copy(alpha = 0.7f) else LXTextSecondary.copy(alpha = 0.5f)
+                        )
+                    }
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = LXTextPrimary,
+                        maxLines = if (expanded) Int.MAX_VALUE else 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    if (!item.subtitle.isNullOrBlank()) {
+                        Text(
+                            text = item.subtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (item.isMusicArtwork) LXPrimaryGreen else LXTextSecondary,
+                            maxLines = if (expanded) 3 else 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        item.scoreText?.let { score ->
+                            Text(
+                                text = "★ $score",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = LXScoreGold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        item.metaItems.forEach { meta ->
+                            Text(
+                                text = meta,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LXTextSecondary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        item.typeBadge?.let { badge ->
+                            LXBadge(text = badge, color = LXPrimaryGreen)
+                        }
+                        LXBadge(
+                            text = item.sourceLabel,
+                            color = if (item.sourceLabel == ExternalSources.APPLE_MUSIC) lxColors.primary else lxColors.info
+                        )
+                    }
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Button(
+                        onClick = onApply,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = LXPrimaryGreen,
+                            contentColor = lxColors.onAccent
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.height(32.dp)
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Apply", style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold))
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        if (openOptions.isNotEmpty()) {
+                            var showCardMenu by remember { mutableStateOf(false) }
+                            Box {
+                                IconButton(
+                                    onClick = {
+                                        if (openOptions.size > 1) showCardMenu = true
+                                        else onOpenUrl(openOptions.first().url)
+                                    },
+                                    modifier = Modifier.size(26.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                        contentDescription = "Open",
+                                        tint = LXTextSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                if (openOptions.size > 1) {
+                                    LXOpenMenu(
+                                        options = openOptions,
+                                        expanded = showCardMenu,
+                                        onDismiss = { showCardMenu = false },
+                                        onOpen = { opt -> onOpenUrl(opt.url) }
+                                    )
+                                }
+                            }
+                        }
+                        IconButton(
+                            onClick = onToggleExpand,
+                            modifier = Modifier.size(26.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = if (expanded) "Collapse" else "Expand details",
+                                tint = LXPrimaryGreen,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (expanded) {
+                HorizontalDivider(color = LXBorder.copy(alpha = 0.6f))
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (item.alternateTitlesList.isNotEmpty()) {
+                        Text(
+                            text = "Alternate Titles:",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = LXTextSecondary
+                        )
+                        Text(
+                            text = item.alternateTitlesList.joinToString("\n• ", prefix = "• "),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LXTextPrimary.copy(alpha = 0.9f)
+                        )
+                    }
+
+                    item.expandedDetails.forEach { (label, value) ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = LXTextSecondary
+                            )
+                            Text(
+                                text = value,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LXTextPrimary
+                            )
+                        }
+                    }
+
+                    if (!item.descriptionText.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(LXBackgroundBlack, RoundedCornerShape(6.dp))
+                                .padding(8.dp)
+                        ) {
+                            Text(
+                                text = "Description",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = LXPrimaryGreen
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = item.descriptionText,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = LXTextPrimary.copy(alpha = 0.9f)
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (openOptions.isNotEmpty()) {
+                            var showExpandedMenu by remember { mutableStateOf(false) }
+                            Box(modifier = Modifier.weight(1.35f)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        if (openOptions.size > 1) showExpandedMenu = true
+                                        else onOpenUrl(openOptions.first().url)
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 40.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, LXBorder),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = LXPrimaryGreen),
+                                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = if (openOptions.size > 1) "Open ▾" else "Open",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (openOptions.size > 1) {
+                                    LXOpenMenu(
+                                        options = openOptions,
+                                        expanded = showExpandedMenu,
+                                        onDismiss = { showExpandedMenu = false },
+                                        onOpen = { option -> onOpenUrl(option.url) }
+                                    )
+                                }
+                            }
+                        }
+
+                        Button(
+                            onClick = onApply,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 40.dp),
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = LXPrimaryGreen,
+                                contentColor = lxColors.onAccent
+                            ),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "Apply",
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 private fun formatDateRange(startDate: Long?, endDate: Long?): String? {
     if (startDate == null && endDate == null) return null
-    val sdf = SimpleDateFormat("MMM yyyy", Locale.getDefault())
+    val loc = Locale.getDefault()
     return when {
-        startDate != null && endDate != null -> "${sdf.format(Date(startDate))} - ${sdf.format(Date(endDate))}"
-        startDate != null -> "Started ${sdf.format(Date(startDate))}"
-        endDate != null -> "Ended ${sdf.format(Date(endDate))}"
+        startDate != null && endDate != null ->
+            "${com.lx.tracklist.util.DateFormats.formatDateOnly(startDate, "MMM d, yyyy", loc)} - ${com.lx.tracklist.util.DateFormats.formatDateOnly(endDate, "MMM d, yyyy", loc)}"
+        startDate != null -> "Started ${com.lx.tracklist.util.DateFormats.formatDateOnly(startDate, "MMM d, yyyy", loc)}"
+        endDate != null -> "Ended ${com.lx.tracklist.util.DateFormats.formatDateOnly(endDate, "MMM d, yyyy", loc)}"
         else -> null
     }
 }
@@ -4841,13 +4102,11 @@ private fun CurrentPlaybackTimeSection(
         ) {
             Text(
                 text = "Current Watch Time (Optional)",
-                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
+                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                 color = LXTextPrimary
             )
             if (currentTimeMinutes != null && currentTimeMinutes > 0) {
-                val h = currentTimeMinutes / 60
-                val m = currentTimeMinutes % 60
-                val formatted = if (h > 0) "${h}h ${m}m" else "${m}m"
+                val formatted = com.lx.tracklist.util.DurationFormatter.formatRuntime(currentTimeMinutes)
                 val pctStr = if (runtimeMinutes != null && runtimeMinutes > 0) {
                     val pct = ((currentTimeMinutes.toDouble() / runtimeMinutes.toDouble()) * 100).toInt().coerceIn(0, 100)
                     " • $pct%"
@@ -4863,7 +4122,7 @@ private fun CurrentPlaybackTimeSection(
         OutlinedTextField(
             value = playbackField.text(),
             onValueChange = playbackField.onValueChange,
-            label = { Text("Watch Progress (minutes or mm:ss)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            label = { Text("Watch Position (min or m:ss)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             placeholder = { Text("e.g. 15 or 12:30 or 1h 15m") },
             isError = playbackError != null,
             supportingText = playbackError?.let { err -> { Text(err, color = LXErrorRed) } },
@@ -4913,8 +4172,8 @@ private fun CurrentPlaybackTimeSection(
                                 }
                                 focusManager.clearFocus()
                             },
-                            label = { Text(label, fontSize = 11.sp) },
-                            modifier = Modifier.height(26.dp),
+                            label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                            modifier = Modifier.height(28.dp),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = LXPrimaryGreen,
                                 selectedLabelColor = LXBackgroundBlack,
@@ -4932,9 +4191,9 @@ private fun CurrentPlaybackTimeSection(
                                 focusManager.clearFocus()
                             },
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
-                            modifier = Modifier.height(26.dp)
+                            modifier = Modifier.height(28.dp)
                         ) {
-                            Text("Clear", color = LXErrorRed, fontSize = 11.sp)
+                            Text("Clear", color = LXErrorRed, style = MaterialTheme.typography.labelMedium)
                         }
                     }
                 }

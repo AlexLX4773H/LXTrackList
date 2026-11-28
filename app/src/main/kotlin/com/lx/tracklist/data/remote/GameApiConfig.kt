@@ -15,6 +15,9 @@ object GameApiConfig {
     private const val KEY_CACHED_TWITCH_TOKEN = "cached_twitch_token"
     private const val KEY_CACHED_TWITCH_TOKEN_EXPIRY = "cached_twitch_token_expiry"
 
+    const val IGDB_SITE_URL = "https://www.igdb.com"
+    const val RAWG_SITE_URL = "https://rawg.io"
+    const val COMBINED_ATTRIBUTION_TEXT = "Game data from IGDB and RAWG"
     const val RAWG_ATTRIBUTION_TEXT = "Game data powered by RAWG"
     const val IGDB_ATTRIBUTION_TEXT = "Game metadata and cover art provided by IGDB"
 

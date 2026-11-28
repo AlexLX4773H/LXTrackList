@@ -16,14 +16,13 @@ object AniListNovelApiClient {
 
     private const val TAG = "AniListNovelApiClient"
     private const val GRAPHQL_ENDPOINT = "https://graphql.anilist.co"
-    private const val USER_AGENT = "LXTrackList/1.0 (Android; Novels Tracker)"
+    private val USER_AGENT: String get() = TmdbDnsHelper.USER_AGENT
     private val gson = Gson()
 
-    private var okHttpClient = OkHttpClient.Builder()
+    private var okHttpClient = TmdbDnsHelper.newClientBuilder()
+        .addInterceptor(HostRateLimitInterceptor())
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
         .build()
 
     fun initWithDoH(context: Context) {
@@ -232,7 +231,9 @@ object AniListNovelApiClient {
         val resolvedEndDate = endDate ?: if (isAiring == false) startDate else null
 
         val countryOfOrigin = mediaObj.get("countryOfOrigin")?.takeIf { !it.isJsonNull }?.asString
-        val resolvedLang = countryOfOrigin?.let { com.lx.tracklist.ui.search.OriginalLanguageRegistry.findByCode(it)?.code ?: it.lowercase(java.util.Locale.ROOT) } ?: "ja"
+        val resolvedLang = countryOfOrigin?.let {
+            OriginalLanguageRegistry.findByCode(it)?.code ?: OriginalLanguageRegistry.normalizeToIso6391(it)
+        }
 
         return JikanMediaDetails(
             malId = idMal,
@@ -252,7 +253,7 @@ object AniListNovelApiClient {
             synopsis = fullSynopsis,
             isAiring = isAiring,
             externalScore = avgScore,
-            externalScoreSource = ExternalSources.ANILIST,
+            externalScoreSource = if (avgScore != null) ExternalSources.ANILIST else null,
             type = "Light Novel",
             sourceProvider = ExternalSources.ANILIST,
             url = siteUrl,
@@ -266,16 +267,9 @@ object AniListNovelApiClient {
     private fun parseAniListDate(dateObj: JsonObject?): Long? {
         if (dateObj == null) return null
         val y = dateObj.get("year")?.takeIf { !it.isJsonNull }?.asInt ?: return null
-        val m = dateObj.get("month")?.takeIf { !it.isJsonNull }?.asInt?.minus(1) ?: 0
+        val m = dateObj.get("month")?.takeIf { !it.isJsonNull }?.asInt ?: 1
         val d = dateObj.get("day")?.takeIf { !it.isJsonNull }?.asInt ?: 1
-        return try {
-            val cal = java.util.Calendar.getInstance()
-            cal.clear()
-            cal.set(y, m, d)
-            cal.timeInMillis
-        } catch (_: Exception) {
-            null
-        }
+        return com.lx.tracklist.util.DateFormats.fromYearMonthDayUtc(y, m, d)
     }
 }
 

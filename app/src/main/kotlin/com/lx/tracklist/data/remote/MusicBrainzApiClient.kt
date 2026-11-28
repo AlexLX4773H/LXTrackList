@@ -4,9 +4,6 @@ import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.JsonObject
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -17,24 +14,15 @@ import java.util.concurrent.TimeUnit
 object MusicBrainzApiClient {
     private const val TAG = "MusicBrainzApiClient"
     private val gson = Gson()
-    private val rateLimitMutex = Mutex()
-    private var lastRequestTime = 0L
 
-    private val httpClient = OkHttpClient.Builder()
+    private val httpClient = TmdbDnsHelper.newClientBuilder()
+        .addInterceptor(HostRateLimitInterceptor())
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
-        .followRedirects(true)
         .build()
 
     private suspend fun throttle() {
-        rateLimitMutex.withLock {
-            val now = System.currentTimeMillis()
-            val elapsed = now - lastRequestTime
-            if (elapsed < 1100L) {
-                delay(1100L - elapsed)
-            }
-            lastRequestTime = System.currentTimeMillis()
-        }
+        HostRateLimiter.throttle("musicbrainz.org")
     }
 
     suspend fun searchRecordings(query: String, limit: Int = 20): Result<List<MusicSearchResult>> = withContext(Dispatchers.IO) {
@@ -48,6 +36,7 @@ object MusicBrainzApiClient {
 
             val request = Request.Builder()
                 .url(url)
+                .tag(PreThrottledTag::class.java, PreThrottledTag)
                 .header("User-Agent", MusicApiConfig.MUSICBRAINZ_USER_AGENT)
                 .header("Accept", "application/json")
                 .build()
@@ -149,20 +138,8 @@ object MusicBrainzApiClient {
         }
     }
 
-    private fun parseDateToMillis(dateStr: String): Long? {
-        return try {
-            val parts = dateStr.split("-")
-            val cal = java.util.Calendar.getInstance()
-            cal.clear()
-            val year = parts.getOrNull(0)?.toIntOrNull() ?: return null
-            val month = (parts.getOrNull(1)?.toIntOrNull() ?: 1) - 1
-            val day = parts.getOrNull(2)?.toIntOrNull() ?: 1
-            cal.set(year, month, day)
-            cal.timeInMillis
-        } catch (_: Exception) {
-            null
-        }
-    }
+    private fun parseDateToMillis(dateStr: String): Long? =
+        com.lx.tracklist.util.DateFormats.parseFlexibleDateOnly(dateStr)
 
     suspend fun lookupSpotifyUrlForRecording(mbid: String): String? = withContext(Dispatchers.IO) {
         val clean = mbid.trim()
@@ -172,6 +149,7 @@ object MusicBrainzApiClient {
             val url = "${MusicApiConfig.MUSICBRAINZ_BASE_URL}/recording/$clean?fmt=json&inc=url-rels"
             val request = Request.Builder()
                 .url(url)
+                .tag(PreThrottledTag::class.java, PreThrottledTag)
                 .header("User-Agent", MusicApiConfig.MUSICBRAINZ_USER_AGENT)
                 .header("Accept", "application/json")
                 .build()
@@ -205,6 +183,7 @@ object MusicBrainzApiClient {
             val rgUrl = "${MusicApiConfig.MUSICBRAINZ_BASE_URL}/release-group/$cleanMbid?inc=releases&fmt=json"
             val rgReq = Request.Builder()
                 .url(rgUrl)
+                .tag(PreThrottledTag::class.java, PreThrottledTag)
                 .header("User-Agent", MusicApiConfig.MUSICBRAINZ_USER_AGENT)
                 .header("Accept", "application/json")
                 .build()
@@ -235,6 +214,7 @@ object MusicBrainzApiClient {
             val relUrl = "${MusicApiConfig.MUSICBRAINZ_BASE_URL}/release/$targetReleaseId?inc=recordings+artist-credits&fmt=json"
             val relReq = Request.Builder()
                 .url(relUrl)
+                .tag(PreThrottledTag::class.java, PreThrottledTag)
                 .header("User-Agent", MusicApiConfig.MUSICBRAINZ_USER_AGENT)
                 .header("Accept", "application/json")
                 .build()

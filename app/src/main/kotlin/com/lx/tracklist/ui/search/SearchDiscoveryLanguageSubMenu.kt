@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,11 +53,16 @@ import com.lx.tracklist.ui.theme.LXPrimaryGreen
 import com.lx.tracklist.ui.theme.LXSurfaceElevated
 import com.lx.tracklist.ui.theme.LXTextPrimary
 import com.lx.tracklist.ui.theme.LXTextSecondary
+import com.lx.tracklist.util.formatFilterDoneLabel
+import com.lx.tracklist.util.formatIncludeExclude
 import java.util.Locale
+
+internal fun formatLanguageSubMenuTopHeader(category: SearchCategory?): String =
+    if (category != null) "Top for ${category.displayName}" else "Popular Languages"
 
 @Composable
 internal fun SearchDiscoveryLanguageSubMenu(
-    category: SearchCategory,
+    category: SearchCategory?,
     currentSelectedLanguages: Set<String>,
     onToggleLanguage: (String) -> Unit,
     onClearAll: () -> Unit,
@@ -70,7 +76,8 @@ internal fun SearchDiscoveryLanguageSubMenu(
         modifier = modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Header Row
@@ -88,8 +95,8 @@ internal fun SearchDiscoveryLanguageSubMenu(
                     .padding(vertical = 4.dp, horizontal = 4.dp)
             ) {
                 Icon(
-                    imageVector = if (hasSelectedLanguages) Icons.Default.Check else Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = if (hasSelectedLanguages) "Apply" else "Back",
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
                     tint = LXPrimaryGreen,
                     modifier = Modifier.size(22.dp)
                 )
@@ -107,7 +114,7 @@ internal fun SearchDiscoveryLanguageSubMenu(
                     modifier = Modifier.align(Alignment.CenterEnd),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                 ) {
-                    Text("Clear All", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold)
+                    Text("Clear", color = com.lx.tracklist.ui.theme.LXErrorRed, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -137,14 +144,14 @@ internal fun SearchDiscoveryLanguageSubMenu(
                 ) {
                     Icon(Icons.Default.Check, contentDescription = null, tint = LXBackgroundBlack, modifier = Modifier.size(12.dp))
                 }
-                Text("Tap to select • Multi-select (OR)", fontSize = 11.sp, color = LXPrimaryGreen, fontWeight = FontWeight.Bold)
+                Text("Tap: select • Tap again: clear (any of)", style = MaterialTheme.typography.labelMedium, color = LXTextSecondary)
             }
 
             Text(
                 text = when {
-                    currentSelectedLanguages.isEmpty() -> "All languages"
-                    currentSelectedLanguages.size == 1 -> OriginalLanguageRegistry.getDisplayWithFlag(currentSelectedLanguages.first()) ?: "1 selected"
-                    else -> "${currentSelectedLanguages.size} selected (OR)"
+                    currentSelectedLanguages.isEmpty() -> "All Languages"
+                    currentSelectedLanguages.size == 1 -> OriginalLanguageRegistry.getDisplayWithFlag(currentSelectedLanguages.first()) ?: formatIncludeExclude(1, 0)
+                    else -> formatIncludeExclude(currentSelectedLanguages.size, 0)
                 },
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                 color = if (currentSelectedLanguages.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
@@ -152,38 +159,11 @@ internal fun SearchDiscoveryLanguageSubMenu(
         }
 
         // Search Bar for Languages
-        OutlinedTextField(
+        com.lx.tracklist.ui.components.LXSearchField(
             value = languageSearchQuery,
             onValueChange = { languageSearchQuery = it },
-            placeholder = {
-                Text(
-                    text = "Search language by name, native name, or code...",
-                    color = LXTextSecondary,
-                    fontSize = 13.sp
-                )
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-            leadingIcon = {
-                Icon(Icons.Default.Search, contentDescription = null, tint = LXTextSecondary, modifier = Modifier.size(18.dp))
-            },
-            trailingIcon = {
-                if (languageSearchQuery.isNotBlank()) {
-                    IconButton(onClick = { languageSearchQuery = "" }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear", tint = LXTextSecondary, modifier = Modifier.size(16.dp))
-                    }
-                }
-            },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = LXPrimaryGreen,
-                unfocusedBorderColor = LXBorder,
-                focusedTextColor = LXTextPrimary,
-                unfocusedTextColor = LXTextPrimary,
-                cursorColor = LXPrimaryGreen
-            ),
-            shape = RoundedCornerShape(10.dp),
-            singleLine = true
+            placeholder = "Search language by name, native name, or code...",
+            modifier = Modifier.fillMaxWidth()
         )
 
         // Filtered Languages
@@ -249,7 +229,7 @@ internal fun SearchDiscoveryLanguageSubMenu(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(text = "🌐", fontSize = 22.sp)
+                        Text(text = "🌐", style = MaterialTheme.typography.headlineSmall)
                         Column {
                             Text(
                                 text = "All Languages",
@@ -259,8 +239,8 @@ internal fun SearchDiscoveryLanguageSubMenu(
                                 color = if (isAllSelected) LXPrimaryGreen else LXTextPrimary
                             )
                             Text(
-                                text = "Any country or origin",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                text = "Any language",
+                                style = MaterialTheme.typography.labelMedium,
                                 color = LXTextSecondary
                             )
                         }
@@ -290,10 +270,10 @@ internal fun SearchDiscoveryLanguageSubMenu(
                 }
             }
 
-            // Top for this category
+            // Top for this category (or Popular Languages in All/custom Library views)
             if (filteredLanguages.first.isNotEmpty()) {
                 Text(
-                    text = "Top for ${category.displayName}",
+                    text = formatLanguageSubMenuTopHeader(category),
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     color = LXTextSecondary,
                     modifier = Modifier.padding(top = 4.dp)
@@ -348,14 +328,15 @@ internal fun SearchDiscoveryLanguageSubMenu(
                 .height(48.dp)
         ) {
             val doneLabel = when {
-                currentSelectedLanguages.isEmpty() -> "Done (All Languages)"
-                currentSelectedLanguages.size == 1 -> "Done (${OriginalLanguageRegistry.getDisplayWithFlag(currentSelectedLanguages.first())})"
-                else -> "Done (${currentSelectedLanguages.size} Languages - OR)"
+                currentSelectedLanguages.isEmpty() -> formatFilterDoneLabel(0)
+                currentSelectedLanguages.size == 1 ->
+                    "Done (${OriginalLanguageRegistry.getDisplayWithFlag(currentSelectedLanguages.first()) ?: formatIncludeExclude(1, 0)})"
+                else -> formatFilterDoneLabel(currentSelectedLanguages.size)
             }
             Text(
                 text = doneLabel,
                 fontWeight = FontWeight.Bold,
-                color = Color.Black
+                color = com.lx.tracklist.ui.theme.LXOnAccent
             )
         }
 
@@ -398,7 +379,7 @@ internal fun LanguageSelectRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
             , modifier = Modifier.weight(1f)
         ) {
-            Text(text = language.flagEmoji, fontSize = 22.sp)
+            Text(text = language.flagEmoji, style = MaterialTheme.typography.headlineSmall)
             Column {
                 Text(
                     text = language.displayName,
@@ -409,7 +390,7 @@ internal fun LanguageSelectRow(
                 )
                 Text(
                     text = "${language.nativeName} • ${language.code.uppercase(Locale.ROOT)}",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                    style = MaterialTheme.typography.labelMedium,
                     color = LXTextSecondary
                 )
             }

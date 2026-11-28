@@ -226,45 +226,74 @@ class DetailViewModel(
                     if (localRelated.isNotEmpty() && _rawRelatedEntries.value.isEmpty()) {
                         _rawRelatedEntries.value = localRelated
                     }
+                    val willFetchRelatedForGame = currentEntry.mediaType == MediaType.GAME &&
+                        loadedForEntryId != currentEntry.id &&
+                        shouldFetchRelatedOnVisit(
+                            entry = currentEntry,
+                            force = false,
+                            lastCheckedMs = getLastRelatedCheckAt(currentEntry.id)
+                        )
                     if (loadedForEntryId != currentEntry.id) {
                         loadRelatedEntries(currentEntry)
                     }
-                    checkAndFetchMissingGameCompletionTime(currentEntry)
+                    if (!willFetchRelatedForGame) {
+                        checkAndFetchMissingGameCompletionTime(currentEntry)
+                    }
                 }
             }
         }
     }
 
     fun checkAndFetchMissingGameCompletionTime(cur: MediaEntry, context: Context? = null) {
-        if (cur.mediaType != MediaType.GAME) return
-        if (cur.durationMinutes != null && cur.durationMinutes > 0) return
+        if (!shouldFetchGameCompletionTime(cur, getLastGameCompletionCheckAt(cur.id))) return
         if (checkedDurationForEntryId == cur.id) return
         checkedDurationForEntryId = cur.id
 
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val appContext = context ?: com.lx.tracklist.LXApplication.instance
+                val appContext = resolveRelatedLoadContext(context) ?: return@launch
+                if (!com.lx.tracklist.data.remote.GameApiConfig.isIgdbConfigured(appContext) &&
+                    !com.lx.tracklist.data.remote.GameApiConfig.isRawgConfigured(appContext)
+                ) {
+                    return@launch
+                }
+                var lookupCompleted = false
                 val gameId = cur.externalId?.takeIf { it.isNotBlank() } ?: run {
-                    GameMetadataManager.searchGames(appContext, cur.title, limit = 1).getOrNull()?.firstOrNull()?.externalId
+                    val searchRes = GameMetadataManager.searchGames(appContext, cur.title, limit = 1)
+                    if (searchRes.isSuccess) {
+                        val foundId = searchRes.getOrNull()?.firstOrNull()?.externalId
+                        if (foundId.isNullOrBlank() && cur.title.isNotBlank()) {
+                            lookupCompleted = true
+                        }
+                        foundId
+                    } else {
+                        null
+                    }
                 }
                 if (!gameId.isNullOrBlank()) {
-                    val details = GameMetadataManager.getGameDetails(
+                    val detailsRes = GameMetadataManager.getGameDetails(
                         context = appContext,
                         externalId = gameId,
                         externalSource = cur.externalSource,
                         title = cur.title,
                         alternateTitle = cur.alternateTitle,
                         releaseYear = cur.airedStartDate?.let { MediaEntry.extractYearFromMillis(it) }
-                    ).getOrNull()
-                    val compMinutes = details?.completionTimeMinutes
-                    if (compMinutes != null && compMinutes > 0) {
-                        val latest = repository.getEntryByIdSync(cur.id) ?: cur
-                        val updated = latest.copy(
-                            durationMinutes = compMinutes,
-                            updatedAt = System.currentTimeMillis()
-                        )
-                        repository.updateMetadataOnly(updated)
+                    )
+                    if (detailsRes.isSuccess) {
+                        lookupCompleted = true
+                        val compMinutes = detailsRes.getOrNull()?.completionTimeMinutes
+                        if (compMinutes != null && compMinutes > 0) {
+                            val latest = repository.getEntryByIdSync(cur.id) ?: cur
+                            val updated = latest.copy(
+                                durationMinutes = compMinutes,
+                                updatedAt = System.currentTimeMillis()
+                            )
+                            repository.updateMetadataOnly(updated)
+                        }
                     }
+                }
+                if (lookupCompleted) {
+                    recordGameCompletionChecked(cur.id)
                 }
             } catch (e: Exception) {
                 android.util.Log.w("DetailViewModel", "Could not auto-fetch game completion time: ${e.message}")
@@ -283,12 +312,21 @@ class DetailViewModel(
         }
     }
 
+    private fun applyRefreshedRelatedItems(updated: MediaEntry, items: List<RelatedMediaItem>) {
+        val filtered = filterSelfRelated(updated, items)
+        loadedForEntryId = updated.id
+        _rawRelatedEntries.value = filtered
+        _isLoadingRelated.value = false
+        _relatedErrorMessage.value = null
+        recordRelatedChecked(updated.id)
+    }
+
     fun loadRelatedEntries(cur: MediaEntry, context: Context? = null, force: Boolean = false) {
         if (!force && loadedForEntryId == cur.id && (_rawRelatedEntries.value.isNotEmpty() || _isLoadingRelated.value)) return
         loadedForEntryId = cur.id
 
         val localRelated = cur.getRelatedMediaItems()
-        if (!force && (localRelated.isNotEmpty() || (cur.relatedEntriesJson == "[]" && cur.mediaType != MediaType.BOOK && cur.mediaType != MediaType.MUSIC))) {
+        if (!shouldFetchRelatedOnVisit(cur, force = force, lastCheckedMs = getLastRelatedCheckAt(cur.id))) {
             _rawRelatedEntries.value = localRelated
             _isLoadingRelated.value = false
             _relatedErrorMessage.value = null
@@ -301,20 +339,21 @@ class DetailViewModel(
         loadRelatedJob?.cancel()
         loadRelatedJob = viewModelScope.launch(Dispatchers.IO) {
             try {
+                val effectiveContext = resolveRelatedLoadContext(context)
                 val plan = resolveDetailRefreshPlan(cur)
                 val isBook = plan.provider == DetailRefreshProvider.BOOKS || cur.mediaType == MediaType.BOOK
                 val isMusic = plan.provider == DetailRefreshProvider.MUSIC || cur.mediaType == MediaType.MUSIC
                 val isGame = plan.provider == DetailRefreshProvider.GAMES || cur.mediaType == MediaType.GAME
                 val isManga = (cur.mediaType == MediaType.MANGA || cur.mediaType == MediaType.MANHWA) && !isBook
-                val isVideo = cur.mediaType == MediaType.MOVIE || cur.mediaType == MediaType.SHOW
                 var extId = cur.externalId?.toLongOrNull()
 
                 if (!isBook && !isMusic && !isGame && !plan.hasValidId && cur.title.isNotBlank()) {
-                    if (plan.provider == DetailRefreshProvider.TMDB) {
+                    if (plan.provider == DetailRefreshProvider.TMDB && effectiveContext != null) {
+                        val expectedYear = cur.airedStartDate?.let { MediaEntry.extractYearFromMillis(it)?.toIntOrNull() }
                         val tmdbRes = if (cur.mediaType == MediaType.MOVIE) {
-                            TmdbApiClient.searchMovieByTitle(cur.title, context).getOrNull()
+                            TmdbApiClient.searchMovieByTitle(cur.title, effectiveContext, expectedYear = expectedYear).getOrNull()
                         } else {
-                            TmdbApiClient.searchTvByTitle(cur.title, context).getOrNull()
+                            TmdbApiClient.searchTvByTitle(cur.title, effectiveContext, expectedYear = expectedYear).getOrNull()
                         }
                         extId = tmdbRes?.tmdbId
                     } else if (plan.provider == DetailRefreshProvider.MAL || plan.provider == DetailRefreshProvider.RESOLVE_IDS) {
@@ -323,37 +362,83 @@ class DetailViewModel(
                     }
                 }
 
+                var fetchAttempted = true
                 val fetchResult: Result<List<RelatedMediaItem>> = when (plan.provider) {
                     DetailRefreshProvider.MUSIC -> MusicMetadataManager.fetchRelatedAlbumTracks(cur)
                     DetailRefreshProvider.GAMES -> {
-                        if (context != null) {
+                        if (effectiveContext == null) {
+                            fetchAttempted = false
+                            Result.failure(IllegalStateException("Context unavailable for game lookup"))
+                        } else if (!com.lx.tracklist.data.remote.GameApiConfig.isIgdbConfigured(effectiveContext) &&
+                            !com.lx.tracklist.data.remote.GameApiConfig.isRawgConfigured(effectiveContext)
+                        ) {
+                            fetchAttempted = false
+                            Result.success(emptyList())
+                        } else {
                             val curYear = cur.airedStartDate?.let { MediaEntry.extractYearFromMillis(it) }
-                            val gameId = cur.externalId ?: run {
-                                val sRes = GameMetadataManager.searchGames(context, cur.title, limit = 1)
-                                sRes.getOrNull()?.firstOrNull()?.externalId
+                            val explicitGameId = cur.externalId?.trim()?.takeIf { it.isNotBlank() }
+                            var resolvedGameId: String? = explicitGameId
+                            var searchFailure: Throwable? = null
+                            if (resolvedGameId == null && cur.title.isNotBlank()) {
+                                val sRes = GameMetadataManager.searchGames(effectiveContext, cur.title, limit = 1)
+                                if (sRes.isFailure) {
+                                    searchFailure = sRes.exceptionOrNull()
+                                } else {
+                                    resolvedGameId = sRes.getOrNull()?.firstOrNull()?.externalId
+                                }
                             }
-                            if (gameId != null) {
+                            if (searchFailure != null) {
+                                Result.failure(searchFailure)
+                            } else if (resolvedGameId != null) {
                                 val dRes = GameMetadataManager.getGameDetails(
-                                    context = context,
-                                    externalId = gameId,
+                                    context = effectiveContext,
+                                    externalId = resolvedGameId,
                                     externalSource = cur.externalSource,
                                     title = cur.title,
                                     alternateTitle = cur.alternateTitle,
                                     releaseYear = curYear
                                 )
-                                Result.success(dRes.getOrNull()?.relatedItems ?: emptyList())
+                                if (dRes.isSuccess) {
+                                    val gameDetails = dRes.getOrNull()
+                                    val compMinutes = gameDetails?.completionTimeMinutes
+                                    if (compMinutes != null && compMinutes > 0 && (cur.durationMinutes ?: 0) <= 0) {
+                                        val latest = repository.getEntryByIdSync(cur.id) ?: cur
+                                        if ((latest.durationMinutes ?: 0) <= 0) {
+                                            repository.updateMetadataOnly(
+                                                latest.copy(
+                                                    durationMinutes = compMinutes,
+                                                    updatedAt = System.currentTimeMillis()
+                                                )
+                                            )
+                                        }
+                                    }
+                                    recordGameCompletionChecked(cur.id)
+                                    Result.success(gameDetails?.relatedItems ?: emptyList())
+                                } else {
+                                    Result.failure(dRes.exceptionOrNull() ?: Exception("Game lookup failed"))
+                                }
                             } else {
+                                fetchAttempted = cur.title.isNotBlank()
+                                if (fetchAttempted) {
+                                    recordGameCompletionChecked(cur.id)
+                                }
                                 Result.success(emptyList())
                             }
-                        } else {
-                            Result.success(emptyList())
                         }
                     }
-                    DetailRefreshProvider.BOOKS -> BookMetadataManager.fetchRelatedBooks(cur, context)
+                    DetailRefreshProvider.BOOKS -> {
+                        if (effectiveContext == null && !cur.isLightNovel()) {
+                            fetchAttempted = false
+                        }
+                        BookMetadataManager.fetchRelatedBooks(cur, effectiveContext)
+                    }
                     DetailRefreshProvider.TMDB -> {
                         if (extId != null) {
-                            TmdbApiClient.fetchRelatedEntries(extId, isTv = cur.mediaType == MediaType.SHOW, context)
+                            TmdbApiClient.fetchRelatedEntries(extId, isTv = cur.mediaType == MediaType.SHOW, effectiveContext)
                         } else {
+                            fetchAttempted = effectiveContext != null &&
+                                com.lx.tracklist.data.remote.TmdbConfig.isConfigured(effectiveContext) &&
+                                cur.title.isNotBlank()
                             Result.success(emptyList())
                         }
                     }
@@ -373,64 +458,54 @@ class DetailViewModel(
                 }
 
                 if (fetchResult.isSuccess) {
-                    val results = fetchResult.getOrDefault(emptyList())
-                    val filtered = results.filter { item ->
-                        val isSelf = cur.matchesExternal(
-                            candidateExternalId = item.externalId,
-                            candidateExternalSource = item.externalSource,
-                            candidateTitle = item.title,
-                            candidateMediaType = item.mediaType,
-                            candidateReleaseYear = item.releaseYear
-                        )
-                        !isSelf
-                    }
+                    val filtered = filterSelfRelated(cur, fetchResult.getOrDefault(emptyList()))
                     _rawRelatedEntries.value = filtered
                     _relatedErrorMessage.value = null
 
-                    val json = com.google.gson.Gson().toJson(filtered)
-                    val latest = repository.getEntryByIdSync(cur.id) ?: return@launch
-                    if (json != latest.relatedEntriesJson) {
-                        repository.updateMetadataOnly(latest.copy(relatedEntriesJson = json, updatedAt = System.currentTimeMillis()))
+                    if (shouldPersistRelatedJson(filtered, fetchAttempted, fetchSucceeded = true)) {
+                        val json = com.google.gson.Gson().toJson(filtered)
+                        val latest = repository.getEntryByIdSync(cur.id) ?: return@launch
+                        if (json != latest.relatedEntriesJson) {
+                            repository.updateMetadataOnly(latest.copy(relatedEntriesJson = json, updatedAt = System.currentTimeMillis()))
+                        }
+                    }
+                    if (fetchAttempted) {
+                        recordRelatedChecked(cur.id)
                     }
                 } else {
-                    val ex = fetchResult.exceptionOrNull()
-                    val isNotFound = ex is com.lx.tracklist.data.remote.NotFoundException ||
-                            ex is com.lx.tracklist.data.remote.TmdbNotFoundException ||
-                            ex?.message?.contains("not found", ignoreCase = true) == true ||
-                            ex?.message?.contains("404", ignoreCase = true) == true
-
-                    if (isNotFound) {
-                        _rawRelatedEntries.value = emptyList()
-                        _relatedErrorMessage.value = null
-                        val latest = repository.getEntryByIdSync(cur.id) ?: return@launch
-                        if (latest.relatedEntriesJson != "[]") {
-                            repository.updateMetadataOnly(latest.copy(relatedEntriesJson = "[]", updatedAt = System.currentTimeMillis()))
-                        }
+                    if (isNotFoundError(fetchResult.exceptionOrNull())) {
+                        handleRelatedNotFound(cur.id)
                     } else {
-                        _relatedErrorMessage.value = "Unable to load related entries. Tap to retry."
+                        _relatedErrorMessage.value = "Couldn't load related entries. Retry?"
                     }
                 }
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                val isNotFound = e is com.lx.tracklist.data.remote.NotFoundException ||
-                        e is com.lx.tracklist.data.remote.TmdbNotFoundException ||
-                        e.message?.contains("not found", ignoreCase = true) == true ||
-                        e.message?.contains("404", ignoreCase = true) == true
-
-                if (isNotFound) {
-                    _rawRelatedEntries.value = emptyList()
-                    _relatedErrorMessage.value = null
-                    val latest = repository.getEntryByIdSync(cur.id) ?: return@launch
-                    if (latest.relatedEntriesJson != "[]") {
-                        repository.updateMetadataOnly(latest.copy(relatedEntriesJson = "[]", updatedAt = System.currentTimeMillis()))
-                    }
+                if (isNotFoundError(e)) {
+                    handleRelatedNotFound(cur.id)
                 } else {
-                    _relatedErrorMessage.value = "Failed to load related entries (${e.localizedMessage ?: "network error"}). Tap to retry."
+                    _relatedErrorMessage.value = "Couldn't load related entries (${e.localizedMessage ?: "network error"}). Retry?"
                 }
             } finally {
                 _isLoadingRelated.value = false
             }
         }
+    }
+
+    private fun isNotFoundError(t: Throwable?): Boolean =
+        t is com.lx.tracklist.data.remote.NotFoundException ||
+            t is com.lx.tracklist.data.remote.TmdbNotFoundException ||
+            t?.message?.contains("not found", ignoreCase = true) == true ||
+            t?.message?.contains("404", ignoreCase = true) == true
+
+    private suspend fun handleRelatedNotFound(entryId: Long) {
+        _rawRelatedEntries.value = emptyList()
+        _relatedErrorMessage.value = null
+        val latest = repository.getEntryByIdSync(entryId)
+        if (latest != null && latest.relatedEntriesJson != "[]") {
+            repository.updateMetadataOnly(latest.copy(relatedEntriesJson = "[]", updatedAt = System.currentTimeMillis()))
+        }
+        recordRelatedChecked(entryId)
     }
 
     fun retryLoadRelatedEntries(context: Context? = null) {
@@ -440,9 +515,20 @@ class DetailViewModel(
         loadRelatedEntries(cur.copy(relatedEntriesJson = null), context, force = true)
     }
 
-    suspend fun addRelatedToLibrary(item: RelatedMediaItem, status: MediaStatus, context: Context? = null): Long {
-        val targetUserId = entry.value?.userId ?: repository.activeUser.value.id
-        return repository.addRelatedItem(item, status, context, targetUserId = targetUserId)
+    suspend fun addRelatedToLibrary(item: RelatedMediaItem, status: MediaStatus, context: Context? = null): Result<Long> {
+        return try {
+            val targetUserId = entry.value?.userId ?: repository.activeUser.value.id
+            val id = repository.addRelatedItem(item, status, context, targetUserId = targetUserId)
+            if (id <= 0L) {
+                Result.failure(IllegalStateException("Could not save entry"))
+            } else {
+                Result.success(id)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
     }
 
     private val _isDeleted = MutableStateFlow(false)
@@ -458,23 +544,7 @@ class DetailViewModel(
     fun increment(andChangeStatusTo: MediaStatus? = null) {
         val cur = entry.value ?: return
         viewModelScope.launch {
-            if (andChangeStatusTo != null) {
-                val now = System.currentTimeMillis()
-                val todayStart = Calendar.getInstance().apply {
-                    set(Calendar.HOUR_OF_DAY, 0)
-                    set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }.timeInMillis
-                val withStatus = cur.copy(
-                    status = andChangeStatusTo,
-                    startDate = if (andChangeStatusTo == MediaStatus.WATCHING && cur.startDate == null) todayStart else cur.startDate,
-                    updatedAt = now
-                )
-                repository.incrementProgress(withStatus)
-            } else {
-                repository.incrementProgress(cur)
-            }
+            repository.incrementProgress(cur, andChangeStatusTo)
         }
     }
 
@@ -492,110 +562,12 @@ class DetailViewModel(
     fun setProgress(newProgress: Double) {
         val cur = entry.value ?: return
         val clampedInt = max(0, newProgress.toInt())
-        val clampedDouble = max(0.0, newProgress)
         if (cur.hasSeasonEpisodeTracking()) {
             setShowProgress(cur.currentSeasons, clampedInt)
             return
         }
-        val now = System.currentTimeMillis()
         viewModelScope.launch {
-            val updated = when (cur.mediaType) {
-                com.lx.tracklist.data.model.MediaType.ANIME, com.lx.tracklist.data.model.MediaType.SHOW -> {
-                    val isDone = cur.totalEpisodes > 0 && clampedInt >= cur.totalEpisodes
-                    val newStatus = if (isDone) com.lx.tracklist.data.model.MediaStatus.COMPLETED else cur.status
-                    cur.copy(
-                        currentEpisodes = clampedInt,
-                        currentTimeMinutes = null,
-                        status = newStatus,
-                        finishDate = if (newStatus == com.lx.tracklist.data.model.MediaStatus.COMPLETED && cur.finishDate == null) now else cur.finishDate,
-                        updatedAt = now
-                    )
-                }
-                com.lx.tracklist.data.model.MediaType.MANGA, com.lx.tracklist.data.model.MediaType.MANHWA, com.lx.tracklist.data.model.MediaType.BOOK -> {
-                    when (cur.trackingUnit) {
-                        TrackingUnit.VOLUMES -> {
-                            val isDone = cur.totalVolumes > 0 && clampedInt >= cur.totalVolumes
-                            val newStatus = if (isDone) com.lx.tracklist.data.model.MediaStatus.COMPLETED else cur.status
-                            cur.copy(
-                                currentVolumes = clampedInt,
-                                status = newStatus,
-                                finishDate = if (newStatus == com.lx.tracklist.data.model.MediaStatus.COMPLETED && cur.finishDate == null) now else cur.finishDate,
-                                updatedAt = now
-                            )
-                        }
-                        TrackingUnit.PAGES -> {
-                            val isDone = cur.totalPages > 0 && clampedInt >= cur.totalPages
-                            val newStatus = if (isDone) com.lx.tracklist.data.model.MediaStatus.COMPLETED else cur.status
-                            cur.copy(
-                                currentPages = clampedInt,
-                                status = newStatus,
-                                finishDate = if (newStatus == com.lx.tracklist.data.model.MediaStatus.COMPLETED && cur.finishDate == null) now else cur.finishDate,
-                                updatedAt = now
-                            )
-                        }
-                        TrackingUnit.CHAPTERS, TrackingUnit.COMBINED -> {
-                            val isDone = cur.totalChapters > 0 && clampedInt >= cur.totalChapters
-                            val newStatus = if (isDone) com.lx.tracklist.data.model.MediaStatus.COMPLETED else cur.status
-                            cur.copy(
-                                currentChapters = clampedInt,
-                                status = newStatus,
-                                finishDate = if (newStatus == com.lx.tracklist.data.model.MediaStatus.COMPLETED && cur.finishDate == null) now else cur.finishDate,
-                                updatedAt = now
-                            )
-                        }
-                        else -> {
-                            val isDone = cur.totalChapters > 0 && clampedInt >= cur.totalChapters
-                            val newStatus = if (isDone) com.lx.tracklist.data.model.MediaStatus.COMPLETED else cur.status
-                            cur.copy(
-                                currentChapters = clampedInt,
-                                status = newStatus,
-                                finishDate = if (newStatus == com.lx.tracklist.data.model.MediaStatus.COMPLETED && cur.finishDate == null) now else cur.finishDate,
-                                updatedAt = now
-                            )
-                        }
-                    }
-                }
-                com.lx.tracklist.data.model.MediaType.MOVIE -> {
-                    val isDone = clampedInt > 0
-                    val newStatus = if (isDone) com.lx.tracklist.data.model.MediaStatus.COMPLETED else cur.status
-                    cur.copy(
-                        status = newStatus,
-                        finishDate = if (newStatus == com.lx.tracklist.data.model.MediaStatus.COMPLETED && cur.finishDate == null) now else cur.finishDate,
-                        updatedAt = now
-                    )
-                }
-                com.lx.tracklist.data.model.MediaType.GAME -> {
-                    if (cur.trackingUnit == TrackingUnit.PERCENTAGE) {
-                        val isDone = clampedInt >= 100
-                        val newStatus = if (isDone) com.lx.tracklist.data.model.MediaStatus.COMPLETED else cur.status
-                        cur.copy(
-                            gameProgressPercent = clampedInt.coerceIn(0, 100),
-                            status = newStatus,
-                            finishDate = if (newStatus == com.lx.tracklist.data.model.MediaStatus.COMPLETED && cur.finishDate == null) now else cur.finishDate,
-                            updatedAt = now
-                        )
-                    } else {
-                        val isDone = cur.customUnitTotal > 0.0 && clampedDouble >= cur.customUnitTotal
-                        val newStatus = if (isDone) com.lx.tracklist.data.model.MediaStatus.COMPLETED else cur.status
-                        cur.copy(
-                            customUnitCurrent = clampedDouble,
-                            status = newStatus,
-                            finishDate = if (newStatus == com.lx.tracklist.data.model.MediaStatus.COMPLETED && cur.finishDate == null) now else cur.finishDate,
-                            updatedAt = now
-                        )
-                    }
-                }
-                com.lx.tracklist.data.model.MediaType.MUSIC -> {
-                    val isDone = clampedInt > 0
-                    val newStatus = if (isDone) com.lx.tracklist.data.model.MediaStatus.COMPLETED else cur.status
-                    cur.copy(
-                        status = newStatus,
-                        finishDate = if (newStatus == com.lx.tracklist.data.model.MediaStatus.COMPLETED && cur.finishDate == null) now else cur.finishDate,
-                        updatedAt = now
-                    )
-                }
-            }
-            repository.update(updated)
+            repository.update(applySetProgress(cur, newProgress))
         }
     }
 
@@ -686,70 +658,31 @@ class DetailViewModel(
 
     fun updateScore(newScore: Int?) {
         val cur = entry.value ?: return
+        val normalized = newScore?.takeIf { it in 1..10 }
         viewModelScope.launch {
-            val updated = cur.copy(score = newScore, updatedAt = System.currentTimeMillis())
+            val updated = cur.copy(score = normalized, updatedAt = System.currentTimeMillis())
             repository.update(updated)
         }
     }
 
     fun startRewatch() {
         val cur = entry.value ?: return
-        val now = System.currentTimeMillis()
         viewModelScope.launch {
-            val updated = cur.copy(
-                isRewatching = true,
-                status = MediaStatus.WATCHING,
-                currentSeasons = 1,
-                currentEpisodes = 0,
-                currentChapters = 0,
-                currentVolumes = 0,
-                currentPages = 0,
-                gameProgressPercent = 0,
-                customUnitCurrent = 0.0,
-                startDate = now,
-                finishDate = null,
-                updatedAt = now
-            )
-            repository.update(updated)
+            repository.update(applyStartRewatch(cur))
         }
     }
 
     fun finishRewatch() {
         val cur = entry.value ?: return
-        val now = System.currentTimeMillis()
         viewModelScope.launch {
-            val targetSeason = if (cur.mediaType == MediaType.SHOW) cur.getEffectiveTotalSeasons() else cur.currentSeasons
-            val targetEpisodes = if (cur.hasSeasonEpisodeTracking()) {
-                val lastSeasonEps = cur.getTotalEpisodesForSeason(targetSeason)
-                if (lastSeasonEps > 0) lastSeasonEps else cur.currentEpisodes
-            } else {
-                if (cur.totalEpisodes > 0) cur.totalEpisodes else cur.currentEpisodes
-            }
-            val updated = cur.copy(
-                isRewatching = false,
-                rewatchCount = cur.rewatchCount + 1,
-                status = MediaStatus.COMPLETED,
-                currentSeasons = targetSeason,
-                currentEpisodes = targetEpisodes,
-                currentChapters = if (cur.totalChapters > 0) cur.totalChapters else cur.currentChapters,
-                currentVolumes = if (cur.totalVolumes > 0) cur.totalVolumes else cur.currentVolumes,
-                gameProgressPercent = if (cur.mediaType == MediaType.GAME) 100 else cur.gameProgressPercent,
-                customUnitCurrent = if (cur.mediaType == MediaType.GAME && cur.customUnitTotal > 0.0) cur.customUnitTotal else cur.customUnitCurrent,
-                finishDate = now,
-                updatedAt = now
-            )
-            repository.update(updated)
+            repository.update(applyFinishRewatch(cur))
         }
     }
 
     fun cancelRewatch() {
         val cur = entry.value ?: return
         viewModelScope.launch {
-            val updated = cur.copy(
-                isRewatching = false,
-                updatedAt = System.currentTimeMillis()
-            )
-            repository.update(updated)
+            repository.update(applyCancelRewatch(cur))
         }
     }
 
@@ -804,8 +737,8 @@ class DetailViewModel(
                             description = latest.description?.takeIf { it.isNotBlank() } ?: match.albumName?.takeIf { it.isNotBlank() }?.let { "Album: $it" },
                             airedStartDate = match.releaseDateMillis ?: latest.airedStartDate,
                             airedEndDate = null,
-                            originalLanguage = match.originalLanguage ?: latest.originalLanguage,
-                            alternateTitle = mergedAlts.joinToString("\n").takeIf { it.isNotBlank() } ?: latest.alternateTitle,
+                            originalLanguage = com.lx.tracklist.ui.search.OriginalLanguageRegistry.resolveFillIfBlank(latest.originalLanguage, match.originalLanguage),
+                            alternateTitle = capAlternateTitles(mergedAlts).joinToString("\n").takeIf { it.isNotBlank() } ?: latest.alternateTitle,
                             updatedAt = now
                         )
                         repository.updateMetadataOnly(updated)
@@ -865,6 +798,14 @@ class DetailViewModel(
                             latestCanonical != null &&
                             latestCanonical != detailsCanonical
 
+                        val filteredGameRelated = filterSelfRelated(latest, details.relatedItems)
+                        val (pairedGameScore, pairedGameScoreSrc) = com.lx.tracklist.data.remote.SyncJobReadiness.resolveScorePair(
+                            existingScore = latest.externalScore,
+                            existingScoreSource = latest.externalScoreSource,
+                            incomingScore = details.rating,
+                            incomingScoreSource = details.ratingSource,
+                            forceRefresh = true
+                        )
                         val updated = latest.copy(
                             title = latest.title,
                             externalId = if (keepLatestRef) latest.externalId else details.externalId,
@@ -873,20 +814,21 @@ class DetailViewModel(
                                 ?: details.publishers.firstOrNull()?.takeIf { it.isNotBlank() }
                                 ?: latest.creator,
                             coverImageUri = details.coverUrl ?: latest.coverImageUri,
-                            alternateTitle = mergedAlts.joinToString("\n").takeIf { it.isNotBlank() } ?: latest.alternateTitle,
+                            alternateTitle = capAlternateTitles(mergedAlts).joinToString("\n").takeIf { it.isNotBlank() } ?: latest.alternateTitle,
                             airedStartDate = details.releaseDateMillis ?: latest.airedStartDate,
-                            externalScore = details.rating ?: latest.externalScore,
-                            externalScoreSource = details.ratingSource?.let { ExternalSources.canonical(it) ?: it },
+                            externalScore = pairedGameScore,
+                            externalScoreSource = pairedGameScoreSrc,
                             tags = if (details.genres.isNotEmpty()) details.genres.joinToString(", ") else latest.tags,
                             description = details.buildDescriptionWithMetadata().takeIf { it.isNotBlank() } ?: latest.description,
                             durationMinutes = details.completionTimeMinutes ?: latest.durationMinutes,
                             gamePlatforms = mergedPlatforms,
-                            relatedEntriesJson = if (details.relatedItems.isNotEmpty()) com.google.gson.Gson().toJson(details.relatedItems) else latest.relatedEntriesJson,
+                            relatedEntriesJson = com.google.gson.Gson().toJson(filteredGameRelated),
                             updatedAt = now
                         )
                         repository.updateMetadataOnly(updated)
                         _metadataRefreshMessage.value = "Metadata refreshed from ${details.externalSource} (${details.title})"
-                        loadRelatedEntries(updated, context, force = true)
+                        applyRefreshedRelatedItems(updated, filteredGameRelated)
+                        recordGameCompletionChecked(updated.id)
                         return@launch
                     } else {
                         val errMsg = detailsRes.exceptionOrNull()?.message ?: "Failed to fetch game details"
@@ -900,6 +842,7 @@ class DetailViewModel(
                     val cleanExtId = cur.externalId?.removePrefix("/works/")?.removePrefix("/")?.trim()
                     val canonSrc = ExternalSources.canonical(cur.externalSource, cleanExtId)
                     var bookDetails: com.lx.tracklist.data.remote.BookDetails? = null
+                    var prefetchedBookRelated: List<RelatedMediaItem>? = null
 
                     if (isLightNovel) {
                         val numericId = cleanExtId?.toLongOrNull()?.takeIf { it > 0 }
@@ -919,6 +862,7 @@ class DetailViewModel(
                             null
                         }
                         if (lnItem != null) {
+                            prefetchedBookRelated = lnItem.relatedMedia
                             val ref = lnItem.preferredExternalRef()
                             bookDetails = com.lx.tracklist.data.remote.BookDetails(
                                 id = ref?.second ?: cur.externalId.orEmpty(),
@@ -926,7 +870,7 @@ class DetailViewModel(
                                 subtitle = lnItem.alternateTitle,
                                 authors = lnItem.authors?.split(",")?.map { it.trim() } ?: emptyList(),
                                 publishedDate = lnItem.airedStartDate?.let {
-                                    SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date(it))
+                                    com.lx.tracklist.util.DateFormats.formatIsoDateOnly(it)
                                 },
                                 description = lnItem.synopsis,
                                 pageCount = lnItem.totalPages,
@@ -983,13 +927,7 @@ class DetailViewModel(
                         val mergedAlts = (currentAlts + candidates).distinct()
 
                         val publishEpoch = bookDetails.publishedDate?.let { dateStr ->
-                            try {
-                                when (dateStr.length) {
-                                    4 -> SimpleDateFormat("yyyy", Locale.US).parse(dateStr)?.time
-                                    7 -> SimpleDateFormat("yyyy-MM", Locale.US).parse(dateStr)?.time
-                                    else -> SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(dateStr)?.time
-                                }
-                            } catch (_: Exception) { null }
+                            com.lx.tracklist.util.DateFormats.parseFlexibleDateOnly(dateStr)
                         }
                         val targetUnit = BookSyncManager.resolveUpdatedBookTrackingUnit(latest, bookDetails)
                         val preferredRef = bookDetails.preferredExternalRef()
@@ -999,31 +937,43 @@ class DetailViewModel(
                             candidateSource = preferredRef?.first ?: ExternalSources.canonical(bookDetails.sourceProvider) ?: bookDetails.sourceProvider,
                             forceReLink = forceReLink
                         )
+                        val filteredBookRelated = prefetchedBookRelated?.let { filterSelfRelated(latest, it) }?.takeIf { it.isNotEmpty() }
+                        val (pairedBookScore, pairedBookScoreSrc) = com.lx.tracklist.data.remote.SyncJobReadiness.resolveScorePair(
+                            existingScore = latest.externalScore,
+                            existingScoreSource = latest.externalScoreSource,
+                            incomingScore = bookDetails.averageScore,
+                            incomingScoreSource = bookDetails.scoreSource ?: bookDetails.sourceProvider,
+                            forceRefresh = true
+                        )
                         val updated = latest.copy(
                             title = latest.title,
                             coverImageUri = if (!bookDetails.coverUrl.isNullOrBlank()) bookDetails.coverUrl else latest.coverImageUri,
                             creator = bookDetails.authorString.takeIf { it.isNotBlank() } ?: latest.creator,
-                            alternateTitle = mergedAlts.joinToString("\n").takeIf { it.isNotBlank() } ?: latest.alternateTitle,
+                            alternateTitle = capAlternateTitles(mergedAlts).joinToString("\n").takeIf { it.isNotBlank() } ?: latest.alternateTitle,
                             totalPages = if (bookDetails.pageCount != null && bookDetails.pageCount > 0) bookDetails.pageCount else latest.totalPages,
                             totalVolumes = if (bookDetails.totalVolumes != null && bookDetails.totalVolumes > 0) bookDetails.totalVolumes else latest.totalVolumes,
                             totalChapters = if (bookDetails.totalChapters != null && bookDetails.totalChapters > 0) bookDetails.totalChapters else latest.totalChapters,
                             trackingUnit = targetUnit,
                             airedStartDate = publishEpoch ?: latest.airedStartDate,
                             airedEndDate = publishEpoch ?: latest.airedEndDate ?: latest.airedStartDate,
-                            externalScore = bookDetails.averageScore ?: latest.externalScore,
-                            externalScoreSource = (bookDetails.scoreSource ?: bookDetails.sourceProvider).let { ExternalSources.canonical(it) ?: it },
+                            externalScore = pairedBookScore,
+                            externalScoreSource = pairedBookScoreSrc,
                             tags = bookDetails.buildTagsString().takeIf { it.isNotBlank() } ?: latest.tags,
                             description = (bookDetails.buildDescriptionWithMetadata()).takeIf { it.isNotBlank() } ?: (latest.description ?: latest.notes),
                             userComments = latest.userComments,
-                            originalLanguage = bookDetails.language ?: latest.originalLanguage,
+                            originalLanguage = com.lx.tracklist.ui.search.OriginalLanguageRegistry.resolveFillIfBlank(latest.originalLanguage, bookDetails.language),
                             externalId = resolvedBookId,
                             externalSource = resolvedBookSource,
-                            relatedEntriesJson = null,
+                            relatedEntriesJson = filteredBookRelated?.let { com.google.gson.Gson().toJson(it) },
                             updatedAt = now
                         )
                         repository.updateMetadataOnly(updated)
                         _metadataRefreshMessage.value = "Metadata refreshed from ${bookDetails.sourceProvider} (${bookDetails.title})"
-                        loadRelatedEntries(updated, context, force = true)
+                        if (shouldSkipRelatedFetchAfterRefresh(updated, filteredBookRelated)) {
+                            applyRefreshedRelatedItems(updated, filteredBookRelated.orEmpty())
+                        } else {
+                            loadRelatedEntries(updated, context, force = true)
+                        }
                         return@launch
                     } else {
                         _metadataRefreshMessage.value = "No metadata returned from external book databases."
@@ -1096,10 +1046,11 @@ class DetailViewModel(
                 if (plan.provider == DetailRefreshProvider.TMDB) {
                     // TMDB for Movie / Show (and TMDB-sourced Anime)
                     val isTv = cur.mediaType == MediaType.SHOW
+                    val expectedYear = cur.airedStartDate?.let { MediaEntry.extractYearFromMillis(it)?.toIntOrNull() }
                     val result = if (extId != null && extId > 0) {
                         TmdbApiClient.fetchMediaDetails(tmdbId = extId, isTv = isTv, context = context)
                     } else {
-                        TmdbApiClient.searchMediaDetailsByTitle(title = cur.title, isTv = isTv, context = context)
+                        TmdbApiClient.searchMediaDetailsByTitle(title = cur.title, isTv = isTv, context = context, expectedYear = expectedYear)
                     }
 
                     if (result.isSuccess) {
@@ -1117,12 +1068,20 @@ class DetailViewModel(
                                 (currentAlts + allCandidates).distinct()
                             }
 
-                            val relatedJson = if (!details.relatedItems.isNullOrEmpty()) {
-                                com.google.gson.Gson().toJson(details.relatedItems)
-                            } else {
-                                latest.relatedEntriesJson
+                            val filteredTmdbRelated = details.relatedItems?.let { filterSelfRelated(latest, it) }
+                            val hasCollectionHint = latest.mediaType == MediaType.MOVIE && !details.movieSeriesName.isNullOrBlank()
+                            val skipTmdbAfterRefresh = shouldSkipRelatedFetchAfterRefresh(
+                                entry = latest,
+                                writtenRelatedItems = filteredTmdbRelated,
+                                hasCollectionHint = hasCollectionHint
+                            )
+                            val relatedJson = when {
+                                !filteredTmdbRelated.isNullOrEmpty() -> com.google.gson.Gson().toJson(filteredTmdbRelated)
+                                skipTmdbAfterRefresh -> "[]"
+                                else -> latest.relatedEntriesJson
                             }
                             val seriesName = if (latest.mediaType == MediaType.MOVIE && !details.movieSeriesName.isNullOrBlank()) details.movieSeriesName else latest.movieSeriesName
+                            val seriesNumber = if (latest.mediaType == MediaType.MOVIE && (details.movieSeriesNumber ?: 0) > 0) details.movieSeriesNumber else latest.movieSeriesNumber
                             val (finalExtId, finalExtSource) = resolveRefAfterRefresh(
                                 existing = latest,
                                 candidateId = details.tmdbId.toString(),
@@ -1130,14 +1089,27 @@ class DetailViewModel(
                                 forceReLink = forceReLink
                             )
 
+                            val (pairedTmdbScore, pairedTmdbScoreSrc) = com.lx.tracklist.data.remote.SyncJobReadiness.resolveScorePair(
+                                existingScore = latest.externalScore,
+                                existingScoreSource = latest.externalScoreSource,
+                                incomingScore = details.externalScore,
+                                incomingScoreSource = ExternalSources.TMDB,
+                                forceRefresh = true
+                            )
                             val updated = latest.copy(
                                 title = latest.title,
                                 externalId = finalExtId,
                                 externalSource = finalExtSource,
                                 creator = details.resolveCreatorFor(isTv) ?: latest.creator,
                                 coverImageUri = if (!details.posterUrl.isNullOrBlank()) details.posterUrl else latest.coverImageUri,
-                                alternateTitle = mergedAlts.joinToString("\n").takeIf { it.isNotBlank() } ?: latest.alternateTitle,
+                                alternateTitle = capAlternateTitles(mergedAlts).joinToString("\n").takeIf { it.isNotBlank() } ?: latest.alternateTitle,
                                 totalEpisodes = if (isTv && details.totalEpisodes != null && details.totalEpisodes > 0) details.totalEpisodes else if (isTv) latest.totalEpisodes else 0,
+                                airedEpisodes = if (isTv && details.airedEpisodes != null && details.airedEpisodes > 0) details.airedEpisodes else latest.airedEpisodes,
+                                nextAiringEpoch = if (isTv) {
+                                    if (details.isAiring == false) null else (details.nextAiringEpoch ?: latest.nextAiringEpoch)
+                                } else {
+                                    latest.nextAiringEpoch
+                                },
                                 totalSeasons = if (isTv && details.totalSeasons != null && details.totalSeasons > 0) details.totalSeasons else if (isTv) latest.totalSeasons else 1,
                                 seasonEpisodesJson = if (latest.mediaType == MediaType.SHOW && details.seasonEpisodes != null) {
                                     MediaEntry.formatSeasonEpisodes(details.seasonEpisodes) ?: latest.seasonEpisodesJson
@@ -1148,23 +1120,25 @@ class DetailViewModel(
                                 episodeLengthMinutes = if (isTv && details.durationMinutes != null && details.durationMinutes > 0) details.durationMinutes else if (isTv) latest.episodeLengthMinutes else null,
                                 airedStartDate = details.airedStartDate ?: latest.airedStartDate,
                                 airedEndDate = if (latest.mediaType == MediaType.MOVIE || details.isAiring == true) null else (details.airedEndDate ?: latest.airedEndDate),
-                                externalScore = details.externalScore ?: latest.externalScore,
-                                externalScoreSource = ExternalSources.TMDB,
+                                externalScore = pairedTmdbScore,
+                                externalScoreSource = pairedTmdbScoreSrc,
                                 tags = if (!details.tags.isNullOrBlank()) details.tags else latest.tags,
                                 description = details.buildDescriptionWithMetadata().takeIf { it.isNotBlank() } ?: (latest.description ?: latest.notes),
                                 userComments = latest.userComments,
                                 isAiring = details.isAiring ?: latest.isAiring,
                                 relatedEntriesJson = relatedJson,
                                 movieSeriesName = seriesName,
-                                originalLanguage = details.originalLanguage?.takeIf { it.isNotBlank() } ?: latest.originalLanguage,
+                                movieSeriesNumber = seriesNumber,
+                                originalLanguage = com.lx.tracklist.ui.search.OriginalLanguageRegistry.resolveFillIfBlank(latest.originalLanguage, details.originalLanguage),
                                 updatedAt = now
                             )
                             repository.updateMetadataOnly(updated)
-                            if (!details.relatedItems.isNullOrEmpty()) {
-                                _rawRelatedEntries.value = details.relatedItems
-                            }
                             _metadataRefreshMessage.value = "Metadata refreshed from ${finalExtSource ?: "TMDB"} (TMDB #${details.tmdbId})"
-                            loadRelatedEntries(updated, context, force = true)
+                            if (skipTmdbAfterRefresh) {
+                                applyRefreshedRelatedItems(updated, filteredTmdbRelated.orEmpty())
+                            } else {
+                                loadRelatedEntries(updated, context, force = true)
+                            }
                         } else {
                             attemptFallbackResolution("No metadata returned from The Movie Database")
                         }
@@ -1243,19 +1217,28 @@ class DetailViewModel(
                             val newBroadcastTime = if (!details.broadcastTime.isNullOrBlank()) details.broadcastTime else latest.broadcastTime
                             val newNextAiringEpoch = details.nextAiringEpoch ?: latest.nextAiringEpoch
 
-                            val relatedJson = if (!details.relatedMedia.isNullOrEmpty()) {
-                                com.google.gson.Gson().toJson(details.relatedMedia)
+                            val filteredAnimeRelated = details.relatedMedia?.let { filterSelfRelated(latest, it) }
+                            val skipAnimeAfterRefresh = shouldSkipRelatedFetchAfterRefresh(latest, filteredAnimeRelated)
+                            val relatedJson = if (!filteredAnimeRelated.isNullOrEmpty()) {
+                                com.google.gson.Gson().toJson(filteredAnimeRelated)
                             } else {
                                 latest.relatedEntriesJson
                             }
 
+                            val (pairedJikanScore, pairedJikanScoreSrc) = com.lx.tracklist.data.remote.SyncJobReadiness.resolveScorePair(
+                                existingScore = latest.externalScore,
+                                existingScoreSource = latest.externalScoreSource,
+                                incomingScore = details.externalScore,
+                                incomingScoreSource = details.externalScoreSource ?: resolvedSource,
+                                forceRefresh = true
+                            )
                             val updated = latest.copy(
                                 title = latest.title,
                                 externalId = newExtId,
                                 externalSource = resolvedSource,
                                 creator = details.authors?.takeIf { it.isNotBlank() } ?: latest.creator,
                                 coverImageUri = if (!details.posterUrl.isNullOrBlank()) details.posterUrl else latest.coverImageUri,
-                                alternateTitle = mergedAlts.joinToString("\n").takeIf { it.isNotBlank() } ?: latest.alternateTitle,
+                                alternateTitle = capAlternateTitles(mergedAlts).joinToString("\n").takeIf { it.isNotBlank() } ?: latest.alternateTitle,
                                 totalEpisodes = if (details.totalEpisodes != null && details.totalEpisodes > 0) details.totalEpisodes else latest.totalEpisodes,
                                 totalChapters = if (details.totalChapters != null && details.totalChapters > 0) details.totalChapters else latest.totalChapters,
                                 totalVolumes = if (details.totalVolumes != null && details.totalVolumes > 0) details.totalVolumes else latest.totalVolumes,
@@ -1266,22 +1249,23 @@ class DetailViewModel(
                                 durationMinutes = if (details.durationMinutes != null && details.durationMinutes > 0) details.durationMinutes else latest.durationMinutes,
                                 airedStartDate = details.airedStartDate ?: latest.airedStartDate,
                                 airedEndDate = if (details.isAiring == true) null else (details.airedEndDate ?: latest.airedEndDate),
-                                externalScore = details.externalScore ?: latest.externalScore,
-                                externalScoreSource = details.externalScoreSource?.let { ExternalSources.canonical(it) ?: it } ?: resolvedSource,
+                                externalScore = pairedJikanScore,
+                                externalScoreSource = pairedJikanScoreSrc,
                                 tags = if (!details.tags.isNullOrBlank()) details.tags else latest.tags,
                                 description = if (!details.synopsis.isNullOrBlank()) details.synopsis else (latest.description ?: latest.notes),
                                 userComments = latest.userComments,
                                 isAiring = details.isAiring ?: latest.isAiring,
                                 relatedEntriesJson = relatedJson,
-                                originalLanguage = details.originalLanguage ?: latest.originalLanguage,
+                                originalLanguage = com.lx.tracklist.ui.search.OriginalLanguageRegistry.resolveFillIfBlank(latest.originalLanguage, details.originalLanguage),
                                 updatedAt = now
                             )
                             repository.updateMetadataOnly(updated)
-                            if (!details.relatedMedia.isNullOrEmpty()) {
-                                _rawRelatedEntries.value = details.relatedMedia
-                            }
                             _metadataRefreshMessage.value = "Metadata refreshed from ${resolvedSource ?: plan.sourceDisplayName} (#${newExtId ?: ""})"
-                            loadRelatedEntries(updated, context, force = true)
+                            if (skipAnimeAfterRefresh) {
+                                applyRefreshedRelatedItems(updated, filteredAnimeRelated.orEmpty())
+                            } else {
+                                loadRelatedEntries(updated, context, force = true)
+                            }
                         } else {
                             attemptFallbackResolution("No metadata returned from ${plan.sourceDisplayName}")
                         }
@@ -1312,6 +1296,367 @@ class DetailViewModel(
     }
 
     companion object {
+        /** Updates primary tracked progress using the shared unit selection rule (`effectivePrimaryReadingUnit()` for reading types). */
+        internal fun applySetProgress(
+            cur: MediaEntry,
+            newProgress: Double,
+            now: Long = System.currentTimeMillis()
+        ): MediaEntry {
+            val clampedInt = max(0, newProgress.toInt())
+            val clampedDouble = max(0.0, newProgress)
+            return when (cur.mediaType) {
+                MediaType.ANIME, MediaType.SHOW -> {
+                    val isDone = cur.totalEpisodes > 0 && clampedInt >= cur.totalEpisodes
+                    val newStatus = if (isDone) MediaStatus.COMPLETED else cur.status
+                    cur.copy(
+                        currentEpisodes = clampedInt,
+                        currentTimeMinutes = null,
+                        status = newStatus,
+                        finishDate = if (newStatus == MediaStatus.COMPLETED && cur.finishDate == null) now else cur.finishDate,
+                        updatedAt = now
+                    )
+                }
+                MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> {
+                    when (cur.effectivePrimaryReadingUnit()) {
+                        TrackingUnit.VOLUMES -> {
+                            val isDone = cur.totalVolumes > 0 && clampedInt >= cur.totalVolumes
+                            val newStatus = if (isDone) MediaStatus.COMPLETED else cur.status
+                            cur.copy(
+                                currentVolumes = clampedInt,
+                                status = newStatus,
+                                finishDate = if (newStatus == MediaStatus.COMPLETED && cur.finishDate == null) now else cur.finishDate,
+                                updatedAt = now
+                            )
+                        }
+                        TrackingUnit.PAGES -> {
+                            val isDone = cur.totalPages > 0 && clampedInt >= cur.totalPages
+                            val newStatus = if (isDone) MediaStatus.COMPLETED else cur.status
+                            cur.copy(
+                                currentPages = clampedInt,
+                                status = newStatus,
+                                finishDate = if (newStatus == MediaStatus.COMPLETED && cur.finishDate == null) now else cur.finishDate,
+                                updatedAt = now
+                            )
+                        }
+                        else -> {
+                            val isDone = cur.totalChapters > 0 && clampedInt >= cur.totalChapters
+                            val newStatus = if (isDone) MediaStatus.COMPLETED else cur.status
+                            cur.copy(
+                                currentChapters = clampedInt,
+                                status = newStatus,
+                                finishDate = if (newStatus == MediaStatus.COMPLETED && cur.finishDate == null) now else cur.finishDate,
+                                updatedAt = now
+                            )
+                        }
+                    }
+                }
+                MediaType.MOVIE, MediaType.MUSIC -> {
+                    val isDone = clampedInt > 0
+                    val newStatus = if (isDone) MediaStatus.COMPLETED else cur.status
+                    cur.copy(
+                        status = newStatus,
+                        finishDate = if (newStatus == MediaStatus.COMPLETED && cur.finishDate == null) now else cur.finishDate,
+                        updatedAt = now
+                    )
+                }
+                MediaType.GAME -> {
+                    if (cur.trackingUnit == TrackingUnit.PERCENTAGE) {
+                        val isDone = clampedInt >= 100
+                        val newStatus = if (isDone) MediaStatus.COMPLETED else cur.status
+                        cur.copy(
+                            gameProgressPercent = clampedInt.coerceIn(0, 100),
+                            status = newStatus,
+                            finishDate = if (newStatus == MediaStatus.COMPLETED && cur.finishDate == null) now else cur.finishDate,
+                            updatedAt = now
+                        )
+                    } else {
+                        val effTotal = cur.getEffectiveCustomUnitTotal()
+                        val isDone = effTotal > 0.0 && clampedDouble >= effTotal
+                        val newStatus = if (isDone) MediaStatus.COMPLETED else cur.status
+                        cur.copy(
+                            customUnitCurrent = clampedDouble,
+                            status = newStatus,
+                            finishDate = if (newStatus == MediaStatus.COMPLETED && cur.finishDate == null) now else cur.finishDate,
+                            updatedAt = now
+                        )
+                    }
+                }
+            }
+        }
+
+        internal fun resolveRelatedLoadContext(explicitContext: Context?): Context? =
+            explicitContext ?: try {
+                com.lx.tracklist.LXApplication.instance
+            } catch (_: Throwable) {
+                null
+            }
+
+        /** Returns true only when persisting [items] (especially empty `"[]"`) reflects a completed fetch. */
+        internal fun shouldPersistRelatedJson(
+            items: List<RelatedMediaItem>,
+            fetchAttempted: Boolean,
+            fetchSucceeded: Boolean
+        ): Boolean = items.isNotEmpty() || (fetchAttempted && fetchSucceeded)
+
+        internal const val DETAIL_CHECK_TTL_MS = 7L * 24 * 60 * 60 * 1000L
+        private const val DETAIL_CHECK_PREFS = "lx_detail_fetch_cache"
+        private const val KEY_RELATED_CHECK_PREFIX = "related_"
+        private const val KEY_GAME_TIME_CHECK_PREFIX = "game_time_"
+        private val relatedCheckTimestamps = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+        private val gameCompletionCheckTimestamps = java.util.concurrent.ConcurrentHashMap<Long, Long>()
+
+        private fun detailCheckPrefsOrNull(): android.content.SharedPreferences? = try {
+            com.lx.tracklist.LXApplication.instance.getSharedPreferences(DETAIL_CHECK_PREFS, Context.MODE_PRIVATE)
+        } catch (_: Throwable) {
+            null
+        }
+
+        internal fun isDetailCheckFresh(
+            lastCheckedMs: Long?,
+            now: Long = System.currentTimeMillis(),
+            ttlMs: Long = DETAIL_CHECK_TTL_MS
+        ): Boolean = lastCheckedMs != null && lastCheckedMs > 0L && now >= lastCheckedMs && (now - lastCheckedMs) < ttlMs
+
+        internal fun getLastRelatedCheckAt(entryId: Long): Long? {
+            relatedCheckTimestamps[entryId]?.let { return it }
+            val stored = detailCheckPrefsOrNull()
+                ?.getLong("$KEY_RELATED_CHECK_PREFIX$entryId", -1L)
+                ?.takeIf { it > 0L }
+            if (stored != null) {
+                relatedCheckTimestamps[entryId] = stored
+            }
+            return stored
+        }
+
+        internal fun recordRelatedChecked(entryId: Long, now: Long = System.currentTimeMillis()) {
+            relatedCheckTimestamps[entryId] = now
+            detailCheckPrefsOrNull()?.edit()?.putLong("$KEY_RELATED_CHECK_PREFIX$entryId", now)?.apply()
+        }
+
+        internal fun getLastGameCompletionCheckAt(entryId: Long): Long? {
+            gameCompletionCheckTimestamps[entryId]?.let { return it }
+            val stored = detailCheckPrefsOrNull()
+                ?.getLong("$KEY_GAME_TIME_CHECK_PREFIX$entryId", -1L)
+                ?.takeIf { it > 0L }
+            if (stored != null) {
+                gameCompletionCheckTimestamps[entryId] = stored
+            }
+            return stored
+        }
+
+        internal fun recordGameCompletionChecked(entryId: Long, now: Long = System.currentTimeMillis()) {
+            gameCompletionCheckTimestamps[entryId] = now
+            detailCheckPrefsOrNull()?.edit()?.putLong("$KEY_GAME_TIME_CHECK_PREFIX$entryId", now)?.apply()
+        }
+
+        internal fun clearDetailFetchCacheForTest(entryId: Long? = null) {
+            val prefs = detailCheckPrefsOrNull()
+            if (entryId == null) {
+                relatedCheckTimestamps.clear()
+                gameCompletionCheckTimestamps.clear()
+                prefs?.edit()?.clear()?.apply()
+            } else {
+                relatedCheckTimestamps.remove(entryId)
+                gameCompletionCheckTimestamps.remove(entryId)
+                prefs?.edit()
+                    ?.remove("$KEY_RELATED_CHECK_PREFIX$entryId")
+                    ?.remove("$KEY_GAME_TIME_CHECK_PREFIX$entryId")
+                    ?.apply()
+            }
+        }
+
+        internal fun shouldFetchRelatedOnVisit(
+            entry: MediaEntry,
+            force: Boolean,
+            lastCheckedMs: Long?,
+            now: Long = System.currentTimeMillis()
+        ): Boolean {
+            if (force) return true
+            if (entry.getRelatedMediaItems().isNotEmpty()) return false
+            return !isDetailCheckFresh(lastCheckedMs, now)
+        }
+
+        internal fun shouldFetchGameCompletionTime(
+            entry: MediaEntry,
+            lastCheckedMs: Long?,
+            now: Long = System.currentTimeMillis()
+        ): Boolean {
+            if (entry.mediaType != MediaType.GAME) return false
+            if ((entry.durationMinutes ?: 0) > 0) return false
+            return !isDetailCheckFresh(lastCheckedMs, now)
+        }
+
+        internal fun shouldSkipRelatedFetchAfterRefresh(
+            entry: MediaEntry,
+            writtenRelatedItems: List<RelatedMediaItem>?,
+            hasCollectionHint: Boolean = false
+        ): Boolean {
+            if (!writtenRelatedItems.isNullOrEmpty()) return true
+            val provider = resolveDetailRefreshPlan(entry).provider
+            return when (provider) {
+                DetailRefreshProvider.GAMES -> true
+                DetailRefreshProvider.TMDB -> entry.mediaType == MediaType.SHOW || !hasCollectionHint
+                else -> false
+            }
+        }
+
+        internal fun filterSelfRelated(
+            cur: MediaEntry,
+            items: List<RelatedMediaItem>
+        ): List<RelatedMediaItem> = items.filterNot { item ->
+            cur.matchesExternal(
+                candidateExternalId = item.externalId,
+                candidateExternalSource = item.externalSource,
+                candidateTitle = item.title,
+                candidateMediaType = item.mediaType,
+                candidateReleaseYear = item.releaseYear
+            )
+        }
+
+        internal data class RewatchSnapshot(
+            val status: MediaStatus,
+            val currentSeasons: Int,
+            val currentEpisodes: Int,
+            val currentTimeMinutes: Int?,
+            val currentChapters: Int,
+            val currentVolumes: Int,
+            val currentPages: Int,
+            val gameProgressPercent: Int,
+            val customUnitCurrent: Double,
+            val startDate: Long?,
+            val finishDate: Long?
+        )
+
+        private const val REWATCH_SNAPSHOT_PREFS = "lx_rewatch_snapshots"
+        private val rewatchSnapshots = java.util.concurrent.ConcurrentHashMap<Long, RewatchSnapshot>()
+        private val snapshotGson = com.google.gson.Gson()
+
+        private fun rewatchPrefsOrNull(): android.content.SharedPreferences? = try {
+            com.lx.tracklist.LXApplication.instance.getSharedPreferences(REWATCH_SNAPSHOT_PREFS, Context.MODE_PRIVATE)
+        } catch (_: Throwable) {
+            null
+        }
+
+        private fun saveRewatchSnapshot(entry: MediaEntry) {
+            val snapshot = RewatchSnapshot(
+                status = entry.status,
+                currentSeasons = entry.currentSeasons,
+                currentEpisodes = entry.currentEpisodes,
+                currentTimeMinutes = entry.currentTimeMinutes,
+                currentChapters = entry.currentChapters,
+                currentVolumes = entry.currentVolumes,
+                currentPages = entry.currentPages,
+                gameProgressPercent = entry.gameProgressPercent,
+                customUnitCurrent = entry.customUnitCurrent,
+                startDate = entry.startDate,
+                finishDate = entry.finishDate
+            )
+            rewatchSnapshots[entry.id] = snapshot
+            rewatchPrefsOrNull()?.edit()?.putString(entry.id.toString(), snapshotGson.toJson(snapshot))?.apply()
+        }
+
+        private fun consumeRewatchSnapshot(entryId: Long): RewatchSnapshot? {
+            val mem = rewatchSnapshots.remove(entryId)
+            val prefs = rewatchPrefsOrNull()
+            val stored = if (mem == null && prefs != null) {
+                prefs.getString(entryId.toString(), null)?.let { json ->
+                    try {
+                        snapshotGson.fromJson(json, RewatchSnapshot::class.java)
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+            } else null
+            prefs?.edit()?.remove(entryId.toString())?.apply()
+            return mem ?: stored
+        }
+
+        internal fun clearRewatchSnapshot(entryId: Long) {
+            rewatchSnapshots.remove(entryId)
+            rewatchPrefsOrNull()?.edit()?.remove(entryId.toString())?.apply()
+        }
+
+        /** Fills all tracked progress units (including pages and custom units) to their known totals. */
+        internal fun fillCompletedProgressTotals(cur: MediaEntry): MediaEntry {
+            val targetSeason = if (cur.mediaType == MediaType.SHOW) {
+                cur.getEffectiveTotalSeasons()
+            } else {
+                cur.currentSeasons
+            }
+            val targetEpisodes = if (cur.hasSeasonEpisodeTracking()) {
+                val lastSeasonEps = cur.getTotalEpisodesForSeason(targetSeason)
+                if (lastSeasonEps > 0) lastSeasonEps else cur.currentEpisodes
+            } else {
+                if (cur.totalEpisodes > 0) cur.totalEpisodes else cur.currentEpisodes
+            }
+            val effCustomTotal = cur.getEffectiveCustomUnitTotal()
+            return cur.copy(
+                currentSeasons = targetSeason,
+                currentEpisodes = targetEpisodes,
+                currentTimeMinutes = null,
+                currentChapters = if (cur.totalChapters > 0) cur.totalChapters else cur.currentChapters,
+                currentVolumes = if (cur.totalVolumes > 0) cur.totalVolumes else cur.currentVolumes,
+                currentPages = if (cur.totalPages > 0) cur.totalPages else cur.currentPages,
+                gameProgressPercent = if (cur.mediaType == MediaType.GAME) 100 else cur.gameProgressPercent,
+                customUnitCurrent = if (cur.mediaType == MediaType.GAME && effCustomTotal > 0.0) effCustomTotal else cur.customUnitCurrent
+            )
+        }
+
+        internal fun applyStartRewatch(cur: MediaEntry, now: Long = System.currentTimeMillis()): MediaEntry {
+            saveRewatchSnapshot(cur)
+            return cur.copy(
+                isRewatching = true,
+                status = MediaStatus.WATCHING,
+                currentSeasons = 1,
+                currentEpisodes = 0,
+                currentTimeMinutes = null,
+                currentChapters = 0,
+                currentVolumes = 0,
+                currentPages = 0,
+                gameProgressPercent = 0,
+                customUnitCurrent = 0.0,
+                updatedAt = now
+            )
+        }
+
+        internal fun applyFinishRewatch(cur: MediaEntry, now: Long = System.currentTimeMillis()): MediaEntry {
+            clearRewatchSnapshot(cur.id)
+            return fillCompletedProgressTotals(cur).copy(
+                isRewatching = false,
+                rewatchCount = cur.rewatchCount + 1,
+                status = MediaStatus.COMPLETED,
+                finishDate = cur.finishDate ?: now,
+                updatedAt = now
+            )
+        }
+
+        internal fun applyCancelRewatch(cur: MediaEntry, now: Long = System.currentTimeMillis()): MediaEntry {
+            val snapshot = consumeRewatchSnapshot(cur.id)
+            return if (snapshot != null) {
+                cur.copy(
+                    isRewatching = false,
+                    status = snapshot.status,
+                    currentSeasons = snapshot.currentSeasons,
+                    currentEpisodes = snapshot.currentEpisodes,
+                    currentTimeMinutes = snapshot.currentTimeMinutes,
+                    currentChapters = snapshot.currentChapters,
+                    currentVolumes = snapshot.currentVolumes,
+                    currentPages = snapshot.currentPages,
+                    gameProgressPercent = snapshot.gameProgressPercent,
+                    customUnitCurrent = snapshot.customUnitCurrent,
+                    startDate = snapshot.startDate,
+                    finishDate = snapshot.finishDate,
+                    updatedAt = now
+                )
+            } else {
+                fillCompletedProgressTotals(cur).copy(
+                    isRewatching = false,
+                    status = MediaStatus.COMPLETED,
+                    updatedAt = now
+                )
+            }
+        }
+
         /**
          * Single deterministic routing decision for Detail screen Refresh, related-item lookup,
          * and the Refresh confirm dialog. Canonical `externalSource` takes precedence over
@@ -1366,7 +1711,7 @@ class DetailViewModel(
             val job = SyncRouter.jobFor(entry)
             val provider = when (job) {
                 SyncJob.TMDB -> DetailRefreshProvider.TMDB
-                SyncJob.JIKAN -> DetailRefreshProvider.MAL
+                SyncJob.JIKAN, SyncJob.MAL_ACCOUNT -> DetailRefreshProvider.MAL
                 SyncJob.BOOKS -> DetailRefreshProvider.BOOKS
                 SyncJob.GAMES -> DetailRefreshProvider.GAMES
                 SyncJob.MUSIC -> DetailRefreshProvider.MUSIC
@@ -1438,4 +1783,19 @@ class DetailViewModelFactory(
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }
+}
+
+internal fun capAlternateTitles(titles: List<String>, maxCount: Int = 10): List<String> {
+    if (maxCount <= 0) return emptyList()
+    val seen = LinkedHashSet<String>()
+    val result = ArrayList<String>(minOf(titles.size, maxCount))
+    for (raw in titles) {
+        val clean = raw.trim()
+        if (clean.isEmpty()) continue
+        if (seen.add(clean.lowercase())) {
+            result.add(clean)
+            if (result.size >= maxCount) break
+        }
+    }
+    return result
 }

@@ -81,7 +81,8 @@ class FeaturesTest {
         assertEquals(2L, entry.userId)
         assertEquals("Donghua", entry.customCategory)
         assertEquals("Cultivation", entry.subCategory)
-        assertEquals("120/250 ep", entry.displayProgress)
+        // WRD-09: prefix style unit notation ("Ep ...")
+        assertEquals("Ep 120/250", entry.displayProgress)
         assertEquals(120f / 250f, entry.progressFraction, 0.001f)
     }
 
@@ -443,7 +444,8 @@ class FeaturesTest {
             totalEpisodes = 24,
             isAiring = true
         )
-        assertEquals("8/12 (24) ep", airingAnime.displayProgress)
+        // WRD-09: prefix style unit notation ("Ep ...")
+        assertEquals("Ep 8/12 (24)", airingAnime.displayProgress)
 
         // Airing anime with unknown total episodes
         val airingUnknownTotal = MediaEntry(
@@ -456,7 +458,7 @@ class FeaturesTest {
             totalEpisodes = 0,
             isAiring = true
         )
-        assertEquals("1100/1120 (?) ep", airingUnknownTotal.displayProgress)
+        assertEquals("Ep 1100/1120 (?)", airingUnknownTotal.displayProgress)
 
         // Non-airing completed or standard anime
         val completedAnime = MediaEntry(
@@ -468,7 +470,7 @@ class FeaturesTest {
             totalEpisodes = 28,
             isAiring = false
         )
-        assertEquals("28/28 ep", completedAnime.displayProgress)
+        assertEquals("Ep 28/28", completedAnime.displayProgress)
 
         // Airing TV Show with seasons
         val airingShow = MediaEntry(
@@ -502,7 +504,7 @@ class FeaturesTest {
 
     @Test
     fun testAiredAndUserDateRanges() {
-        val cal = java.util.Calendar.getInstance()
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
         cal.set(2023, java.util.Calendar.APRIL, 1, 0, 0, 0)
         val airedStart = cal.timeInMillis
         cal.set(2023, java.util.Calendar.SEPTEMBER, 30, 0, 0, 0)
@@ -679,7 +681,7 @@ class FeaturesTest {
     @Test
     fun testWatchingReadingDefaultStartDate() {
         val todayStart = com.lx.tracklist.ui.edit.AddEditViewModel.todayStartTimestamp()
-        val cal = java.util.Calendar.getInstance()
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
         cal.timeInMillis = todayStart
         assertEquals(0, cal.get(java.util.Calendar.HOUR_OF_DAY))
         assertEquals(0, cal.get(java.util.Calendar.MINUTE))
@@ -1226,7 +1228,8 @@ class FeaturesTest {
         assertEquals(2, animeSummary.scoredCount)
         assertEquals(1, animeSummary.favoritesCount)
         assertEquals(1, animeSummary.rewatchedCount)
-        assertEquals(40, animeSummary.episodesCount) // 28 + 12
+        // STA-06: episodesCount includes rewatch cycles like Days does (28 + 28 rewatch + 12 = 68)
+        assertEquals(68, animeSummary.episodesCount)
         assertTrue(animeSummary.isVideo)
         // Days calculation:
         // anime1: 28 current + 1*28 rewatch = 56 eps * 24 min = 1344 min

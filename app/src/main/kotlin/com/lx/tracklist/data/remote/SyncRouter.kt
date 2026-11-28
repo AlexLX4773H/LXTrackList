@@ -4,14 +4,15 @@ import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaType
 
-/** Canonical metadata sync job identifiers. */
-enum class SyncJob {
-    JIKAN,
-    TMDB,
-    BOOKS,
-    GAMES,
-    MUSIC,
-    RESOLVE_IDS
+/** Canonical metadata sync job identifiers with unified UI and notification display names. */
+enum class SyncJob(val displayName: String) {
+    JIKAN("Anime & Manga Sync"),
+    TMDB("Movies & TV Sync"),
+    BOOKS("Books Sync"),
+    GAMES("Games Sync"),
+    MUSIC("Music Sync"),
+    RESOLVE_IDS("Resolve IDs"),
+    MAL_ACCOUNT("MyAnimeList Sync")
 }
 
 /**

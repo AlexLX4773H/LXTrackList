@@ -30,7 +30,7 @@ object MusicTagRegistry {
         MusicGenreTag("Reggae"),
         MusicGenreTag("Punk"),
         MusicGenreTag("Ambient / Lo-Fi")
-    )
+    ).sortedBy { it.name.lowercase(Locale.ROOT) }
 
     fun filterMusicGenres(query: String): List<MusicGenreTag> {
         val q = query.trim().lowercase(Locale.ROOT)

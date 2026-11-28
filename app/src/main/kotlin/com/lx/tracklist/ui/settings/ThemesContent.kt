@@ -39,7 +39,6 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -96,6 +95,7 @@ fun ThemesContent(
     var showEditorDialog by remember { mutableStateOf(false) }
     var themeToEdit by remember { mutableStateOf<CustomThemeData?>(null) }
     var themeToDelete by remember { mutableStateOf<CustomThemeData?>(null) }
+    var showResetConfirm by remember { mutableStateOf(false) }
 
     androidx.compose.runtime.LaunchedEffect(activeProfile.id) {
         if (ThemeManager.currentProfileId != activeProfile.id) {
@@ -104,17 +104,26 @@ fun ThemesContent(
     }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri != null) {
-            try {
-                context.contentResolver.takePersistableUriPermission(
-                    uri,
-                    Intent.FLAG_GRANT_READ_URI_PERMISSION
-                )
-            } catch (_: Exception) {}
-            ThemeManager.setCustomBackground(uri.toString(), context, activeProfile.id)
+            val persisted = persistPickedWallpaper(context, uri)
+            ThemeManager.setCustomBackground(persisted, context, activeProfile.id)
         }
+    }
+
+    if (showResetConfirm) {
+        com.lx.tracklist.ui.components.LXConfirmDialog(
+            title = "Reset Theme?",
+            message = "This will restore the default theme and clear any custom wallpaper and dim settings.",
+            confirmText = "Reset",
+            destructive = true,
+            onConfirm = {
+                ThemeManager.resetTheme(context, activeProfile.id)
+                showResetConfirm = false
+            },
+            onDismiss = { showResetConfirm = false }
+        )
     }
 
     Column(
@@ -190,13 +199,10 @@ fun ThemesContent(
                             ),
                             color = LXTextSecondary
                         )
-                        val badgeText = when {
-                            customBgUri != null -> "CUSTOM BG"
-                            currentCustom != null && currentCustom.backgroundUri != null -> "CUSTOM + BG"
-                            currentCustom != null -> "CUSTOM THEME"
-                            currentPreset.category == "advanced" -> "ADVANCED"
-                            else -> "PRESET"
-                        }
+                        val badgeText = resolveThemeSummaryBadge(
+                            hasCustomBg = customBgUri != null,
+                            isCustomTheme = currentCustom != null
+                        )
                         Surface(
                             color = LXPrimaryGreen.copy(alpha = 0.18f),
                             shape = RoundedCornerShape(4.dp),
@@ -207,7 +213,6 @@ fun ThemesContent(
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
-                                    fontSize = 9.sp,
                                     letterSpacing = 0.5.sp
                                 ),
                                 color = LXPrimaryGreen,
@@ -218,7 +223,7 @@ fun ThemesContent(
                     }
 
                     OutlinedButton(
-                        onClick = { ThemeManager.resetTheme(context, activeProfile.id) },
+                        onClick = { showResetConfirm = true },
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                         modifier = Modifier.defaultMinSize(minWidth = 1.dp, minHeight = 1.dp),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = LXTextSecondary),
@@ -227,7 +232,7 @@ fun ThemesContent(
                     ) {
                         Icon(Icons.Default.RestartAlt, contentDescription = null, modifier = Modifier.size(13.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Reset", fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                        Text("Reset", style = MaterialTheme.typography.labelMedium)
                     }
                 }
 
@@ -436,14 +441,14 @@ fun ThemesContent(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             OutlinedButton(
-                                onClick = { imagePickerLauncher.launch("image/*") },
+                                onClick = { imagePickerLauncher.launch(arrayOf("image/*")) },
                                 modifier = Modifier.weight(1f),
                                 border = BorderStroke(1.dp, LXBorder),
                                 shape = RoundedCornerShape(8.dp)
                             ) {
                                 Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Change Image", fontSize = 12.sp)
+                                Text("Change Image", style = MaterialTheme.typography.bodySmall)
                             }
 
                             Button(
@@ -454,7 +459,7 @@ fun ThemesContent(
                             ) {
                                 Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Remove", fontSize = 12.sp)
+                                Text("Remove", style = MaterialTheme.typography.bodySmall)
                             }
                         }
                     } else {
@@ -478,13 +483,13 @@ fun ThemesContent(
                             }
 
                             Button(
-                                onClick = { imagePickerLauncher.launch("image/*") },
+                                onClick = { imagePickerLauncher.launch(arrayOf("image/*")) },
                                 colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen, contentColor = LXBackgroundBlack),
                                 shape = RoundedCornerShape(8.dp)
                             ) {
                                 Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Choose Image", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Text("Choose Image", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold))
                             }
                         }
                     }
@@ -531,7 +536,7 @@ fun ThemesContent(
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Create Theme", fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                    Text("Create Theme", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                 }
             }
 
@@ -635,37 +640,16 @@ fun ThemesContent(
 
     val toDelete = themeToDelete
     if (toDelete != null) {
-        AlertDialog(
-            onDismissRequest = { themeToDelete = null },
-            title = {
-                Text("Delete Custom Theme", fontWeight = FontWeight.Bold)
+        com.lx.tracklist.ui.components.LXConfirmDialog(
+            title = "Delete Custom Theme?",
+            message = "Are you sure you want to delete '${toDelete.name}'? This cannot be undone.",
+            confirmText = "Delete",
+            onConfirm = {
+                ThemeManager.deleteCustomTheme(toDelete.id, context, activeProfile.id)
+                themeToDelete = null
             },
-            text = {
-                Text("Are you sure you want to delete '${toDelete.name}'? This cannot be undone.")
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        ThemeManager.deleteCustomTheme(toDelete.id, context, activeProfile.id)
-                        themeToDelete = null
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFEF4444),
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text("Delete")
-                }
-            },
-            dismissButton = {
-                OutlinedButton(onClick = { themeToDelete = null }) {
-                    Text("Cancel")
-                }
-            },
-            containerColor = LXSurfaceBlack,
-            titleContentColor = LXTextPrimary,
-            textContentColor = LXTextSecondary,
-            shape = RoundedCornerShape(14.dp)
+            onDismiss = { themeToDelete = null },
+            destructive = true
         )
     }
 }
@@ -728,10 +712,7 @@ private fun CustomThemeCard(
                             Text(
                                 text = "ACTIVE",
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 9.sp
-                                ),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = LXBackgroundBlack
                             )
                         }
@@ -746,10 +727,7 @@ private fun CustomThemeCard(
                             Text(
                                 text = "WALLPAPER",
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 9.sp
-                                ),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = LXPrimaryGreen
                             )
                         }
@@ -789,10 +767,13 @@ private fun CustomThemeCard(
             // Swatches Row + Wallpaper preview
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -846,8 +827,7 @@ private fun CustomThemeCard(
                 ) {
                     Text(
                         text = if (isSelected) "Applied" else "Apply",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 11.sp
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                     )
                 }
             }
@@ -875,8 +855,7 @@ private fun ColorSwatchPill(label: String, color: Color) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = LXTextSecondary,
-            fontSize = 10.sp
+            color = LXTextSecondary
         )
     }
 }
@@ -928,7 +907,7 @@ private fun ThemePresetCard(
                             Text(
                                 text = "ACTIVE",
                                 modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = LXBackgroundBlack
                             )
                         }
@@ -1025,7 +1004,7 @@ private fun AdvancedThemeCard(
                             Icon(Icons.Default.AutoAwesome, contentDescription = null, tint = LXScoreGold, modifier = Modifier.size(12.dp))
                             Text(
                                 text = "CONCEPT",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 9.sp),
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                 color = Color.White
                             )
                         }
@@ -1047,7 +1026,7 @@ private fun AdvancedThemeCard(
                                 Icon(Icons.Default.CheckCircle, contentDescription = null, tint = LXBackgroundBlack, modifier = Modifier.size(14.dp))
                                 Text(
                                     text = "ACTIVE THEME",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = LXBackgroundBlack
                                 )
                             }
@@ -1092,11 +1071,36 @@ private fun AdvancedThemeCard(
                 ) {
                     Text(
                         text = if (isSelected) "Applied" else "Apply",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold)
                     )
                 }
             }
         }
+    }
+}
+
+/** Shared summary badge for Settings menu and Themes header ("CUSTOM" or "PRESET"). */
+internal fun resolveThemeSummaryBadge(
+    hasCustomBg: Boolean,
+    isCustomTheme: Boolean
+): String = if (hasCustomBg || isCustomTheme) "CUSTOM" else "PRESET"
+
+internal fun persistPickedWallpaper(context: android.content.Context, uri: android.net.Uri): String {
+    try {
+        context.contentResolver.takePersistableUriPermission(
+            uri,
+            android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+        )
+    } catch (_: Exception) {}
+
+    return try {
+        val dir = java.io.File(context.filesDir, "theme_wallpapers").apply { mkdirs() }
+        val dest = java.io.File(dir, "wallpaper_${System.currentTimeMillis()}.img")
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            dest.outputStream().use { output -> input.copyTo(output) }
+        } ?: return uri.toString()
+        android.net.Uri.fromFile(dest).toString()
+    } catch (_: Exception) {
+        uri.toString()
     }
 }

@@ -1218,6 +1218,32 @@ class ImporterExporterTest {
         assertEquals(MediaStatus.WATCHING, MediaStatus.fromMalStatus(7))
     }
 
+    @Test
+    fun `BUG-30 CSV and JSON importers map zero scores to null while preserving valid scores`() {
+        val csv = """
+            title,mediaType,status,score
+            "Zero Rated",ANIME,WATCHING,0
+            "Eight Rated",ANIME,COMPLETED,8
+            "Blank Rated",ANIME,PLAN_TO_WATCH,
+        """.trimIndent()
+        val csvEntries = CsvImporter.parse(ByteArrayInputStream(csv.toByteArray(Charsets.UTF_8)))
+        assertEquals(3, csvEntries.size)
+        assertNull(csvEntries[0].score)
+        assertEquals(8, csvEntries[1].score)
+        assertNull(csvEntries[2].score)
+
+        val json = """
+            [
+              { "title": "Json Zero", "mediaType": "MOVIE", "status": "COMPLETED", "score": 0 },
+              { "title": "Json Seven", "mediaType": "MOVIE", "status": "COMPLETED", "score": 7 }
+            ]
+        """.trimIndent()
+        val jsonEntries = JsonImporter.parseWithReport(ByteArrayInputStream(json.toByteArray(Charsets.UTF_8))).entries
+        assertEquals(2, jsonEntries.size)
+        assertNull(jsonEntries[0].score)
+        assertEquals(7, jsonEntries[1].score)
+    }
+
     private fun writeVarint(out: ByteArrayOutputStream, value: Long) {
         var v = value
         while ((v and 0x7FL.inv()) != 0L) {

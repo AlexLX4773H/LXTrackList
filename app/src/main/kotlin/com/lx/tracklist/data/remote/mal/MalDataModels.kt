@@ -31,6 +31,22 @@ data class MalGenre(
     @SerializedName("name") val name: String
 )
 
+data class MalStudio(
+    @SerializedName("id") val id: Int = 0,
+    @SerializedName("name") val name: String
+)
+
+data class MalAuthorPerson(
+    @SerializedName("id") val id: Int = 0,
+    @SerializedName("first_name") val firstName: String? = null,
+    @SerializedName("last_name") val lastName: String? = null
+)
+
+data class MalAuthorEdge(
+    @SerializedName("node") val node: MalAuthorPerson? = null,
+    @SerializedName("role") val role: String? = null
+)
+
 data class MalAnimeNode(
     @SerializedName("id") val id: Long,
     @SerializedName("title") val title: String,
@@ -41,7 +57,11 @@ data class MalAnimeNode(
     @SerializedName("synopsis") val synopsis: String? = null,
     @SerializedName("mean") val mean: Float? = null,
     @SerializedName("alternative_titles") val alternativeTitles: MalAlternativeTitles? = null,
-    @SerializedName("genres") val genres: List<MalGenre>? = null
+    @SerializedName("genres") val genres: List<MalGenre>? = null,
+    @SerializedName("media_type") val mediaType: String? = null,
+    @SerializedName("status") val status: String? = null,
+    @SerializedName("average_episode_duration") val averageEpisodeDuration: Int? = null,
+    @SerializedName("studios") val studios: List<MalStudio>? = null
 )
 
 data class MalAnimeListStatus(
@@ -80,7 +100,9 @@ data class MalMangaNode(
     @SerializedName("mean") val mean: Float? = null,
     @SerializedName("alternative_titles") val alternativeTitles: MalAlternativeTitles? = null,
     @SerializedName("genres") val genres: List<MalGenre>? = null,
-    @SerializedName("media_type") val mediaType: String? = null
+    @SerializedName("media_type") val mediaType: String? = null,
+    @SerializedName("status") val status: String? = null,
+    @SerializedName("authors") val authors: List<MalAuthorEdge>? = null
 )
 
 data class MalMangaListStatus(

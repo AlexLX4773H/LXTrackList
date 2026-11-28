@@ -34,6 +34,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +45,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -78,32 +81,47 @@ fun ColorWheelPicker(
     modifier: Modifier = Modifier,
     title: String? = null
 ) {
-    val initialColor = remember(selectedHex) { parseThemeHexColor(selectedHex, Color(0xFFA7EF60)) }
-    val initialHsv = remember(selectedHex) {
+    val initialHsv = remember {
+        val initialColor = parseThemeHexColor(selectedHex, Color(0xFFA7EF60))
         val hsv = FloatArray(3)
         android.graphics.Color.colorToHSV(initialColor.toArgb(), hsv)
         hsv
     }
 
-    var hue by remember(selectedHex) { mutableFloatStateOf(initialHsv[0]) }
-    var saturation by remember(selectedHex) { mutableFloatStateOf(initialHsv[1]) }
-    var brightness by remember(selectedHex) { mutableFloatStateOf(initialHsv[2]) }
-    var hexInput by remember(selectedHex) { mutableStateOf(selectedHex.removePrefix("#").uppercase()) }
+    var hue by remember { mutableFloatStateOf(initialHsv[0]) }
+    var saturation by remember { mutableFloatStateOf(initialHsv[1]) }
+    var brightness by remember { mutableFloatStateOf(initialHsv[2]) }
+    var hexInput by remember { mutableStateOf(selectedHex.removePrefix("#").uppercase()) }
+    var lastEmittedHex by remember { mutableStateOf(selectedHex.removePrefix("#").uppercase()) }
     val focusManager = LocalFocusManager.current
 
-    // Keep hexInput synchronized if selectedHex changes externally
+    // Keep HSV/hex synchronized only when selectedHex changes externally (preserving hue on internal edits)
     LaunchedEffect(selectedHex) {
         val clean = selectedHex.removePrefix("#").uppercase()
-        if (clean != hexInput) {
+        if (clean != lastEmittedHex) {
+            lastEmittedHex = clean
             hexInput = clean
+            val parsed = parseThemeHexColor("#$clean", Color(0xFFA7EF60))
+            val hsv = FloatArray(3)
+            android.graphics.Color.colorToHSV(parsed.toArgb(), hsv)
+            if (hsv[1] > 0f && hsv[2] > 0f) {
+                hue = hsv[0]
+            }
+            saturation = hsv[1]
+            brightness = hsv[2]
         }
     }
+
+    val currentHue by rememberUpdatedState(hue)
+    val currentSaturation by rememberUpdatedState(saturation)
+    val currentBrightness by rememberUpdatedState(brightness)
 
     fun notifyColorUpdate(h: Float, s: Float, v: Float) {
         val argb = android.graphics.Color.HSVToColor(floatArrayOf(h, s, v))
         val newColor = Color(argb)
         val newHex = newColor.toHexRgb().removePrefix("#")
         hexInput = newHex
+        lastEmittedHex = newHex
         onColorChanged("#$newHex")
     }
 
@@ -138,33 +156,33 @@ fun ColorWheelPicker(
             }
         }
 
-        // Color Wheel Canvas
+        // Color Wheel Canvas (padded by 10dp thumb radius so outer thumb never clips)
         Box(
-            modifier = Modifier
-                .size(170.dp)
-                .clip(CircleShape),
+            modifier = Modifier.size(190.dp),
             contentAlignment = Alignment.Center
         ) {
             Canvas(
                 modifier = Modifier
-                    .size(170.dp)
+                    .size(190.dp)
                     .pointerInput(Unit) {
+                        val thumbPad = 10.dp.toPx()
                         detectTapGestures { offset ->
                             val centerX = size.width / 2f
                             val centerY = size.height / 2f
                             val dx = offset.x - centerX
                             val dy = offset.y - centerY
                             val dist = sqrt(dx * dx + dy * dy)
-                            val radius = size.width / 2f
+                            val radius = (size.width / 2f) - thumbPad
                             val sat = (dist / radius).coerceIn(0f, 1f)
                             var angle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
                             if (angle < 0f) angle += 360f
                             hue = angle
                             saturation = sat
-                            notifyColorUpdate(hue, saturation, brightness)
+                            notifyColorUpdate(angle, sat, currentBrightness)
                         }
                     }
                     .pointerInput(Unit) {
+                        val thumbPad = 10.dp.toPx()
                         detectDragGestures { change, _ ->
                             change.consume()
                             val centerX = size.width / 2f
@@ -172,18 +190,18 @@ fun ColorWheelPicker(
                             val dx = change.position.x - centerX
                             val dy = change.position.y - centerY
                             val dist = sqrt(dx * dx + dy * dy)
-                            val radius = size.width / 2f
+                            val radius = (size.width / 2f) - thumbPad
                             val sat = (dist / radius).coerceIn(0f, 1f)
                             var angle = Math.toDegrees(atan2(dy.toDouble(), dx.toDouble())).toFloat()
                             if (angle < 0f) angle += 360f
                             hue = angle
                             saturation = sat
-                            notifyColorUpdate(hue, saturation, brightness)
+                            notifyColorUpdate(angle, sat, currentBrightness)
                         }
                     }
             ) {
                 val center = Offset(size.width / 2f, size.height / 2f)
-                val radius = size.width / 2f
+                val radius = (size.width / 2f) - 10.dp.toPx()
 
                 // 1. Rainbow sweep gradient for 360-degree hues
                 val sweepBrush = Brush.sweepGradient(
@@ -297,7 +315,7 @@ fun ColorWheelPicker(
                     }
                 },
                 modifier = Modifier.weight(1f),
-                label = { Text("RGB Hex Code", fontSize = 11.sp) },
+                label = { Text("RGB Hex Code", style = MaterialTheme.typography.labelMedium) },
                 prefix = {
                     Text(
                         text = "#",
@@ -361,7 +379,7 @@ fun ColorWheelPicker(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                quickColors.forEach { (hex, _) ->
+                quickColors.forEach { (hex, name) ->
                     val color = parseThemeHexColor(hex, Color.Black)
                     val isSelected = hexInput.equals(hex.removePrefix("#"), ignoreCase = true)
                     Box(
@@ -374,12 +392,17 @@ fun ColorWheelPicker(
                                 color = if (isSelected) LXPrimaryGreen else LXBorder,
                                 shape = CircleShape
                             )
+                            .semantics { contentDescription = "$name ($hex)" }
                             .clickable {
-                                hexInput = hex.removePrefix("#").uppercase()
+                                val cleanHex = hex.removePrefix("#").uppercase()
+                                hexInput = cleanHex
+                                lastEmittedHex = cleanHex
                                 val parsed = android.graphics.Color.parseColor(hex)
                                 val hsv = FloatArray(3)
                                 android.graphics.Color.colorToHSV(parsed, hsv)
-                                hue = hsv[0]
+                                if (hsv[1] > 0f && hsv[2] > 0f) {
+                                    hue = hsv[0]
+                                }
                                 saturation = hsv[1]
                                 brightness = hsv[2]
                                 onColorChanged(hex.uppercase())

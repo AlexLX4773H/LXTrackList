@@ -56,10 +56,12 @@ object BookMetadataManager {
         val rawList = if (openLibRes.isSuccess && openLibRes.getOrDefault(emptyList()).isNotEmpty()) {
             openLibRes.getOrDefault(emptyList())
         } else {
+            val openLibRateLimit = openLibRes.exceptionOrNull()?.takeIf { SyncJobReadiness.isRateLimitError(it) }
             val googleOrderBy = if (sort == BookSortOrder.NEWEST) "newest" else "relevance"
             if (effectiveLanguages.size > 1) {
-                effectiveLanguages.flatMap { lang ->
-                    GoogleBooksApiClient.discoverBooks(
+                var rateLimitErr: Throwable? = openLibRateLimit
+                val collected = effectiveLanguages.flatMap { lang ->
+                    val res = GoogleBooksApiClient.discoverBooks(
                         subject = subject,
                         startYear = if (mode == ContentDiscoveryMode.BY_YEAR) startYear else null,
                         endYear = if (mode == ContentDiscoveryMode.BY_YEAR) endYear else null,
@@ -68,9 +70,18 @@ object BookMetadataManager {
                         startIndex = (page - 1) * limit,
                         limit = limit,
                         originalLanguage = lang,
+                        adultMode = adultMode,
                         context = context
-                    ).getOrDefault(emptyList())
+                    )
+                    if (res.isFailure && SyncJobReadiness.isRateLimitError(res.exceptionOrNull())) {
+                        rateLimitErr = res.exceptionOrNull()
+                    }
+                    res.getOrDefault(emptyList())
                 }.distinctBy { it.id }
+                if (collected.isEmpty() && rateLimitErr != null) {
+                    return Result.failure(rateLimitErr!!)
+                }
+                collected
             } else {
                 val googleRes = GoogleBooksApiClient.discoverBooks(
                     subject = subject,
@@ -81,17 +92,29 @@ object BookMetadataManager {
                     startIndex = (page - 1) * limit,
                     limit = limit,
                     originalLanguage = primaryLang,
+                    adultMode = adultMode,
                     context = context
                 )
-                googleRes.getOrDefault(emptyList())
+                val items = googleRes.getOrDefault(emptyList())
+                if (items.isEmpty()) {
+                    val rateLimitErr = googleRes.exceptionOrNull()?.takeIf { SyncJobReadiness.isRateLimitError(it) }
+                        ?: openLibRateLimit
+                    if (rateLimitErr != null) {
+                        return Result.failure(rateLimitErr)
+                    }
+                }
+                items
             }
         }
 
         val filtered = if (excludedTags.isNotEmpty()) {
             rawList.filterNot { book ->
-                val bookGenres = (book.categories ?: emptyList()) + listOfNotNull(book.description)
+                val bookGenres = book.categories.orEmpty()
+                    .flatMap { it.split('/', ',') }
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
                 excludedTags.any { exc ->
-                    bookGenres.any { g -> g.contains(exc, ignoreCase = true) }
+                    bookGenres.any { g -> g.equals(exc.trim(), ignoreCase = true) }
                 }
             }
         } else {
@@ -136,6 +159,11 @@ object BookMetadataManager {
             if (openLibRes.isSuccess && openLibRes.getOrNull() != null) {
                 return Result.success(listOf(openLibRes.getOrNull()!!))
             }
+            val rateLimitErr = listOfNotNull(openLibRes.exceptionOrNull(), googleRes.exceptionOrNull())
+                .firstOrNull { SyncJobReadiness.isRateLimitError(it) }
+            if (rateLimitErr != null) {
+                return Result.failure(rateLimitErr)
+            }
             return Result.success(emptyList())
         }
 
@@ -158,7 +186,12 @@ object BookMetadataManager {
             }
         }
 
-        return googleRes
+        val rateLimitErr = listOfNotNull(openLibRes.exceptionOrNull(), googleRes.exceptionOrNull())
+            .firstOrNull { SyncJobReadiness.isRateLimitError(it) }
+        if (rateLimitErr != null) {
+            return Result.failure(rateLimitErr)
+        }
+        return if (googleRes.isFailure) googleRes else openLibRes
     }
 
     /**
@@ -266,6 +299,12 @@ object BookMetadataManager {
         )
         if (googleBooksRes.isSuccess && googleBooksRes.getOrDefault(emptyList()).isNotEmpty()) {
             return googleBooksRes
+        }
+
+        val rateLimitErr = listOfNotNull(openLibRes.exceptionOrNull(), googleBooksRes.exceptionOrNull())
+            .firstOrNull { SyncJobReadiness.isRateLimitError(it) }
+        if (rateLimitErr != null) {
+            return Result.failure(rateLimitErr)
         }
 
         return Result.success(emptyList())

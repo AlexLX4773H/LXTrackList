@@ -625,6 +625,10 @@ object TachiyomiImporter {
         val noteParts = mutableListOf<String>()
         val author = manga.author?.trim()
         val artist = manga.artist?.trim()
+        val creator = listOfNotNull(
+            author?.takeIf { it.isNotBlank() },
+            artist?.takeIf { it.isNotBlank() && !it.equals(author, ignoreCase = true) }
+        ).joinToString(", ").takeIf { it.isNotBlank() }
         if (!author.isNullOrBlank() && !artist.isNullOrBlank() && author != artist) {
             noteParts.add("Author: $author • Artist: $artist")
         } else if (!author.isNullOrBlank()) {
@@ -690,6 +694,7 @@ object TachiyomiImporter {
             customCategory = null,
             subCategory = subCategory,
             status = status,
+            creator = creator,
             score = score,
             isRewatching = isRewatching,
             startDate = startDate,

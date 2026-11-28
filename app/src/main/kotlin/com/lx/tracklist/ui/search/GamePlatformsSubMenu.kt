@@ -1,5 +1,7 @@
 package com.lx.tracklist.ui.search
 
+import com.lx.tracklist.ui.theme.badge
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,6 +56,7 @@ import com.lx.tracklist.ui.theme.LXPrimaryGreen
 import com.lx.tracklist.ui.theme.LXSurfaceElevated
 import com.lx.tracklist.ui.theme.LXTextPrimary
 import com.lx.tracklist.ui.theme.LXTextSecondary
+import com.lx.tracklist.util.formatFilterDoneLabel
 
 @Composable
 fun GamePlatformsSubMenu(
@@ -71,7 +75,8 @@ fun GamePlatformsSubMenu(
         modifier = modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 8.dp),
+            .padding(horizontal = 20.dp, vertical = 8.dp)
+            .navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         // Header Row
@@ -89,8 +94,8 @@ fun GamePlatformsSubMenu(
                     .padding(vertical = 4.dp, horizontal = 4.dp)
             ) {
                 Icon(
-                    imageVector = if (hasPlatforms) Icons.Default.Check else Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = if (hasPlatforms) "Apply" else "Back",
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
                     tint = LXPrimaryGreen,
                     modifier = Modifier.size(22.dp)
                 )
@@ -108,7 +113,7 @@ fun GamePlatformsSubMenu(
                     modifier = Modifier.align(Alignment.CenterEnd),
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                 ) {
-                    Text("Clear All", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold)
+                    Text("Clear", color = com.lx.tracklist.ui.theme.LXErrorRed, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -124,41 +129,12 @@ fun GamePlatformsSubMenu(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(16.dp)
-                            .background(LXPrimaryGreen, RoundedCornerShape(3.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.Check, contentDescription = null, tint = LXBackgroundBlack, modifier = Modifier.size(12.dp))
-                    }
-                    Text("1 tap = Include (OR)", fontSize = 11.sp, color = LXPrimaryGreen, fontWeight = FontWeight.Bold, maxLines = 1)
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(16.dp)
-                            .background(Color(0xFFEF4444), RoundedCornerShape(3.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
-                    }
-                    Text("2 taps = Exclude", fontSize = 11.sp, color = Color(0xFFEF4444), fontWeight = FontWeight.Bold, maxLines = 1)
-                }
-            }
+            Text(
+                text = "$DISCOVERY_TRI_STATE_INSTRUCTION (any of)",
+                style = MaterialTheme.typography.labelMedium,
+                color = LXTextSecondary,
+                fontWeight = FontWeight.Medium
+            )
 
             HorizontalDivider(color = LXBorder.copy(alpha = 0.5f), thickness = 0.5.dp)
 
@@ -182,42 +158,15 @@ fun GamePlatformsSubMenu(
         }
 
         // Search Bar for Platforms
-        OutlinedTextField(
+        com.lx.tracklist.ui.components.LXSearchField(
             value = searchQuery,
             onValueChange = { searchQuery = it },
-            placeholder = {
-                Text(
-                    text = if (umbrellaOnly) {
-                        "Filter platforms (PC, PlayStation, Xbox, Switch...)"
-                    } else {
-                        "Search platforms (e.g. PC, Switch, PS5, Xbox)..."
-                    },
-                    color = LXTextSecondary,
-                    fontSize = 13.sp
-                )
+            placeholder = if (umbrellaOnly) {
+                "Filter platforms (PC, PlayStation, Xbox, Switch...)"
+            } else {
+                "Search platforms (e.g. PC, Switch, PS5, Xbox)..."
             },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-            leadingIcon = {
-                Icon(Icons.Default.Search, contentDescription = null, tint = LXTextSecondary, modifier = Modifier.size(18.dp))
-            },
-            trailingIcon = {
-                if (searchQuery.isNotBlank()) {
-                    IconButton(onClick = { searchQuery = "" }) {
-                        Icon(Icons.Default.Close, contentDescription = "Clear", tint = LXTextSecondary, modifier = Modifier.size(16.dp))
-                    }
-                }
-            },
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = LXPrimaryGreen,
-                unfocusedBorderColor = LXBorder,
-                focusedTextColor = LXTextPrimary,
-                unfocusedTextColor = LXTextPrimary,
-                cursorColor = LXPrimaryGreen
-            ),
-            shape = RoundedCornerShape(10.dp),
-            singleLine = true
+            modifier = Modifier.fillMaxWidth()
         )
 
         // Filtered Platforms
@@ -283,7 +232,7 @@ fun GamePlatformsSubMenu(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Text(text = "🎮", fontSize = 22.sp)
+                        Text(text = "🎮", style = MaterialTheme.typography.headlineSmall)
                         Column {
                             Text(
                                 text = "All Platforms",
@@ -294,7 +243,7 @@ fun GamePlatformsSubMenu(
                             )
                             Text(
                                 text = "Any platform (no platform restrictions)",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                style = MaterialTheme.typography.labelMedium,
                                 color = LXTextSecondary
                             )
                         }
@@ -391,19 +340,11 @@ fun GamePlatformsSubMenu(
                 .fillMaxWidth()
                 .height(48.dp)
         ) {
-            val doneLabel = when {
-                !hasPlatforms -> "Done (All Platforms)"
-                includedPlatforms.isNotEmpty() && excludedPlatforms.isNotEmpty() ->
-                    "Done (${includedPlatforms.size} inc (OR) • ${excludedPlatforms.size} exc)"
-                includedPlatforms.isNotEmpty() ->
-                    "Done (${includedPlatforms.size} Platforms - OR)"
-                else ->
-                    "Done (${excludedPlatforms.size} Excluded)"
-            }
+            val doneLabel = formatFilterDoneLabel(includedPlatforms.size, excludedPlatforms.size)
             Text(
                 text = doneLabel,
                 fontWeight = FontWeight.Bold,
-                color = Color.Black
+                color = com.lx.tracklist.ui.theme.LXOnAccent
             )
         }
 
@@ -425,7 +366,7 @@ internal fun PlatformSelectRow(
             .background(
                 when (state) {
                     TagSelectionState.INCLUDED -> LXPrimaryGreen.copy(alpha = 0.12f)
-                    TagSelectionState.EXCLUDED -> Color(0xFFEF4444).copy(alpha = 0.12f)
+                    TagSelectionState.EXCLUDED -> com.lx.tracklist.ui.theme.LXErrorRed.copy(alpha = 0.12f)
                     TagSelectionState.UNSELECTED -> LXSurfaceElevated
                 }
             )
@@ -433,7 +374,7 @@ internal fun PlatformSelectRow(
                 width = if (state != TagSelectionState.UNSELECTED) 1.dp else 0.5.dp,
                 color = when (state) {
                     TagSelectionState.INCLUDED -> LXPrimaryGreen.copy(alpha = 0.6f)
-                    TagSelectionState.EXCLUDED -> Color(0xFFEF4444).copy(alpha = 0.6f)
+                    TagSelectionState.EXCLUDED -> com.lx.tracklist.ui.theme.LXErrorRed.copy(alpha = 0.6f)
                     TagSelectionState.UNSELECTED -> LXBorder
                 },
                 shape = RoundedCornerShape(8.dp)
@@ -452,7 +393,7 @@ internal fun PlatformSelectRow(
 
             Text(
                 text = platform.iconEmoji,
-                fontSize = 16.sp
+                style = MaterialTheme.typography.titleMedium
             )
 
             Text(
@@ -462,7 +403,7 @@ internal fun PlatformSelectRow(
                 ),
                 color = when (state) {
                     TagSelectionState.INCLUDED -> LXPrimaryGreen
-                    TagSelectionState.EXCLUDED -> Color(0xFFEF4444)
+                    TagSelectionState.EXCLUDED -> com.lx.tracklist.ui.theme.LXErrorRed
                     TagSelectionState.UNSELECTED -> LXTextPrimary
                 }
             )
@@ -481,8 +422,8 @@ internal fun PlatformSelectRow(
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
-                            text = "Included (OR)",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                            text = "Included",
+                            style = MaterialTheme.typography.badge,
                             color = LXPrimaryGreen
                         )
                     }
@@ -491,20 +432,20 @@ internal fun PlatformSelectRow(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
-                            .background(Color(0xFFEF4444).copy(alpha = 0.2f))
+                            .background(com.lx.tracklist.ui.theme.LXErrorRed.copy(alpha = 0.2f))
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = "Excluded",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                            color = Color(0xFFEF4444)
+                            style = MaterialTheme.typography.badge,
+                            color = com.lx.tracklist.ui.theme.LXErrorRed
                         )
                     }
                 }
                 TagSelectionState.UNSELECTED -> {
                     Text(
                         text = platform.category,
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        style = MaterialTheme.typography.labelSmall,
                         color = LXTextSecondary.copy(alpha = 0.7f)
                     )
                 }

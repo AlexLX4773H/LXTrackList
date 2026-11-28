@@ -39,10 +39,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tv
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.FloatingActionButton
@@ -55,6 +56,8 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.lx.tracklist.ui.components.ThemedFloatingActionButton
@@ -87,9 +90,13 @@ import com.lx.tracklist.data.model.SubCategory
 import com.lx.tracklist.data.model.effectiveMediaTypeFor
 import com.lx.tracklist.ui.components.AddRelatedToLibraryDialog
 import com.lx.tracklist.ui.components.CategorySelectorSheet
+import com.lx.tracklist.ui.components.ChangeStatusOnIncrementDialog
+import com.lx.tracklist.ui.components.LXConfirmDialog
+import com.lx.tracklist.ui.components.LXDialog
 import com.lx.tracklist.ui.components.MediaCard
 import com.lx.tracklist.ui.components.StatusFilterTabs
 import com.lx.tracklist.ui.components.TopNavBar
+import com.lx.tracklist.ui.components.getCategoryIcon
 import com.lx.tracklist.ui.theme.LXBackgroundBlack
 import com.lx.tracklist.ui.theme.LXBorder
 import com.lx.tracklist.ui.theme.LXErrorRed
@@ -98,14 +105,26 @@ import com.lx.tracklist.ui.theme.LXSurfaceBlack
 import com.lx.tracklist.ui.theme.LXSurfaceElevated
 import com.lx.tracklist.ui.theme.LXTextPrimary
 import com.lx.tracklist.ui.theme.LXTextSecondary
+import com.lx.tracklist.ui.theme.LocalLXColors
 import com.lx.tracklist.ui.theme.ThemeManager
 import com.lx.tracklist.ui.theme.parseHexColor
 import kotlinx.coroutines.launch
 
 private sealed interface HomeTab {
-    data object All : HomeTab
-    data class Status(val status: MediaStatus) : HomeTab
-    data class SubCat(val subCategory: SubCategory) : HomeTab
+    fun stableKey(): String
+    fun pagerKey(categoryKey: String): String = "${categoryKey}_${stableKey()}"
+
+    data object All : HomeTab {
+        override fun stableKey(): String = "all"
+    }
+
+    data class Status(val status: MediaStatus) : HomeTab {
+        override fun stableKey(): String = "status_${status.name}"
+    }
+
+    data class SubCat(val subCategory: SubCategory) : HomeTab {
+        override fun stableKey(): String = "subcat_${subCategory.name.trim().lowercase()}"
+    }
 }
 
 @Composable
@@ -120,6 +139,7 @@ fun HomeScreen(
     val configuration = LocalConfiguration.current
     val isTablet = configuration.screenWidthDp >= 600
     var subCategoryToDelete by remember { mutableStateOf<SubCategory?>(null) }
+    var entryToChangeStatusOnIncrement by remember { mutableStateOf<MediaEntry?>(null) }
     var relatedItemToAdd by remember { mutableStateOf<RelatedMediaItem?>(null) }
     var isAddingRelated by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
@@ -207,9 +227,12 @@ fun HomeScreen(
         }
     }
 
+    val snackbarHostState = remember { SnackbarHostState() }
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = if (ThemeManager.effectiveBackgroundImage != null) Color.Transparent else LXBackgroundBlack,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         contentWindowInsets = if (isTablet) ScaffoldDefaults.contentWindowInsets else WindowInsets(0, 0, 0, 0),
         topBar = {
             Column {
@@ -287,9 +310,10 @@ fun HomeScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
+            val activeCategoryKey = state.selectedCustomCategory ?: state.selectedCategory.name
             HorizontalPager(
                 state = pagerState,
-                key = { page -> homeTabs.getOrNull(page)?.hashCode() ?: page },
+                key = { page -> homeTabs.getOrNull(page)?.pagerKey(activeCategoryKey) ?: "${activeCategoryKey}_page_$page" },
                 modifier = Modifier.fillMaxSize(),
                 userScrollEnabled = state.isSwipeToSwitchTabsEnabled
             ) { pageIndex ->
@@ -304,11 +328,7 @@ fun HomeScreen(
                     }
                 }
 
-                val tabKey = when (tab) {
-                    is HomeTab.All -> "all"
-                    is HomeTab.Status -> "status_${tab.status.name}"
-                    is HomeTab.SubCat -> "subcat_${tab.subCategory.id}"
-                }
+                val tabKey = tab.stableKey()
                 val gridState = rememberSaveable(
                     state.selectedCategory,
                     state.selectedCustomCategory,
@@ -319,14 +339,17 @@ fun HomeScreen(
                 }
 
                 if (pageEntries.isEmpty()) {
-                    val emptyLabel = when (tab) {
-                        is HomeTab.All -> state.selectedCustomCategory ?: state.selectedCategory.displayName
-                        is HomeTab.Status -> "${tab.status.getDisplayLabel(state.selectedCategory)} ${state.selectedCustomCategory ?: state.selectedCategory.displayName}"
-                        is HomeTab.SubCat -> tab.subCategory.name
-                    }
+                    val emptyMediaType = state.selectedCustomCategory?.let {
+                        state.customCategories.effectiveMediaTypeFor(it)
+                    } ?: state.selectedCategory
+                    val emptyCategoryName = state.selectedCustomCategory ?: state.selectedCategory.displayName
                     EmptyState(
-                        categoryName = emptyLabel,
-                        searchQuery = state.searchQuery
+                        categoryName = emptyCategoryName,
+                        mediaType = emptyMediaType,
+                        statusLabel = (tab as? HomeTab.Status)?.status?.getDisplayLabel(emptyMediaType),
+                        subCategoryName = (tab as? HomeTab.SubCat)?.subCategory?.name,
+                        searchQuery = state.searchQuery,
+                        onClearSearch = { viewModel.setSearchQuery("") }
                     )
                 } else {
                     LazyVerticalGrid(
@@ -344,7 +367,13 @@ fun HomeScreen(
                             MediaCard(
                                 entry = entry,
                                 onClick = { onEntryClick(entry.id) },
-                                onIncrement = { viewModel.incrementProgress(entry) },
+                                onIncrement = {
+                                    if (entry.shouldPromptStatusOnIncrement()) {
+                                        entryToChangeStatusOnIncrement = entry
+                                    } else {
+                                        viewModel.incrementProgress(entry)
+                                    }
+                                },
                                 onToggleFavorite = { viewModel.toggleFavorite(entry) },
                                 onDelete = { viewModel.deleteEntry(entry) },
                                 onEdit = { onEditEntry(entry.id) },
@@ -371,7 +400,13 @@ fun HomeScreen(
                                 coroutineScope.launch {
                                     try {
                                         viewModel.addRelatedToLibrary(item, status, context)
-                                        relatedItemToAdd = null
+                                            .onSuccess {
+                                                relatedItemToAdd = null
+                                                snackbarHostState.showSnackbar("Added to ${item.mediaType.displayName}")
+                                            }
+                                            .onFailure { err ->
+                                                snackbarHostState.showSnackbar("Couldn't add: ${err.message ?: "Unknown error"}")
+                                            }
                                     } finally {
                                         isAddingRelated = false
                                     }
@@ -403,6 +438,7 @@ fun HomeScreen(
             if (state.isAddSubCategoryDialogOpen) {
                 AddSubCategoryDialog(
                     categoryName = state.selectedCustomCategory ?: state.selectedCategory.displayName,
+                    mediaType = resolveHomeActiveCategory(state.customCategories, state.selectedCustomCategory, state.selectedCategory),
                     onConfirm = { name, color -> viewModel.addSubCategory(name, color) },
                     onDismiss = { viewModel.setAddSubCategoryDialogOpen(false) }
                 )
@@ -430,35 +466,117 @@ fun HomeScreen(
             }
 
             subCategoryToDelete?.let { subCat ->
-                AlertDialog(
-                    onDismissRequest = { subCategoryToDelete = null },
-                    title = {
-                        Text("Delete Sub Category", color = LXTextPrimary, fontWeight = FontWeight.Bold)
-                    },
-                    text = {
-                        Text(
-                            text = "Delete \"${subCat.name}\" from ${state.selectedCustomCategory ?: state.selectedCategory.displayName}?",
-                            color = LXTextSecondary
-                        )
-                    },
-                    confirmButton = {
-                        Button(
-                            onClick = {
-                                viewModel.deleteSubCategory(subCat)
-                                subCategoryToDelete = null
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = LXErrorRed, contentColor = Color.White),
-                            shape = RoundedCornerShape(8.dp)
-                        ) {
-                            Text("Delete", fontWeight = FontWeight.Bold)
+                val colors = LocalLXColors.current
+                val catLabel = state.selectedCustomCategory ?: state.selectedCategory.displayName
+                val entryCount = state.categoryEntries.count {
+                    it.subCategory.equals(subCat.name, ignoreCase = true)
+                }
+                if (entryCount == 0) {
+                    LXConfirmDialog(
+                        title = "Delete Subcategory?",
+                        message = "Delete \"${subCat.name}\" from $catLabel?",
+                        confirmText = "Delete",
+                        onConfirm = {
+                            viewModel.deleteSubCategory(subCat, clearFromEntries = false)
+                            subCategoryToDelete = null
+                        },
+                        onDismiss = { subCategoryToDelete = null },
+                        destructive = true
+                    )
+                } else {
+                    var clearFromEntries by remember(subCat) { mutableStateOf(true) }
+                    LXDialog(
+                        onDismissRequest = { subCategoryToDelete = null },
+                        title = {
+                            Text(
+                                text = "Delete Subcategory?",
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                color = colors.textPrimary
+                            )
+                        },
+                        text = {
+                            Column(
+                                modifier = Modifier.verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = "Delete \"${subCat.name}\" from $catLabel? $entryCount ${if (entryCount == 1) "entry currently uses" else "entries currently use"} this subcategory.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.textSecondary
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { clearFromEntries = !clearFromEntries }
+                                        .padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = clearFromEntries,
+                                        onCheckedChange = { clearFromEntries = it },
+                                        colors = CheckboxDefaults.colors(
+                                            checkedColor = colors.error,
+                                            uncheckedColor = colors.textSecondary,
+                                            checkmarkColor = com.lx.tracklist.ui.theme.contrastTextOn(colors.error)
+                                        )
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Column {
+                                        Text(
+                                            text = "Also clear \"${subCat.name}\" from $entryCount ${if (entryCount == 1) "entry" else "entries"}",
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
+                                            color = colors.textPrimary
+                                        )
+                                        Text(
+                                            text = if (clearFromEntries) {
+                                                "Removes the tab and clears its subcategory label."
+                                            } else {
+                                                "Removes saved tab settings; entries keep an auto-tab."
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = colors.textSecondary
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { subCategoryToDelete = null }) {
+                                Text("Cancel", color = colors.textSecondary)
+                            }
+                        },
+                        confirmButton = {
+                            Button(
+                                onClick = {
+                                    viewModel.deleteSubCategory(subCat, clearFromEntries = clearFromEntries)
+                                    subCategoryToDelete = null
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = colors.error,
+                                    contentColor = com.lx.tracklist.ui.theme.contrastTextOn(colors.error)
+                                )
+                            ) {
+                                Text("Delete", fontWeight = FontWeight.Bold)
+                            }
                         }
+                    )
+                }
+            }
+
+            entryToChangeStatusOnIncrement?.let { targetEntry ->
+                ChangeStatusOnIncrementDialog(
+                    entry = targetEntry,
+                    onChangeStatus = {
+                        entryToChangeStatusOnIncrement = null
+                        viewModel.incrementProgress(targetEntry, andChangeStatusTo = MediaStatus.WATCHING)
                     },
-                    dismissButton = {
-                        TextButton(onClick = { subCategoryToDelete = null }) {
-                            Text("Cancel", color = LXTextSecondary)
-                        }
+                    onKeepPlanStatus = {
+                        entryToChangeStatusOnIncrement = null
+                        viewModel.incrementProgress(targetEntry)
                     },
-                    containerColor = LXSurfaceElevated
+                    onDismiss = { entryToChangeStatusOnIncrement = null }
                 )
             }
         }
@@ -468,6 +586,7 @@ fun HomeScreen(
 @Composable
 fun AddSubCategoryDialog(
     categoryName: String,
+    mediaType: MediaType = MediaType.ANIME,
     onConfirm: (String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -475,26 +594,28 @@ fun AddSubCategoryDialog(
     val colorOptions = listOf("#A7EF60", "#4DA8DA", "#BB86FC", "#FF7597", "#FFD700", "#00E5FF", "#FF8A65")
     var selectedColor by remember { mutableStateOf(colorOptions.first()) }
 
-    AlertDialog(
+    LXDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "New Sub Category for $categoryName",
+                text = "New Subcategory for $categoryName",
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                color = LXTextPrimary
+                color = LXTextPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Sub Category Name",
+                    text = "Subcategory Name",
                     style = MaterialTheme.typography.labelMedium,
                     color = LXTextSecondary
                 )
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    placeholder = { Text("e.g. Favorites, Shounen, Isekai...", color = LXTextSecondary) },
+                    placeholder = { Text(mediaType.subcategoryPlaceholderExample(categoryName), color = LXTextSecondary) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -522,14 +643,14 @@ fun AddSubCategoryDialog(
                                 .background(color)
                                 .border(
                                     width = if (isChosen) 3.dp else 1.dp,
-                                    color = if (isChosen) Color.White else Color.Transparent,
+                                    color = if (isChosen) LXTextPrimary else Color.Transparent,
                                     shape = CircleShape
                                 )
                                 .clickable { selectedColor = hex },
                             contentAlignment = Alignment.Center
                         ) {
                             if (isChosen) {
-                                Icon(Icons.Default.Check, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Check, contentDescription = null, tint = com.lx.tracklist.ui.theme.contrastTextOn(color), modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -544,26 +665,79 @@ fun AddSubCategoryDialog(
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen, contentColor = LXBackgroundBlack),
-                shape = RoundedCornerShape(8.dp)
+                shape = RoundedCornerShape(10.dp)
             ) {
-                Text("Add Sub Category", fontWeight = FontWeight.Bold)
+                Text("Add Subcategory", fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text("Cancel", color = LXTextSecondary)
             }
-        },
-        containerColor = LXSurfaceElevated
+        }
     )
+}
+
+/** Empty-state title, helper subtitle, and clear-search visibility for [EmptyState]. */
+internal data class HomeEmptyStateCopy(
+    val title: String,
+    val subtitle: String?,
+    val showClearSearch: Boolean
+)
+
+/**
+ * Formats WRD-15 Home empty-state copy: `No <Category> in “<Status>” yet` for empty status tabs
+ * and `No results for “<query>”` without misleading create/import copy when searching.
+ */
+internal fun resolveHomeEmptyStateCopy(
+    categoryName: String,
+    statusLabel: String?,
+    subCategoryName: String?,
+    searchQuery: String
+): HomeEmptyStateCopy {
+    val trimmed = searchQuery.trim()
+    return when {
+        trimmed.isNotEmpty() -> HomeEmptyStateCopy(
+            title = "No results for \u201C$trimmed\u201D",
+            subtitle = null,
+            showClearSearch = true
+        )
+        statusLabel != null -> HomeEmptyStateCopy(
+            title = "No $categoryName in \u201C$statusLabel\u201D yet",
+            subtitle = "Tap + to create an entry or import from Settings",
+            showClearSearch = false
+        )
+        subCategoryName != null -> HomeEmptyStateCopy(
+            title = "No $categoryName in \u201C$subCategoryName\u201D yet",
+            subtitle = "Tap + to create an entry or import from Settings",
+            showClearSearch = false
+        )
+        else -> HomeEmptyStateCopy(
+            title = "No $categoryName entries yet",
+            subtitle = "Tap + to create an entry or import from Settings",
+            showClearSearch = false
+        )
+    }
 }
 
 @Composable
 private fun EmptyState(
     categoryName: String,
+    mediaType: MediaType,
+    statusLabel: String?,
+    subCategoryName: String?,
     searchQuery: String,
+    onClearSearch: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val copy = remember(categoryName, statusLabel, subCategoryName, searchQuery) {
+        resolveHomeEmptyStateCopy(
+            categoryName = categoryName,
+            statusLabel = statusLabel,
+            subCategoryName = subCategoryName,
+            searchQuery = searchQuery
+        )
+    }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -572,23 +746,35 @@ private fun EmptyState(
         verticalArrangement = Arrangement.Center
     ) {
         Icon(
-            imageVector = Icons.Default.Tv,
+            imageVector = if (copy.showClearSearch) Icons.Default.Search else getCategoryIcon(mediaType),
             contentDescription = null,
             tint = LXTextSecondary.copy(alpha = 0.4f),
             modifier = Modifier.size(64.dp)
         )
         Spacer(modifier = Modifier.height(16.dp))
         Text(
-            text = if (searchQuery.isNotBlank()) "No matches found for \"$searchQuery\"" else "No $categoryName entries yet",
+            text = copy.title,
             style = MaterialTheme.typography.titleMedium,
             color = LXTextSecondary
         )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = "Tap + to create an entry or import from Settings",
-            style = MaterialTheme.typography.bodySmall,
-            color = LXTextSecondary.copy(alpha = 0.7f)
-        )
+        if (copy.subtitle != null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = copy.subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = LXTextSecondary.copy(alpha = 0.7f)
+            )
+        }
+        if (copy.showClearSearch) {
+            Spacer(modifier = Modifier.height(12.dp))
+            Button(
+                onClick = onClearSearch,
+                colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen, contentColor = LXBackgroundBlack),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text("Clear Search", fontWeight = FontWeight.Bold)
+            }
+        }
     }
 }
 
@@ -611,7 +797,7 @@ fun HomeRefreshDialog(
     onDismiss: () -> Unit
 ) {
     if (isSyncRunning) {
-        AlertDialog(
+        LXDialog(
             onDismissRequest = onDismiss,
             icon = {
                 val infiniteTransition = rememberInfiniteTransition(label = "dialogSyncSpin")
@@ -694,7 +880,7 @@ fun HomeRefreshDialog(
                         onDismiss()
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = LXErrorRed.copy(alpha = 0.2f), contentColor = LXErrorRed),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(10.dp)
                 ) {
                     Text("Cancel Sync", fontWeight = FontWeight.SemiBold)
                 }
@@ -703,29 +889,41 @@ fun HomeRefreshDialog(
                 TextButton(onClick = onDismiss) {
                     Text("Close", color = LXTextSecondary)
                 }
-            },
-            containerColor = LXSurfaceElevated,
-            shape = RoundedCornerShape(16.dp)
+            }
         )
         return
     }
 
+    val dialogCopy = remember(
+        categoryName,
+        selectedMediaType,
+        selectedSubCategory,
+        selectedStatus,
+        currentTabCount,
+        airingCount
+    ) {
+        resolveHomeRefreshDialogCopy(
+            categoryName = categoryName,
+            selectedMediaType = selectedMediaType,
+            selectedSubCategory = selectedSubCategory,
+            selectedStatus = selectedStatus,
+            currentTabCount = currentTabCount,
+            airingCount = airingCount
+        )
+    }
+
     var selectedScope by remember {
         mutableStateOf(
-            if (currentTabCount > 0) HomeRefreshScope.CURRENT_VIEW
-            else if (airingCount > 0) HomeRefreshScope.AIRING_ONLY
-            else HomeRefreshScope.CURRENT_CATEGORY
+            when {
+                currentTabCount > 0 -> HomeRefreshScope.CURRENT_VIEW
+                dialogCopy.ongoingOptionTitle != null && airingCount > 0 -> HomeRefreshScope.AIRING_ONLY
+                else -> HomeRefreshScope.CURRENT_CATEGORY
+            }
         )
     }
     var forceRefresh by remember { mutableStateOf(false) }
 
-    val tabTitle = when {
-        selectedSubCategory != null -> "Subcategory: $selectedSubCategory"
-        selectedStatus != null -> "Tab: ${selectedMediaType?.let { selectedStatus.getDisplayLabel(it) } ?: selectedStatus.getNeutralLabel()}"
-        else -> "Current Tab"
-    }
-
-    AlertDialog(
+    LXDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(
@@ -739,7 +937,7 @@ fun HomeRefreshDialog(
                     modifier = Modifier.size(24.dp)
                 )
                 Text(
-                    text = "Refresh Aired Episodes",
+                    text = dialogCopy.title,
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                     color = LXTextPrimary
                 )
@@ -760,21 +958,25 @@ fun HomeRefreshDialog(
 
                 // Option 1: Current View (Tab / Subcategory)
                 RefreshOptionCard(
-                    title = "$tabTitle ($currentTabCount)",
-                    subtitle = "Refresh aired episodes & status for items in this view",
+                    title = dialogCopy.tabOptionTitle,
+                    subtitle = dialogCopy.tabOptionSubtitle,
                     selected = selectedScope == HomeRefreshScope.CURRENT_VIEW,
                     enabled = currentTabCount > 0,
                     onClick = { selectedScope = HomeRefreshScope.CURRENT_VIEW }
                 )
 
-                // Option 2: Airing / Ongoing only in category
-                RefreshOptionCard(
-                    title = "Airing / Ongoing $categoryName ($airingCount)",
-                    subtitle = "Fast update for newly released episodes & schedule",
-                    selected = selectedScope == HomeRefreshScope.AIRING_ONLY,
-                    enabled = airingCount > 0,
-                    onClick = { selectedScope = HomeRefreshScope.AIRING_ONLY }
-                )
+                // Option 2: Ongoing (Airing / Publishing) only in categories that support ongoing status
+                val ongoingTitle = dialogCopy.ongoingOptionTitle
+                val ongoingSubtitle = dialogCopy.ongoingOptionSubtitle
+                if (ongoingTitle != null && ongoingSubtitle != null) {
+                    RefreshOptionCard(
+                        title = ongoingTitle,
+                        subtitle = ongoingSubtitle,
+                        selected = selectedScope == HomeRefreshScope.AIRING_ONLY,
+                        enabled = airingCount > 0,
+                        onClick = { selectedScope = HomeRefreshScope.AIRING_ONLY }
+                    )
+                }
 
                 // Option 3: Entire category
                 RefreshOptionCard(
@@ -844,7 +1046,7 @@ fun HomeRefreshDialog(
                 },
                 enabled = count > 0,
                 colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen, contentColor = LXBackgroundBlack),
-                shape = RoundedCornerShape(8.dp)
+                shape = RoundedCornerShape(10.dp)
             ) {
                 Text(
                     text = if (count > 0) "Refresh ($count)" else "Refresh",
@@ -856,9 +1058,7 @@ fun HomeRefreshDialog(
             TextButton(onClick = onDismiss) {
                 Text("Cancel", color = LXTextSecondary)
             }
-        },
-        containerColor = LXSurfaceElevated,
-        shape = RoundedCornerShape(16.dp)
+        }
     )
 }
 
@@ -907,4 +1107,56 @@ private fun RefreshOptionCard(
             )
         }
     }
+}
+
+/** Category-aware display strings for [HomeRefreshDialog]. */
+internal data class HomeRefreshDialogCopy(
+    val title: String = "Refresh Metadata",
+    val tabOptionTitle: String,
+    val tabOptionSubtitle: String,
+    val ongoingOptionTitle: String?,
+    val ongoingOptionSubtitle: String?
+)
+
+/**
+ * Resolves WRD-14 wording for [HomeRefreshDialog], hiding the ongoing option when
+ * [selectedMediaType] does not support ongoing tracking (`ongoingBadge() == null`).
+ */
+internal fun resolveHomeRefreshDialogCopy(
+    categoryName: String,
+    selectedMediaType: MediaType?,
+    selectedSubCategory: String?,
+    selectedStatus: MediaStatus?,
+    currentTabCount: Int,
+    airingCount: Int
+): HomeRefreshDialogCopy {
+    val tabTitle = when {
+        selectedSubCategory != null -> "Subcategory: $selectedSubCategory"
+        selectedStatus != null ->
+            "Tab: ${selectedMediaType?.let { selectedStatus.getDisplayLabel(it) } ?: selectedStatus.getNeutralLabel()}"
+        else -> "Current Tab"
+    }
+    val hasOngoing = selectedMediaType?.ongoingBadge() != null
+    val ongoingLabel = selectedMediaType?.ongoingLabel()
+    val ongoingTitle = if (hasOngoing && ongoingLabel != null) {
+        "$ongoingLabel $categoryName ($airingCount)"
+    } else {
+        null
+    }
+    val ongoingSubtitle = when (selectedMediaType) {
+        MediaType.ANIME, MediaType.SHOW -> "Fast update for newly aired episodes & schedule"
+        MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> "Fast update for newly published chapters & release status"
+        else -> null
+    }
+    val tabSubtitle = when (selectedMediaType) {
+        MediaType.ANIME, MediaType.SHOW -> "Refresh metadata, episode counts & status for items in this view"
+        MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> "Refresh metadata, chapter counts & status for items in this view"
+        else -> "Refresh metadata & release details for items in this view"
+    }
+    return HomeRefreshDialogCopy(
+        tabOptionTitle = "$tabTitle ($currentTabCount)",
+        tabOptionSubtitle = tabSubtitle,
+        ongoingOptionTitle = ongoingTitle,
+        ongoingOptionSubtitle = ongoingSubtitle
+    )
 }

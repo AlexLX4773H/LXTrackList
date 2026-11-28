@@ -1,6 +1,8 @@
 package com.lx.tracklist.ui.components
 
 import com.lx.tracklist.data.model.MediaType
+import com.lx.tracklist.ui.theme.badge
+import com.lx.tracklist.ui.theme.caption
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -39,6 +42,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -228,7 +232,7 @@ fun MediaCard(
                                 .width(insets.thumbnailWidth)
                                 .height(insets.thumbnailHeight)
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFF1E1E1E))
+                                .background(com.lx.tracklist.ui.theme.LXSurfaceVariant)
                                 .then(
                                     if (insets.thumbnailBorderWidth > 0.dp) {
                                         Modifier.border(insets.thumbnailBorderWidth, insets.thumbnailBorderColor, RoundedCornerShape(6.dp))
@@ -284,7 +288,7 @@ fun MediaCard(
                             ) {
                                 Text(
                                     text = entry.title,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold, fontSize = 13.5.sp),
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                                     color = colors.textPrimary,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -294,7 +298,9 @@ fun MediaCard(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     IconButton(
                                         onClick = onToggleFavorite,
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .size(24.dp)
                                     ) {
                                         if (isBeyond) {
                                             Image(
@@ -333,7 +339,9 @@ fun MediaCard(
                                     Box {
                                         IconButton(
                                             onClick = { showMenu = true },
-                                            modifier = Modifier.size(24.dp)
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .size(24.dp)
                                         ) {
                                             if (isBeyond) {
                                                 Image(
@@ -415,11 +423,11 @@ fun MediaCard(
                                 !entry.creator.isNullOrBlank() -> "${entry.getCreatorRoleLabel()}: ${entry.creator}"
                                 !entry.alternateTitle.isNullOrBlank() -> entry.getAlternateTitles().joinToString(" • ")
                                 dateInfo.isNotBlank() -> dateInfo
-                                else -> entry.mediaType.displayName
+                                else -> entry.singleItemCategoryLabel()
                             }
                             Text(
                                 text = subtitleText,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.5.sp),
+                                style = MaterialTheme.typography.caption,
                                 color = colors.textSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -436,8 +444,13 @@ fun MediaCard(
                             ) {
                                 Text(
                                     text = entry.displayProgress,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold),
-                                    color = colors.primary
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = colors.primary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier
+                                        .weight(1f, fill = false)
+                                        .padding(end = 6.dp)
                                 )
 
                                 Row(
@@ -452,14 +465,14 @@ fun MediaCard(
                                             val extra = if (platforms.size > 2) " +${platforms.size - 2}" else ""
                                             Text(
                                                 text = "🎮 $firstTwo$extra",
-                                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                                style = MaterialTheme.typography.badge,
                                                 color = colors.primary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
                                                 modifier = Modifier
                                                     .weight(1f, fill = false)
                                                     .background(colors.primary.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
-                                                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                                             )
                                         }
                                     }
@@ -467,14 +480,14 @@ fun MediaCard(
                                     if (entry.mediaType == MediaType.MUSIC && !entry.movieSeriesName.isNullOrBlank()) {
                                         Text(
                                             text = "💿 ${entry.movieSeriesName}",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                            style = MaterialTheme.typography.badge,
                                             color = colors.primary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier
                                                 .weight(1f, fill = false)
                                                 .background(colors.primary.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
-                                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
                                     }
 
@@ -488,51 +501,56 @@ fun MediaCard(
                                         }
                                         Text(
                                             text = entry.customCategory,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                            style = MaterialTheme.typography.badge,
                                             color = customAccent,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier
+                                                .widthIn(max = 120.dp)
                                                 .background(customAccent.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
-                                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
                                     }
 
                                     if (entry.isNotYetAiredOrPublished) {
-                                        val nyaLabel = if (entry.mediaType == MediaType.GAME) "UNRELEASED" else if (entry.mediaType.isWatchType) "NYA" else "NYP"
+                                        val nyaLabel = entry.mediaType.unreleasedBadge()
                                         Text(
                                             text = nyaLabel,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                                            color = androidx.compose.ui.graphics.Color(0xFFF59E0B),
+                                            style = MaterialTheme.typography.badge,
+                                            color = com.lx.tracklist.ui.theme.LXWarningAmber,
                                             maxLines = 1,
                                             softWrap = false,
                                             modifier = Modifier
-                                                .background(androidx.compose.ui.graphics.Color(0xFFF59E0B).copy(alpha = 0.15f), RoundedCornerShape(4.dp))
-                                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                                                .background(com.lx.tracklist.ui.theme.LXWarningAmber.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
                                     } else if (entry.isAiring) {
-                                        val airingLabel = if (entry.mediaType.isWatchType) "AIRING" else "PUBLISHING"
-                                        Text(
-                                            text = airingLabel,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                                            color = colors.airingBlue,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            modifier = Modifier
-                                                .background(colors.airingBlue.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
-                                                .padding(horizontal = 5.dp, vertical = 2.dp)
-                                        )
+                                        entry.mediaType.ongoingBadge()?.let { airingLabel ->
+                                            Text(
+                                                text = airingLabel,
+                                                style = MaterialTheme.typography.badge,
+                                                color = colors.airingBlue,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                modifier = Modifier
+                                                    .background(colors.airingBlue.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
                                     }
 
                                     if (entry.isRewatching) {
-                                        val rewatchText = if (entry.mediaType.isPlayType) "REPLAYING" else "REWATCHING"
+                                        val rewatchText = entry.mediaType.repeatingLabel().uppercase()
                                         Text(
                                             text = rewatchText,
-                                            style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                            style = MaterialTheme.typography.badge,
                                             color = colors.primary,
                                             maxLines = 1,
                                             softWrap = false,
                                             modifier = Modifier
                                                 .background(colors.primary.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
-                                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
                                     }
 
@@ -541,7 +559,7 @@ fun MediaCard(
                                             verticalAlignment = Alignment.CenterVertically,
                                             modifier = Modifier
                                                 .background(colors.scoreGold.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
-                                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Star,
@@ -552,7 +570,7 @@ fun MediaCard(
                                             Spacer(modifier = Modifier.width(2.dp))
                                             Text(
                                                 text = "${entry.score}",
-                                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                                style = MaterialTheme.typography.badge,
                                                 color = colors.scoreGold,
                                                 maxLines = 1,
                                                 softWrap = false
@@ -568,7 +586,7 @@ fun MediaCard(
                                             verticalAlignment = Alignment.CenterVertically,
                                             modifier = Modifier
                                                 .background(colors.scoreGold.copy(alpha = 0.10f), RoundedCornerShape(4.dp))
-                                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                                                .padding(horizontal = 6.dp, vertical = 2.dp)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Star,
@@ -579,7 +597,7 @@ fun MediaCard(
                                             Spacer(modifier = Modifier.width(2.dp))
                                             Text(
                                                 text = scoreStr,
-                                                style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp, fontWeight = FontWeight.Normal),
+                                                style = MaterialTheme.typography.labelSmall,
                                                 color = colors.scoreGold.copy(alpha = 0.85f),
                                                 maxLines = 1,
                                                 softWrap = false
@@ -611,7 +629,7 @@ fun MediaCard(
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
                                             text = airingCardText,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Medium),
+                                            style = MaterialTheme.typography.labelSmall,
                                             color = colors.airingBlue,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -747,69 +765,88 @@ fun MediaCard(
                                     }
                                 }
 
-                                if (!isGate) {
-                                    Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                val stepContentDescription = entry.progressStepContentDescription()
 
-                                    if (isBeyond) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(24.dp)
-                                                .clickable(onClick = onIncrement),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Image(
-                                                painter = painterResource(R.drawable.theme_beyond_icon_card_star),
-                                                contentDescription = "+1 Progress",
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                    } else if (isSlime) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(24.dp)
-                                                .clickable(onClick = onIncrement),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Image(
-                                                painter = painterResource(R.drawable.theme_slime_icon_card_slime),
-                                                contentDescription = "+1 Progress",
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                    } else if (isSky) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(24.dp)
-                                                .clickable(onClick = onIncrement),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Image(
-                                                painter = painterResource(R.drawable.theme_sky_icon_plus),
-                                                contentDescription = "+1 Progress",
-                                                modifier = Modifier.size(22.dp)
-                                            )
-                                        }
-                                    } else {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(22.dp)
-                                                .clip(CircleShape)
-                                                .background(colors.primary.copy(alpha = 0.15f))
-                                                .border(1.dp, colors.primary.copy(alpha = 0.4f), CircleShape)
-                                                .clickable(onClick = onIncrement),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Add,
-                                                contentDescription = "+1 Progress",
-                                                tint = colors.primary,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                        }
+                                if (isBeyond) {
+                                    Box(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .size(24.dp)
+                                            .clickable(onClick = onIncrement),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Image(
+                                            painter = painterResource(R.drawable.theme_beyond_icon_card_star),
+                                            contentDescription = stepContentDescription,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                } else if (isSlime) {
+                                    Box(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .size(24.dp)
+                                            .clickable(onClick = onIncrement),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Image(
+                                            painter = painterResource(R.drawable.theme_slime_icon_card_slime),
+                                            contentDescription = stepContentDescription,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                } else if (isSky) {
+                                    Box(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .size(24.dp)
+                                            .clickable(onClick = onIncrement),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Image(
+                                            painter = painterResource(R.drawable.theme_sky_icon_plus),
+                                            contentDescription = stepContentDescription,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
+                                } else if (isGate) {
+                                    // Gate theme quick progress "+1" action matching Gate's angular gold-framed style (PAR-17)
+                                    Box(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .size(22.dp)
+                                            .clip(RoundedCornerShape(4.dp))
+                                            .background(colors.primary.copy(alpha = 0.16f))
+                                            .border(1.dp, colors.primary.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
+                                            .clickable(onClick = onIncrement),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Add,
+                                            contentDescription = stepContentDescription,
+                                            tint = colors.primary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
                                     }
                                 } else {
-                                    // Section 11.9: Gate theme progress bar balance spacer
-                                    Spacer(modifier = Modifier.width(30.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .size(22.dp)
+                                            .clip(CircleShape)
+                                            .background(colors.primary.copy(alpha = 0.15f))
+                                            .border(1.dp, colors.primary.copy(alpha = 0.4f), CircleShape)
+                                            .clickable(onClick = onIncrement),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Add,
+                                            contentDescription = stepContentDescription,
+                                            tint = colors.primary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -847,8 +884,7 @@ fun MediaCard(
                             Text(
                                 text = "🔗 ${correlatedRelated.size} Related:",
                                 color = colors.textSecondary,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                                fontSize = 10.sp
+                                style = MaterialTheme.typography.labelSmall
                             )
 
                             // Tracking pill
@@ -856,13 +892,12 @@ fun MediaCard(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(4.dp))
                                     .background(colors.primary.copy(alpha = 0.15f))
-                                    .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
                                 Text(
                                     text = "$trackingCount Tracking",
                                     color = colors.primary,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                    fontSize = 9.sp
+                                    style = MaterialTheme.typography.badge
                                 )
                             }
 
@@ -871,14 +906,13 @@ fun MediaCard(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(4.dp))
-                                        .background(Color(0xFFF59E0B).copy(alpha = 0.15f))
-                                        .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                        .background(com.lx.tracklist.ui.theme.LXWarningAmber.copy(alpha = 0.15f))
+                                        .padding(horizontal = 6.dp, vertical = 2.dp)
                                 ) {
                                     Text(
                                         text = "$untrackedCount Untracked",
-                                        color = Color(0xFFF59E0B),
-                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                        fontSize = 9.sp
+                                        color = com.lx.tracklist.ui.theme.LXWarningAmber,
+                                        style = MaterialTheme.typography.badge
                                     )
                                 }
                             }
@@ -887,8 +921,7 @@ fun MediaCard(
                         Text(
                             text = if (isRelatedExpanded) "Hide ▲" else "View ▼",
                             color = colors.primary,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                            fontSize = 9.5.sp
+                            style = MaterialTheme.typography.badge
                         )
                     }
 
@@ -904,9 +937,9 @@ fun MediaCard(
                                 val isItemTracking = relItem.inLibraryEntryId != null
                                 val relColor = when {
                                     relItem.relationship.contains("Sequel", ignoreCase = true) -> colors.primary
-                                    relItem.relationship.contains("Prequel", ignoreCase = true) -> Color(0xFF38BDF8)
+                                    relItem.relationship.contains("Prequel", ignoreCase = true) -> com.lx.tracklist.ui.theme.LXInfoBlue
                                     relItem.relationship.contains("Collection", ignoreCase = true) || relItem.relationship.contains("Part", ignoreCase = true) || relItem.relationship.startsWith("Track", ignoreCase = true) || relItem.relationship.contains("Album", ignoreCase = true) -> colors.scoreGold
-                                    relItem.relationship.contains("Spin", ignoreCase = true) || relItem.relationship.contains("Side", ignoreCase = true) -> Color(0xFFA78BFA)
+                                    relItem.relationship.contains("Spin", ignoreCase = true) || relItem.relationship.contains("Side", ignoreCase = true) -> com.lx.tracklist.ui.theme.LXAccent
                                     else -> colors.textSecondary
                                 }
 
@@ -937,31 +970,28 @@ fun MediaCard(
                                         ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .clip(RoundedCornerShape(3.dp))
+                                                    .clip(RoundedCornerShape(4.dp))
                                                     .background(relColor.copy(alpha = 0.15f))
-                                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
                                             ) {
                                                 Text(
                                                     text = relItem.relationship.uppercase(),
                                                     color = relColor,
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                    fontSize = 8.sp
+                                                    style = MaterialTheme.typography.badge
                                                 )
                                             }
                                             if (!relItem.releaseYear.isNullOrBlank()) {
                                                 Text(
                                                     text = relItem.releaseYear,
                                                     color = colors.textSecondary,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    fontSize = 8.5.sp
+                                                    style = MaterialTheme.typography.labelSmall
                                                 )
                                             }
                                         }
                                         Text(
                                             text = relItem.title,
                                             color = colors.textPrimary,
-                                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                            fontSize = 11.sp,
+                                            style = MaterialTheme.typography.labelMedium,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -974,7 +1004,7 @@ fun MediaCard(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(4.dp))
                                                 .background(colors.primary.copy(alpha = 0.15f))
-                                                .padding(horizontal = 6.dp, vertical = 2.5.dp),
+                                                .padding(horizontal = 6.dp, vertical = 2.dp),
                                             horizontalArrangement = Arrangement.spacedBy(3.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
@@ -987,8 +1017,7 @@ fun MediaCard(
                                             Text(
                                                 text = relItem.inLibraryStatus?.getDisplayLabel(relItem.mediaType) ?: "Tracking",
                                                 color = colors.primary,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                fontSize = 9.sp
+                                                style = MaterialTheme.typography.badge
                                             )
                                         }
                                     } else {
@@ -997,7 +1026,7 @@ fun MediaCard(
                                                 .clip(RoundedCornerShape(4.dp))
                                                 .background(colors.surfaceElevated)
                                                 .border(0.5.dp, colors.border, RoundedCornerShape(4.dp))
-                                                .padding(horizontal = 6.dp, vertical = 2.5.dp),
+                                                .padding(horizontal = 6.dp, vertical = 2.dp),
                                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
@@ -1010,8 +1039,7 @@ fun MediaCard(
                                             Text(
                                                 text = "Track",
                                                 color = colors.textPrimary,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                fontSize = 9.sp
+                                                style = MaterialTheme.typography.badge
                                             )
                                         }
                                     }
@@ -1028,9 +1056,8 @@ fun MediaCard(
 
 private fun formatDateRange(start: Long?, finish: Long?): String {
     if (start == null && finish == null) return ""
-    val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-    val startStr = start?.let { sdf.format(Date(it)) } ?: "???"
-    val finishStr = finish?.let { sdf.format(Date(it)) } ?: if (start != null) "???" else ""
+    val startStr = start?.let { com.lx.tracklist.util.DateFormats.formatIsoDateOnly(it) } ?: "???"
+    val finishStr = finish?.let { com.lx.tracklist.util.DateFormats.formatIsoDateOnly(it) } ?: if (start != null) "???" else ""
     return if (finishStr.isNotBlank()) "$startStr - $finishStr" else startStr
 }
 

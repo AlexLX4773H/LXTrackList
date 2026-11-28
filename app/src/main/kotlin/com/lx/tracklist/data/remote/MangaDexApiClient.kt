@@ -22,13 +22,12 @@ object MangaDexApiClient {
     private val gson = Gson()
     const val BASE_URL = "https://api.mangadex.org"
     const val COVERS_CDN_URL = "https://uploads.mangadex.org/covers"
-    private const val USER_AGENT = "LXTrackList/1.0 (Android; https://github.com/RyanYuuki/AnymeX)"
+    private val USER_AGENT: String get() = TmdbDnsHelper.USER_AGENT
 
-    internal var okHttpClient = OkHttpClient.Builder()
+    internal var okHttpClient = TmdbDnsHelper.newClientBuilder()
+        .addInterceptor(HostRateLimitInterceptor())
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
         .build()
 
     fun initWithDoH(context: Context) {
@@ -252,14 +251,15 @@ object MangaDexApiClient {
             ?: lastVolumeStr?.toDoubleOrNull()?.toInt()
 
         // Original language & Media Type inference
-        val originalLanguage = attributes.get("originalLanguage")?.takeIf { !it.isJsonNull }?.asString?.lowercase(Locale.ROOT)
-        val inferredType = when (originalLanguage) {
+        val rawOriginalLanguage = attributes.get("originalLanguage")?.takeIf { !it.isJsonNull }?.asString?.lowercase(Locale.ROOT)
+        val inferredType = when (rawOriginalLanguage) {
             "ko" -> "Manhwa"
             "zh", "zh-hk" -> "Manhua"
             else -> "Manga"
         }
+        val originalLanguage = com.lx.tracklist.ui.search.OriginalLanguageRegistry.normalizeToIso6391(rawOriginalLanguage)
 
-        // Release year / airedStartDate
+        // Release year / airedStartDate (JOB-12: use release year only; never fall back to DB createdAt)
         val year = attributes.get("year")?.takeIf { !it.isJsonNull }?.asInt
         val airedStartDate = if (year != null && year > 1900) {
             val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply {
@@ -268,8 +268,7 @@ object MangaDexApiClient {
             }
             cal.timeInMillis
         } else {
-            val createdAtStr = attributes.get("createdAt")?.takeIf { !it.isJsonNull }?.asString
-            JikanApiClient.parseIsoOrSimpleDate(createdAtStr)
+            null
         }
 
         // Tags

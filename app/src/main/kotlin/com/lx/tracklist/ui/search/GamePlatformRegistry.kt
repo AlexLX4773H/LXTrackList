@@ -4,7 +4,7 @@ import com.lx.tracklist.data.model.MediaEntry
 import java.util.Locale
 
 data class GamePlatformOption(
-    val id: String,                         // e.g. "PC", "Switch", "PS5", "PS4", "PS", "Xbox Series", "Xbox One", "XBox", "Android", "iOS", "Mobile", "Retro"
+    val id: String,                         // e.g. "PC", "Switch", "PS5", "PS4", "PS", "Xbox Series", "Xbox One", "Xbox", "Android", "iOS", "Mobile", "Retro"
     val displayName: String,                // e.g. "PC", "Nintendo Switch", "PlayStation 5", "PlayStation 4", "PlayStation (All)", "Xbox Series X/S", "Xbox One", "Xbox (All)", "Android", "iOS", "Mobile (All)", "Retro / Classics"
     val category: String,                   // "Popular", "PlayStation", "Xbox", "Nintendo", "Mobile", "Retro / Other"
     val iconEmoji: String,                  // "💻", "🎮", "🕹️", "📱"
@@ -154,7 +154,7 @@ object GamePlatformRegistry {
 
         // Xbox Family
         GamePlatformOption(
-            id = "XBox",
+            id = "Xbox",
             displayName = "Xbox (All)",
             category = "Xbox",
             iconEmoji = "🎮",
@@ -306,7 +306,7 @@ object GamePlatformRegistry {
 
     /**
      * Canonical umbrella options shown for Library platform filtering, matching how entries
-     * store `MediaEntry.CANONICAL_GAME_PLATFORMS` (`["PC", "PS", "XBox", "Switch", "Mobile", "Retro"]`).
+     * store `MediaEntry.CANONICAL_GAME_PLATFORMS` (`["PC", "PS", "Xbox", "Switch", "Mobile", "Retro"]`).
      */
     val LIBRARY_UMBRELLA_PLATFORMS: List<GamePlatformOption> = listOf(
         GamePlatformOption(
@@ -322,7 +322,7 @@ object GamePlatformRegistry {
             iconEmoji = "🎮"
         ),
         GamePlatformOption(
-            id = "XBox",
+            id = "Xbox",
             displayName = "Xbox",
             category = "Umbrella",
             iconEmoji = "🎮"
@@ -347,7 +347,7 @@ object GamePlatformRegistry {
         )
     )
 
-    private val FAMILY_UMBRELLA_IDS = setOf("PC", "PS", "XBox", "Mobile", "Retro")
+    private val FAMILY_UMBRELLA_IDS = setOf("PC", "PS", "Xbox", "Mobile", "Retro")
 
     fun findLibraryOption(idOrName: String?): GamePlatformOption? {
         if (idOrName.isNullOrBlank()) return null

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -56,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
+import com.lx.tracklist.ui.theme.badge
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -129,6 +132,16 @@ fun SteamGridDbPickerSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = LXSurfaceBlack,
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(vertical = 10.dp)
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(LXBorder)
+            )
+        },
         modifier = modifier
     ) {
         val maxGridHeight = (LocalConfiguration.current.screenHeightDp * 0.55f)
@@ -140,6 +153,7 @@ fun SteamGridDbPickerSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp)
                 .padding(bottom = 24.dp)
+                .navigationBarsPadding()
         ) {
             // Header
             Row(
@@ -226,7 +240,7 @@ fun SteamGridDbPickerSheet(
                             color = LXScoreGold
                         )
                         Text(
-                            text = "To browse and select custom 600×900 vertical posters, obtain a free API key at steamgriddb.com and save it in Settings → Games Metadata & Posters.",
+                            text = "To browse and select custom 600×900 vertical posters, obtain a free API key at steamgriddb.com and save it in Settings → External Sync Jobs → API Keys.",
                             style = MaterialTheme.typography.bodySmall,
                             color = LXTextSecondary,
                             textAlign = TextAlign.Center
@@ -282,14 +296,44 @@ fun SteamGridDbPickerSheet(
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Retry Search", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("Retry Search", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold))
                         }
                     }
+                }
+            } else if (posters.isEmpty() && searchQuery.isBlank()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 120.dp)
+                        .padding(vertical = 24.dp, horizontal = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "Enter a title to search SteamGridDB",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LXTextSecondary,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            } else if (posters.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 120.dp)
+                        .padding(vertical = 24.dp, horizontal = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "No posters found for \"${searchQuery.trim()}\".",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = LXTextSecondary,
+                        textAlign = TextAlign.Center
+                    )
                 }
             } else {
                 Text(
                     text = "${posters.size} posters available (600×900 vertical). Tap one to apply as cover.",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                    style = MaterialTheme.typography.labelMedium,
                     color = LXTextSecondary,
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
@@ -340,13 +384,13 @@ fun SteamGridDbPickerSheet(
                                     modifier = Modifier
                                         .align(Alignment.BottomStart)
                                         .fillMaxWidth()
-                                        .background(LXBackgroundBlack.copy(alpha = 0.75f))
+                                        .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.85f))
                                         .padding(horizontal = 4.dp, vertical = 2.dp)
                                 ) {
                                     Text(
                                         text = poster.author,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                        color = Color.White,
+                                        style = MaterialTheme.typography.badge,
+                                        color = MaterialTheme.colorScheme.onSurface,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )

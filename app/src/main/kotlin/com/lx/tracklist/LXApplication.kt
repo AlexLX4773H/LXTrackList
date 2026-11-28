@@ -44,6 +44,7 @@ class LXApplication : Application(), ImageLoaderFactory {
         com.lx.tracklist.ui.theme.ThemeManager.init(this)
         StorageHelper.init(this)
         NotificationHelper.initNotificationChannels(this)
+        TmdbDnsHelper.createDoHResolver(this)
         TmdbApiClient.initWithDoH(this)
         JikanApiClient.initWithDoH(this)
         KitsuApiClient.initWithDoH(this)
@@ -53,7 +54,7 @@ class LXApplication : Application(), ImageLoaderFactory {
     }
 
     override fun newImageLoader(): ImageLoader {
-        val dohClient = OkHttpClient.Builder()
+        val dohClient = TmdbDnsHelper.newClientBuilder()
             .dns(TmdbDnsHelper.createDoHResolver(this))
             .build()
 

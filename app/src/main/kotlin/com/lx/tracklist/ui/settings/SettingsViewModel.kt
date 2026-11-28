@@ -2,9 +2,13 @@ package com.lx.tracklist.ui.settings
 
 import android.content.Context
 import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.createSavedStateHandle
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
 import com.lx.tracklist.LXApplication
 import com.lx.tracklist.util.NotificationHelper
 import com.lx.tracklist.data.exporter.JsonExporter
@@ -22,6 +26,7 @@ import com.lx.tracklist.data.remote.AppUpdateStatus
 import com.lx.tracklist.data.remote.BookSyncManager
 import com.lx.tracklist.data.remote.JikanSyncManager
 import com.lx.tracklist.data.remote.MusicSyncManager
+import com.lx.tracklist.data.remote.SyncJob
 import com.lx.tracklist.data.remote.TachiyomiResolverManager
 import com.lx.tracklist.data.remote.TmdbSyncManager
 import com.lx.tracklist.data.model.CustomCategory
@@ -65,7 +70,9 @@ data class ImportPreviewState(
     val isImporting: Boolean = false,
     val isTachiyomiSource: Boolean = false,
     val importFavorites: Boolean = false,
-    val importParseErrors: List<String> = emptyList()
+    val importParseErrors: List<String> = emptyList(),
+    val customCategories: List<CustomCategory> = emptyList(),
+    val subCategories: List<SubCategory> = emptyList()
 ) {
     val totalCount: Int get() = allEntries.size
     val selectedCount: Int get() = allEntries.count { entry ->
@@ -266,6 +273,7 @@ data class SettingsUiState(
     val isTachiyomiImportAsFavorites: Boolean = false,
     val coverCacheSizeFormatted: String = "0 B",
     val coverCacheCount: Int = 0,
+    val isClearingCoverCache: Boolean = false,
     val isReindexingCovers: Boolean = false,
     val reindexProgress: Float = 0f,
     val reindexStatusText: String? = null,
@@ -279,10 +287,136 @@ data class SettingsUiState(
     val isMalConfigured: Boolean = false,
     val duplicateMergePreview: List<com.lx.tracklist.data.repository.DuplicateMergePair>? = null,
     val isScanningDuplicates: Boolean = false,
-    val isMergingDuplicates: Boolean = false
+    val isMergingDuplicates: Boolean = false,
+    val refetchEntryCounts: Map<SyncJob, Int> = emptyMap()
 )
 
-class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
+class SettingsViewModel(
+    private val repository: MediaRepository,
+    private val savedStateHandle: SavedStateHandle = SavedStateHandle()
+) : ViewModel() {
+
+    companion object {
+        internal const val KEY_PENDING_EXPORT_CATEGORY_KEYS = "pending_export_category_keys"
+        internal const val PENDING_EXPORT_LOST_MESSAGE =
+            "Export category selection was lost. Please select categories again before saving."
+
+        internal fun resolveDisplayName(context: Context, uri: Uri): String {
+            val queried = runCatching {
+                context.contentResolver.query(
+                    uri,
+                    arrayOf(OpenableColumns.DISPLAY_NAME),
+                    null,
+                    null,
+                    null
+                )?.use { cursor ->
+                    val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (nameIdx >= 0 && cursor.moveToFirst()) cursor.getString(nameIdx) else null
+                }
+            }.getOrNull()?.trim()?.takeIf { it.isNotBlank() }
+            if (queried != null) return queried
+
+            val fallbackSegment = uri.lastPathSegment
+                ?.substringAfterLast('/')
+                ?.trim()
+                ?.takeIf { it.isNotBlank() && !it.startsWith("msf:", ignoreCase = true) }
+            return fallbackSegment ?: (uri.lastPathSegment?.trim()?.takeIf { it.isNotBlank() } ?: "Selected File")
+        }
+
+        internal fun parseBytesWithContentSniffing(
+            bytes: ByteArray,
+            fileName: String,
+            importAsFavorites: Boolean
+        ): JsonImportResult {
+            val lowerName = fileName.lowercase()
+            return when {
+                lowerName.endsWith(".tachibk") || lowerName.endsWith(".proto.gz") -> {
+                    JsonImportResult(
+                        entries = TachiyomiImporter.parse(
+                            java.io.ByteArrayInputStream(bytes),
+                            importAsFavorites = importAsFavorites
+                        )
+                    )
+                }
+                lowerName.endsWith(".xml") || lowerName.endsWith(".xml.gz") -> {
+                    JsonImportResult(entries = MalXmlImporter.parse(java.io.ByteArrayInputStream(bytes)))
+                }
+                lowerName.endsWith(".csv") -> {
+                    CsvImporter.parseWithReport(java.io.ByteArrayInputStream(bytes))
+                }
+                lowerName.endsWith(".json") -> {
+                    JsonImporter.parseWithReport(java.io.ByteArrayInputStream(bytes))
+                }
+                lowerName.endsWith(".gz") -> parseGzipByHeaderSniffing(bytes, importAsFavorites)
+                else -> sniffUnrecognizedExtension(bytes, importAsFavorites)
+            }
+        }
+
+        private fun parseGzipByHeaderSniffing(
+            bytes: ByteArray,
+            importAsFavorites: Boolean
+        ): JsonImportResult {
+            val isXmlPayload = runCatching {
+                java.util.zip.GZIPInputStream(java.io.ByteArrayInputStream(bytes)).use { gz ->
+                    val probe = ByteArray(256)
+                    val count = gz.read(probe)
+                    if (count > 0) {
+                        probe.decodeToString(0, count).trimStart('\uFEFF', ' ', '\t', '\r', '\n').startsWith("<")
+                    } else false
+                }
+            }.getOrDefault(false)
+
+            if (isXmlPayload) {
+                return JsonImportResult(entries = MalXmlImporter.parse(java.io.ByteArrayInputStream(bytes)))
+            }
+            val tachiyomiEntries = runCatching {
+                TachiyomiImporter.parse(java.io.ByteArrayInputStream(bytes), importAsFavorites = importAsFavorites)
+            }.getOrNull()
+            if (tachiyomiEntries != null && tachiyomiEntries.isNotEmpty()) {
+                return JsonImportResult(entries = tachiyomiEntries)
+            }
+            return JsonImportResult(entries = MalXmlImporter.parse(java.io.ByteArrayInputStream(bytes)))
+        }
+
+        private fun sniffUnrecognizedExtension(
+            bytes: ByteArray,
+            importAsFavorites: Boolean
+        ): JsonImportResult {
+            val isGzip = bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()
+            if (isGzip) {
+                return parseGzipByHeaderSniffing(bytes, importAsFavorites)
+            }
+            val textPrefix = bytes.copyOf(minOf(bytes.size, 512))
+                .toString(Charsets.UTF_8)
+                .trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+            return when {
+                textPrefix.startsWith("{") || textPrefix.startsWith("[") -> {
+                    JsonImporter.parseWithReport(java.io.ByteArrayInputStream(bytes))
+                }
+                textPrefix.startsWith("<") -> {
+                    JsonImportResult(entries = MalXmlImporter.parse(java.io.ByteArrayInputStream(bytes)))
+                }
+                else -> {
+                    CsvImporter.parseWithReport(java.io.ByteArrayInputStream(bytes))
+                }
+            }
+        }
+
+        internal fun preparePreviewEntriesForImport(
+            entries: List<MediaEntry>,
+            importFavorites: Boolean,
+            targetUserId: Long
+        ): List<MediaEntry> = entries.map { entry ->
+            val base = entry.copy(id = 0L, userId = targetUserId)
+            val isTachiyomiEntry =
+                ExternalSources.canonical(base.externalSource, base.externalId) == ExternalSources.TACHIYOMI
+            if (isTachiyomiEntry) {
+                base.copy(isFavorite = importFavorites || entry.isFavorite)
+            } else {
+                base
+            }
+        }
+    }
 
     val jikanSyncState = JikanSyncManager.syncState
     val tmdbSyncState = TmdbSyncManager.syncState
@@ -291,6 +425,14 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
     val musicSyncState = MusicSyncManager.syncState
     val malSyncState = com.lx.tracklist.data.remote.mal.MalSyncManager.syncState
     val tachiyomiResolveState = TachiyomiResolverManager.resolveState
+
+    val jikanLastResult = JikanSyncManager.lastResult
+    val tmdbLastResult = TmdbSyncManager.lastResult
+    val bookLastResult = BookSyncManager.lastResult
+    val gameLastResult = com.lx.tracklist.data.remote.GameSyncManager.lastResult
+    val musicLastResult = MusicSyncManager.lastResult
+    val malLastResult = com.lx.tracklist.data.remote.mal.MalSyncManager.lastResult
+    val tachiyomiResolveLastResult = TachiyomiResolverManager.lastResult
 
     private val _uiState = MutableStateFlow(SettingsUiState(selectedConflictStrategy = repository.getConflictStrategy()))
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
@@ -362,20 +504,37 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
                 _uiState.update { it.copy(isTachiyomiImportAsFavorites = enabled) }
             }
         }
+        viewModelScope.launch {
+            repository.getAllEntries().collect { entries ->
+                val counts = mapOf(
+                    SyncJob.JIKAN to entries.count { JikanSyncManager.isMalSource(it) && it.title.isNotBlank() },
+                    SyncJob.TMDB to entries.count { TmdbSyncManager.isTmdbSource(it) && it.title.isNotBlank() },
+                    SyncJob.BOOKS to entries.count { BookSyncManager.isBookSource(it) && it.title.isNotBlank() },
+                    SyncJob.GAMES to entries.count { com.lx.tracklist.data.remote.GameSyncManager.isGameSource(it) && it.title.isNotBlank() },
+                    SyncJob.MUSIC to entries.count { MusicSyncManager.isMusicSource(it) && it.title.isNotBlank() }
+                )
+                _uiState.update { it.copy(refetchEntryCounts = counts) }
+            }
+        }
     }
 
     fun selectProfileForDefaults(profileId: Long) {
         _uiState.update { it.copy(selectedProfileIdForDefaults = profileId) }
     }
 
-    fun startJikanSync(context: Context, forceRefresh: Boolean = false) {
+    fun startJikanSync(
+        context: Context,
+        forceRefresh: Boolean = false,
+        replaceCustomCovers: Boolean = false
+    ) {
         val user = _uiState.value.activeUser
         JikanSyncManager.startSync(
             context = context,
             repository = repository,
             forceRefresh = forceRefresh,
             targetProfileId = user.id,
-            targetProfileName = user.name
+            targetProfileName = user.name,
+            replaceCustomCovers = replaceCustomCovers
         )
     }
 
@@ -383,14 +542,19 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
         JikanSyncManager.cancelSync(context)
     }
 
-    fun startTmdbSync(context: Context, forceRefresh: Boolean = false) {
+    fun startTmdbSync(
+        context: Context,
+        forceRefresh: Boolean = false,
+        replaceCustomCovers: Boolean = false
+    ) {
         val user = _uiState.value.activeUser
         TmdbSyncManager.startSync(
             context = context,
             repository = repository,
             forceRefresh = forceRefresh,
             targetProfileId = user.id,
-            targetProfileName = user.name
+            targetProfileName = user.name,
+            replaceCustomCovers = replaceCustomCovers
         )
     }
 
@@ -398,14 +562,19 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
         TmdbSyncManager.cancelSync(context)
     }
 
-    fun startBookSync(context: Context, forceRefresh: Boolean = false) {
+    fun startBookSync(
+        context: Context,
+        forceRefresh: Boolean = false,
+        replaceCustomCovers: Boolean = false
+    ) {
         val user = _uiState.value.activeUser
         BookSyncManager.startSync(
             context = context,
             repository = repository,
             forceRefresh = forceRefresh,
             targetProfileId = user.id,
-            targetProfileName = user.name
+            targetProfileName = user.name,
+            replaceCustomCovers = replaceCustomCovers
         )
     }
 
@@ -413,14 +582,19 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
         BookSyncManager.cancelSync(context)
     }
 
-    fun startGameSync(context: Context, forceRefresh: Boolean = false) {
+    fun startGameSync(
+        context: Context,
+        forceRefresh: Boolean = false,
+        replaceCustomCovers: Boolean = false
+    ) {
         val user = _uiState.value.activeUser
         com.lx.tracklist.data.remote.GameSyncManager.syncLibrary(
             context = context,
             repository = repository,
             profileId = user.id,
             profileName = user.name,
-            forceRefresh = forceRefresh
+            forceRefresh = forceRefresh,
+            replaceCustomCovers = replaceCustomCovers
         )
     }
 
@@ -428,14 +602,19 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
         com.lx.tracklist.data.remote.GameSyncManager.cancelSync(context)
     }
 
-    fun startMusicSync(context: Context, forceRefresh: Boolean = false) {
+    fun startMusicSync(
+        context: Context,
+        forceRefresh: Boolean = false,
+        replaceCustomCovers: Boolean = false
+    ) {
         val user = _uiState.value.activeUser
         MusicSyncManager.syncLibrary(
             context = context,
             repository = repository,
             profileId = user.id,
             profileName = user.name,
-            forceRefresh = forceRefresh
+            forceRefresh = forceRefresh,
+            replaceCustomCovers = replaceCustomCovers
         )
     }
 
@@ -608,13 +787,9 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
     }
 
     fun setImportFavorites(enabled: Boolean) {
-        repository.setTachiyomiImportAsFavorites(enabled)
         _uiState.update { state ->
             val preview = state.importPreview ?: return@update state
-            state.copy(
-                isTachiyomiImportAsFavorites = enabled,
-                importPreview = preview.copy(importFavorites = enabled)
-            )
+            state.copy(importPreview = preview.copy(importFavorites = enabled))
         }
     }
 
@@ -744,44 +919,70 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
     }
 
     fun clearCoverCache(context: Context) {
+        if (_uiState.value.isClearingCoverCache || _uiState.value.isReindexingCovers) return
+        _uiState.update { it.copy(isClearingCoverCache = true) }
         viewModelScope.launch(Dispatchers.IO) {
-            CoverCacheManager.clearCache(context)
-            val sizeBytes = CoverCacheManager.getCacheSizeBytes(context)
-            val count = CoverCacheManager.getCachedFileCount(context)
-            val formatted = CoverCacheManager.formatBytes(sizeBytes)
-            _uiState.update {
-                it.copy(
-                    coverCacheSizeFormatted = formatted,
-                    coverCacheCount = count,
-                    statusMessage = "All cover image cache cleared",
-                    isErrorMessage = false
-                )
+            try {
+                CoverCacheManager.clearCache(context)
+                val sizeBytes = CoverCacheManager.getCacheSizeBytes(context)
+                val count = CoverCacheManager.getCachedFileCount(context)
+                val formatted = CoverCacheManager.formatBytes(sizeBytes)
+                _uiState.update {
+                    it.copy(
+                        coverCacheSizeFormatted = formatted,
+                        coverCacheCount = count,
+                        isClearingCoverCache = false,
+                        statusMessage = "All cover image cache cleared",
+                        isErrorMessage = false
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isClearingCoverCache = false,
+                        statusMessage = "Couldn't clear image cache: ${e.message ?: "Unknown error"}",
+                        isErrorMessage = true
+                    )
+                }
             }
         }
     }
 
     fun clearUnlinkedCoverCache(context: Context) {
+        if (_uiState.value.isClearingCoverCache || _uiState.value.isReindexingCovers) return
+        _uiState.update { it.copy(isClearingCoverCache = true) }
         viewModelScope.launch(Dispatchers.IO) {
-            val allEntries = repository.getAllEntriesAllUsersSync()
-            val allProfiles = repository.getAllUsersSync()
-            val activeUrls = mutableSetOf<String>()
-            allEntries.forEach { entry ->
-                entry.coverImageUri?.trim()?.let { if (it.isNotBlank()) activeUrls.add(it) }
-            }
-            allProfiles.forEach { profile ->
-                profile.avatarImageUri?.trim()?.let { if (it.isNotBlank()) activeUrls.add(it) }
-            }
+            try {
+                val allEntries = repository.getAllEntriesAllUsersSync()
+                val allProfiles = repository.getAllUsersSync()
+                val activeUrls = mutableSetOf<String>()
+                allEntries.forEach { entry ->
+                    entry.coverImageUri?.trim()?.let { if (it.isNotBlank()) activeUrls.add(it) }
+                }
+                allProfiles.forEach { profile ->
+                    profile.avatarImageUri?.trim()?.let { if (it.isNotBlank()) activeUrls.add(it) }
+                }
 
-            val stats = CoverCacheManager.clearUnlinkedCache(context, activeUrls)
-            val formatted = CoverCacheManager.formatBytes(stats.remainingBytes)
-            val freedFormatted = CoverCacheManager.formatBytes(stats.freedBytes)
-            _uiState.update {
-                it.copy(
-                    coverCacheSizeFormatted = formatted,
-                    coverCacheCount = stats.remainingFiles,
-                    statusMessage = "Cleared ${stats.freedFiles} unlinked cached files ($freedFormatted freed). Active library covers preserved.",
-                    isErrorMessage = false
-                )
+                val stats = CoverCacheManager.clearUnlinkedCache(context, activeUrls)
+                val formatted = CoverCacheManager.formatBytes(stats.remainingBytes)
+                val freedFormatted = CoverCacheManager.formatBytes(stats.freedBytes)
+                _uiState.update {
+                    it.copy(
+                        coverCacheSizeFormatted = formatted,
+                        coverCacheCount = stats.remainingFiles,
+                        isClearingCoverCache = false,
+                        statusMessage = "Cleared ${stats.freedFiles} unlinked cached files ($freedFormatted freed). Active library covers preserved.",
+                        isErrorMessage = false
+                    )
+                }
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isClearingCoverCache = false,
+                        statusMessage = "Couldn't clean up image cache: ${e.message ?: "Unknown error"}",
+                        isErrorMessage = true
+                    )
+                }
             }
         }
     }
@@ -1054,7 +1255,9 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
                             selectedCategoryKeys = allKeys,
                             isTachiyomiSource = isTachiyomi,
                             importFavorites = _uiState.value.isTachiyomiImportAsFavorites,
-                            importParseErrors = parsed.errors
+                            importParseErrors = parsed.errors,
+                            customCategories = parsed.customCategories,
+                            subCategories = parsed.subCategories
                         )
                     )
                 }
@@ -1077,6 +1280,8 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
         viewModelScope.launch {
             _uiState.update { it.copy(isPreparingImport = true, statusMessage = null) }
             val allParsedEntries = mutableListOf<MediaEntry>()
+            val allParsedCustomCategories = mutableListOf<CustomCategory>()
+            val allParsedSubCategories = mutableListOf<SubCategory>()
             val allErrors = mutableListOf<String>()
 
             withContext(Dispatchers.IO) {
@@ -1085,6 +1290,8 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
                         val stream = StorageHelper.openFileInputStream(fileInfo.file)
                         val parsed = parseFromStreamWithErrors(stream, fileInfo.name)
                         allParsedEntries.addAll(parsed.entries)
+                        allParsedCustomCategories.addAll(parsed.customCategories)
+                        allParsedSubCategories.addAll(parsed.subCategories)
                         allErrors.addAll(parsed.errors.map { "${fileInfo.name}: $it" })
                     } catch (e: Exception) {
                         allErrors.add("${fileInfo.name}: ${e.localizedMessage ?: "failed to read"}")
@@ -1122,7 +1329,11 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
                         selectedCategoryKeys = allKeys,
                         isTachiyomiSource = isTachiyomi,
                         importFavorites = _uiState.value.isTachiyomiImportAsFavorites,
-                        importParseErrors = allErrors
+                        importParseErrors = allErrors,
+                        customCategories = allParsedCustomCategories.distinctBy { it.name.trim().lowercase() },
+                        subCategories = allParsedSubCategories.distinctBy {
+                            "${it.categoryKey.trim().lowercase()}::${it.name.trim().lowercase()}"
+                        }
                     )
                 )
             }
@@ -1166,16 +1377,13 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
         val activeUserId = _uiState.value.activeUser.id
         val activeProfileName = _uiState.value.activeUser.name
         val selectedKeys = preview.selectedCategoryKeys
-        val filteredEntries = preview.allEntries
+        val selectedEntries = preview.allEntries
             .filter { entry -> selectedKeys.contains(getCategoryKeyForEntry(entry)) }
-            .map { entry ->
-                val base = entry.copy(id = 0L, userId = activeUserId)
-                if (preview.isTachiyomiSource) {
-                    base.copy(isFavorite = preview.importFavorites)
-                } else {
-                    base
-                }
-            }
+        val filteredEntries = preparePreviewEntriesForImport(
+            entries = selectedEntries,
+            importFavorites = preview.importFavorites,
+            targetUserId = activeUserId
+        )
 
         if (filteredEntries.isEmpty()) {
             _uiState.update {
@@ -1200,11 +1408,16 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
             NotificationHelper.showImportProgress(appContext, preview.sourceName, profileName = activeProfileName)
 
             try {
+                withContext(Dispatchers.IO) {
+                    createPreImportSnapshotIfNotEmpty(appContext, activeUserId)
+                }
                 val (inserted, updated) = withContext(Dispatchers.IO) {
                     repository.importEntries(
                         entries = filteredEntries,
                         strategy = _uiState.value.selectedConflictStrategy,
-                        targetUserId = activeUserId
+                        targetUserId = activeUserId,
+                        importedCustomCategories = preview.customCategories,
+                        importedSubCategories = preview.subCategories
                     )
                 }
 
@@ -1363,7 +1576,15 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
                 )
             }
             try {
-                val json = JsonExporter.exportToJson(filteredEntries)
+                val (exportCustomCategories, exportSubCategories, json) = withContext(Dispatchers.IO) {
+                    val customCats = repository.getCustomCategoriesSync().filter { cat ->
+                        filteredEntries.any { it.customCategory.equals(cat.name, ignoreCase = true) }
+                    }
+                    val subCats = repository.getAllSubCategoriesSync().filter { sub ->
+                        filteredEntries.any { it.subCategory.equals(sub.name, ignoreCase = true) }
+                    }
+                    Triple(customCats, subCats, JsonExporter.exportToJson(filteredEntries, customCats, subCats))
+                }
                 val targetFile = withContext(Dispatchers.IO) {
                     StorageHelper.exportToJsonFile(json)
                 }
@@ -1403,33 +1624,56 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
             return
         }
         pendingCustomExportEntries = filteredEntries
+        savedStateHandle[KEY_PENDING_EXPORT_CATEGORY_KEYS] = ArrayList(preview.selectedCategoryKeys)
         _uiState.update { it.copy(exportPreview = null) }
         onLaunchPicker()
     }
 
     fun exportPendingToCustomUri(context: Context, destinationUri: Uri) {
-        val entries = pendingCustomExportEntries
-        if (entries == null) {
-            exportToCustomUri(context, destinationUri)
+        val cachedEntries = pendingCustomExportEntries
+        val savedCategoryKeys = savedStateHandle.get<ArrayList<String>>(KEY_PENDING_EXPORT_CATEGORY_KEYS)
+        pendingCustomExportEntries = null
+        savedStateHandle.remove<ArrayList<String>>(KEY_PENDING_EXPORT_CATEGORY_KEYS)
+
+        if (cachedEntries == null && savedCategoryKeys.isNullOrEmpty()) {
+            _uiState.update {
+                it.copy(
+                    isExporting = false,
+                    statusMessage = PENDING_EXPORT_LOST_MESSAGE,
+                    isErrorMessage = true
+                )
+            }
             return
         }
-        pendingCustomExportEntries = null
 
         viewModelScope.launch {
             _uiState.update { it.copy(isExporting = true, statusMessage = null) }
             try {
-                withContext(Dispatchers.IO) {
+                val exportedCount = withContext(Dispatchers.IO) {
+                    val entries = cachedEntries ?: repository.getAllEntriesSync().filter { entry ->
+                        savedCategoryKeys!!.contains(getCategoryKeyForEntry(entry))
+                    }
+                    if (entries.isEmpty()) {
+                        throw IllegalStateException("Selected categories contain no entries to export")
+                    }
+                    val customCats = repository.getCustomCategoriesSync().filter { cat ->
+                        entries.any { it.customCategory.equals(cat.name, ignoreCase = true) }
+                    }
+                    val subCats = repository.getAllSubCategoriesSync().filter { sub ->
+                        entries.any { it.subCategory.equals(sub.name, ignoreCase = true) }
+                    }
                     val outputStream = context.contentResolver.openOutputStream(destinationUri)
                         ?: throw IllegalStateException("Cannot write to destination file")
                     outputStream.use { out ->
-                        JsonExporter.writeToStream(entries, out)
+                        JsonExporter.writeToStream(entries, out, customCats, subCats)
                     }
+                    entries.size
                 }
 
                 _uiState.update {
                     it.copy(
                         isExporting = false,
-                        statusMessage = "Successfully exported ${entries.size} entries to JSON backup",
+                        statusMessage = "Successfully exported $exportedCount entries to JSON backup",
                         isErrorMessage = false
                     )
                 }
@@ -1449,11 +1693,12 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
         viewModelScope.launch {
             _uiState.update { it.copy(isExporting = true, statusMessage = null) }
             try {
-                val allEntries = withContext(Dispatchers.IO) {
-                    repository.getAllEntriesSync()
+                val (allEntries, json) = withContext(Dispatchers.IO) {
+                    val entriesList = repository.getAllEntriesSync()
+                    val customCats = repository.getCustomCategoriesSync()
+                    val subCats = repository.getAllSubCategoriesSync()
+                    entriesList to JsonExporter.exportToJson(entriesList, customCats, subCats)
                 }
-
-                val json = JsonExporter.exportToJson(allEntries)
                 val targetFile = withContext(Dispatchers.IO) {
                     StorageHelper.exportToJsonFile(json)
                 }
@@ -1481,7 +1726,7 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
         viewModelScope.launch {
             _uiState.update { it.copy(isPreparingImport = true, statusMessage = null) }
             try {
-                val fileName = uri.lastPathSegment ?: "Selected File"
+                val fileName = resolveDisplayName(context, uri)
                 val parsed = withContext(Dispatchers.IO) {
                     val stream = context.contentResolver.openInputStream(uri)
                         ?: throw IllegalStateException("Cannot open selected file")
@@ -1517,7 +1762,9 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
                             selectedCategoryKeys = allKeys,
                             isTachiyomiSource = isTachiyomi,
                             importFavorites = _uiState.value.isTachiyomiImportAsFavorites,
-                            importParseErrors = parsed.errors
+                            importParseErrors = parsed.errors,
+                            customCategories = parsed.customCategories,
+                            subCategories = parsed.subCategories
                         )
                     )
                 }
@@ -1538,15 +1785,15 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
             _uiState.update { it.copy(isExporting = true, statusMessage = null) }
             try {
                 val allEntries = withContext(Dispatchers.IO) {
-                    repository.getAllEntriesSync()
-                }
-
-                withContext(Dispatchers.IO) {
+                    val entriesList = repository.getAllEntriesSync()
+                    val customCats = repository.getCustomCategoriesSync()
+                    val subCats = repository.getAllSubCategoriesSync()
                     val outputStream = context.contentResolver.openOutputStream(destinationUri)
                         ?: throw IllegalStateException("Cannot write to destination file")
                     outputStream.use { out ->
-                        JsonExporter.writeToStream(allEntries, out)
+                        JsonExporter.writeToStream(entriesList, out, customCats, subCats)
                     }
+                    entriesList
                 }
 
                 _uiState.update {
@@ -1653,52 +1900,23 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
     }
 
     private fun parseFromStreamWithErrors(stream: InputStream, name: String): JsonImportResult {
-        val fileName = name.lowercase()
         return stream.use { s ->
-            when {
-                fileName.endsWith(".tachibk") || fileName.endsWith(".proto.gz") -> {
-                    JsonImportResult(entries = TachiyomiImporter.parse(s, importAsFavorites = _uiState.value.isTachiyomiImportAsFavorites))
-                }
-                fileName.endsWith(".xml") || fileName.endsWith(".xml.gz") -> {
-                    JsonImportResult(entries = MalXmlImporter.parse(s))
-                }
-                fileName.endsWith(".csv") -> {
-                    JsonImportResult(entries = CsvImporter.parse(s))
-                }
-                fileName.endsWith(".json") -> {
-                    JsonImporter.parseWithReport(s)
-                }
-                fileName.endsWith(".gz") -> {
-                    val bytes = s.readBytes()
-                    val malResult = try {
-                        MalXmlImporter.parse(java.io.ByteArrayInputStream(bytes))
-                    } catch (_: Exception) {
-                        emptyList()
-                    }
-                    val entries = if (malResult.isNotEmpty()) malResult else TachiyomiImporter.parse(java.io.ByteArrayInputStream(bytes), importAsFavorites = _uiState.value.isTachiyomiImportAsFavorites)
-                    JsonImportResult(entries = entries)
-                }
-                else -> {
-                    val bytes = s.readBytes()
-                    try {
-                        val tachibkResult = TachiyomiImporter.parse(java.io.ByteArrayInputStream(bytes), importAsFavorites = _uiState.value.isTachiyomiImportAsFavorites)
-                        if (tachibkResult.isNotEmpty()) return@use JsonImportResult(entries = tachibkResult)
-                    } catch (_: Exception) {}
-
-                    try {
-                        val malResult = MalXmlImporter.parse(java.io.ByteArrayInputStream(bytes))
-                        if (malResult.isNotEmpty()) return@use JsonImportResult(entries = malResult)
-                    } catch (_: Exception) {}
-
-                    try {
-                        val jsonResult = JsonImporter.parseWithReport(java.io.ByteArrayInputStream(bytes))
-                        if (jsonResult.entries.isNotEmpty()) return@use jsonResult
-                    } catch (_: Exception) {}
-
-                    JsonImportResult(entries = CsvImporter.parse(java.io.ByteArrayInputStream(bytes)))
-                }
-            }
+            parseBytesWithContentSniffing(
+                bytes = s.readBytes(),
+                fileName = name,
+                importAsFavorites = _uiState.value.isTachiyomiImportAsFavorites
+            )
         }
+    }
+
+    private suspend fun createPreImportSnapshotIfNotEmpty(appContext: Context, activeUserId: Long) {
+        val existingEntries = repository.getAllEntriesForUserSync(activeUserId)
+        if (existingEntries.isEmpty()) return
+        val customCats = repository.getCustomCategoriesSync(activeUserId)
+        val subCats = repository.getAllSubCategoriesSync(activeUserId)
+        val snapshotJson = JsonExporter.exportToJson(existingEntries, customCats, subCats)
+        val fallbackDir = java.io.File(appContext.filesDir, "backup")
+        StorageHelper.createPreImportSnapshot(snapshotJson, fallbackBackupDir = fallbackDir)
     }
 
     private suspend fun saveImportedEntries(entries: List<MediaEntry>, sourceName: String) {
@@ -1720,6 +1938,9 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
 
         NotificationHelper.showImportProgress(appContext, sourceName, profileName = activeProfileName)
         try {
+            withContext(Dispatchers.IO) {
+                createPreImportSnapshotIfNotEmpty(appContext, activeUserId)
+            }
             val (inserted, updated) = withContext(Dispatchers.IO) {
                 repository.importEntries(
                     entries = preparedEntries,
@@ -1768,6 +1989,14 @@ class SettingsViewModel(private val repository: MediaRepository) : ViewModel() {
 }
 
 class SettingsViewModelFactory(private val repository: MediaRepository) : ViewModelProvider.Factory {
+    override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
+        if (modelClass.isAssignableFrom(SettingsViewModel::class.java)) {
+            @Suppress("UNCHECKED_CAST")
+            return SettingsViewModel(repository, extras.createSavedStateHandle()) as T
+        }
+        throw IllegalArgumentException("Unknown ViewModel class")
+    }
+
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
         if (modelClass.isAssignableFrom(SettingsViewModel::class.java)) {
             @Suppress("UNCHECKED_CAST")

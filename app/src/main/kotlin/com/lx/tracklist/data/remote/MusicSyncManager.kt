@@ -17,12 +17,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class MusicSyncProgress(
     val isRunning: Boolean = false,
@@ -44,13 +46,16 @@ data class MusicSyncProgress(
 
 object MusicSyncManager {
     private const val TAG = "MusicSync"
-    private const val RATE_LIMIT_DELAY_MS = 350L
     private val gson = Gson()
 
     private val _syncState = MutableStateFlow(MusicSyncProgress())
     val syncState: StateFlow<MusicSyncProgress> = _syncState.asStateFlow()
 
+    private val _lastResult = MutableStateFlow<SyncResult?>(null)
+    val lastResult: StateFlow<SyncResult?> = _lastResult.asStateFlow()
+
     private var syncJob: Job? = null
+    private val cancelNotified = AtomicBoolean(false)
     private val scope = CoroutineScope(Dispatchers.IO)
 
     fun isEligibleMediaForMusic(mediaType: MediaType): Boolean {
@@ -66,49 +71,44 @@ object MusicSyncManager {
             canonSrc == ExternalSources.MUSICBRAINZ
     }
 
-    fun needsSync(entry: MediaEntry, forceRefresh: Boolean): Boolean {
-        if (forceRefresh) return true
-
+    fun needsSync(
+        entry: MediaEntry,
+        forceRefresh: Boolean,
+        now: Long = System.currentTimeMillis()
+    ): Boolean {
         val extId = (entry.externalId ?: entry.foreignDatabaseId)?.trim()
-        if (extId.isNullOrBlank()) return true
-
-        val missingCover = entry.coverImageUri.isNullOrBlank() ||
-                entry.coverImageUri.startsWith("file:") ||
-                FailedCoverTracker.isEntryCoverBroken(entry)
-
+        val missingCover = entry.coverImageUri.isNullOrBlank()
         val missingArtist = entry.creator.isNullOrBlank()
-        val missingAlbum = entry.movieSeriesName.isNullOrBlank()
-        val missingAlbumId = entry.musicAlbumId.isNullOrBlank()
-        val missingTrackNumber = entry.movieSeriesNumber == null || entry.movieSeriesNumber <= 0
         val missingDuration = entry.durationMinutes == null || entry.durationMinutes <= 0
-        val missingDates = entry.airedStartDate == null
-        val missingTags = entry.tags.isNullOrBlank()
-        val missingLanguage = entry.originalLanguage.isNullOrBlank()
-        val missingRelated = entry.relatedEntriesJson.isNullOrBlank()
-
-        return missingCover ||
-                missingArtist ||
-                missingAlbum ||
-                missingAlbumId ||
-                missingTrackNumber ||
-                missingDuration ||
-                missingDates ||
-                missingTags ||
-                missingLanguage ||
-                missingRelated
+        return SyncJobReadiness.evaluateNeedsSync(
+            entry = entry,
+            forceRefresh = forceRefresh,
+            hasValidId = !extId.isNullOrBlank(),
+            missingEssentialField = missingCover || missingArtist || missingDuration,
+            now = now
+        )
     }
 
     suspend fun syncSingleEntry(
         context: Context,
         entry: MediaEntry,
         repository: MediaRepository,
-        forceRefresh: Boolean = false
-    ): Result<MediaEntry> {
+        forceRefresh: Boolean = false,
+        replaceCustomCovers: Boolean = false
+    ): Result<MediaEntry> = syncSingleEntryWithOutcome(context, entry, repository, forceRefresh, replaceCustomCovers).first
+
+    internal suspend fun syncSingleEntryWithOutcome(
+        context: Context,
+        entry: MediaEntry,
+        repository: MediaRepository,
+        forceRefresh: Boolean = false,
+        replaceCustomCovers: Boolean = false
+    ): Pair<Result<MediaEntry>, Boolean> {
         val matchResult = MusicMetadataManager.resolveMusicMetadataForSync(
             entry = entry,
             skipIdLookup = false
         )
-        val match = matchResult.getOrElse { return Result.failure(it) }
+        val match = matchResult.getOrElse { return Pair(Result.failure(it), false) }
 
         val effectiveAlbumName = match.albumName?.takeIf { it.isNotBlank() } ?: entry.movieSeriesName
         val effectiveAlbumId = match.musicAlbumId?.takeIf { it.isNotBlank() } ?: entry.musicAlbumId
@@ -147,14 +147,22 @@ object MusicSyncManager {
             latest.relatedEntriesJson
         }
 
-        val remoteCover = (match.coverUrl ?: match.albumCoverUrl)?.takeIf { it.isNotBlank() }
+        val initialRemoteCover = (match.coverUrl ?: match.albumCoverUrl)?.takeIf { it.isNotBlank() }
         val isCoverBroken = FailedCoverTracker.isEntryCoverBroken(latest)
-        val coverUri = when {
-            forceRefresh && !remoteCover.isNullOrBlank() -> remoteCover
-            !latest.coverImageUri.isNullOrBlank() && !latest.coverImageUri.startsWith("file:") && !isCoverBroken -> latest.coverImageUri
-            !remoteCover.isNullOrBlank() -> remoteCover
-            else -> latest.coverImageUri
-        }
+        val remoteCover = resolveRemoteCoverWithFallback(
+            latest = latest,
+            match = match,
+            initialRemoteCover = initialRemoteCover,
+            isCoverBroken = isCoverBroken,
+            replaceCustomCovers = replaceCustomCovers
+        )
+        val coverUri = SyncJobReadiness.resolveSyncedCoverUri(
+            existingUri = latest.coverImageUri,
+            incomingUri = remoteCover,
+            isCoverBroken = isCoverBroken,
+            forceRefresh = forceRefresh,
+            replaceCustomCovers = replaceCustomCovers
+        )
 
         if (coverUri != latest.coverImageUri && !coverUri.isNullOrBlank()) {
             FailedCoverTracker.markSuccess(latest.id, coverUri)
@@ -220,8 +228,9 @@ object MusicSyncManager {
             latest.airedStartDate
         }
 
-        val newLanguage = if (latest.originalLanguage.isNullOrBlank()) {
-            match.originalLanguage ?: latest.originalLanguage
+        val normalizedLang = com.lx.tracklist.ui.search.OriginalLanguageRegistry.normalizeToIso6391(match.originalLanguage)
+        val newLanguage = if (latest.originalLanguage.isNullOrBlank() && !normalizedLang.isNullOrBlank()) {
+            normalizedLang
         } else {
             latest.originalLanguage
         }
@@ -254,8 +263,40 @@ object MusicSyncManager {
             updatedAt = now
         )
 
+        val hasChanges = SyncJobReadiness.hasMetadataChanges(latest, updated)
         repository.updateMetadataOnly(updated)
-        return Result.success(updated)
+        return Pair(Result.success(updated), hasChanges)
+    }
+
+    internal suspend fun resolveRemoteCoverWithFallback(
+        latest: MediaEntry,
+        match: MusicSearchResult,
+        initialRemoteCover: String?,
+        isCoverBroken: Boolean,
+        replaceCustomCovers: Boolean,
+        coverResolver: suspend (artist: String, title: String, existingCoverUrl: String?) -> String? = MusicMetadataManager::resolveCoverUrl
+    ): String? {
+        val keepCustomCoverWithoutLookup = SyncJobReadiness.isUserPickedCover(latest.coverImageUri) &&
+            !replaceCustomCovers &&
+            !isCoverBroken
+        if (keepCustomCoverWithoutLookup) {
+            return initialRemoteCover
+        }
+        val needsFallback = initialRemoteCover == null ||
+            initialRemoteCover.contains("coverartarchive.org", ignoreCase = true) ||
+            (isCoverBroken && initialRemoteCover == latest.coverImageUri)
+        if (!needsFallback) {
+            return initialRemoteCover
+        }
+        val coverArtist = match.artist.takeIf { it.isNotBlank() } ?: latest.creator.orEmpty()
+        val coverTitle = latest.title.takeIf { it.isNotBlank() } ?: match.title
+        val fallbackCandidate = if (isCoverBroken && initialRemoteCover == latest.coverImageUri) {
+            null
+        } else {
+            initialRemoteCover
+        }
+        return coverResolver(coverArtist, coverTitle, fallbackCandidate)?.takeIf { it.isNotBlank() }
+            ?: initialRemoteCover
     }
 
     fun syncLibrary(
@@ -264,7 +305,8 @@ object MusicSyncManager {
         profileId: Long? = null,
         profileName: String? = null,
         forceRefresh: Boolean = false,
-        targetEntryIds: Set<Long>? = null
+        targetEntryIds: Set<Long>? = null,
+        replaceCustomCovers: Boolean = false
     ) {
         val effectiveProfileId = profileId ?: repository.activeUser.value.id
         val effectiveProfileName = profileName ?: repository.activeUser.value.name
@@ -277,6 +319,7 @@ object MusicSyncManager {
             }
         }
 
+        cancelNotified.set(false)
         _syncState.value = MusicSyncProgress(
             isRunning = true,
             profileId = effectiveProfileId,
@@ -285,7 +328,7 @@ object MusicSyncManager {
         )
 
         syncJob = scope.launch {
-            SyncForegroundService.start(context)
+            SyncForegroundService.start(context, effectiveProfileName)
             NotificationHelper.initNotificationChannels(context)
             try {
                 val allEntries = repository.getAllEntriesForUserSync(effectiveProfileId)
@@ -297,12 +340,19 @@ object MusicSyncManager {
 
                 val musicEntries = pool.filter { isMusicSource(it) && it.title.isNotBlank() }
 
-                if (!forceRefresh && musicEntries.isNotEmpty()) {
+                val hasExplicitTargets = targetEntryIds != null
+                val effectiveForce = forceRefresh || hasExplicitTargets
+
+                if (!effectiveForce && musicEntries.isNotEmpty()) {
                     _syncState.update { it.copy(statusMessage = "Checking cover images...") }
                     FailedCoverTracker.probeBrokenCovers(musicEntries, context)
                 }
 
-                val targetEntries = musicEntries.filter { needsSync(it, forceRefresh) }
+                val targetEntries = SyncJobReadiness.selectEntriesToSync(
+                    pool = musicEntries,
+                    hasExplicitTargets = hasExplicitTargets,
+                    needsSyncPredicate = { needsSync(it, forceRefresh) }
+                )
                 if (targetEntries.isEmpty()) {
                     val msg = if (musicEntries.isEmpty()) {
                         "No music entries found to sync."
@@ -316,6 +366,7 @@ object MusicSyncManager {
                         isCompleted = true,
                         statusMessage = msg
                     )
+                    _lastResult.value = SyncJobReadiness.buildSyncResult(emptyOrInfoMessage = msg)
                     NotificationHelper.showMusicSyncComplete(
                         context = context,
                         completed = 0,
@@ -348,7 +399,7 @@ object MusicSyncManager {
                 var lastError: String? = null
 
                 for (entry in targetEntries) {
-                    if (syncJob?.isCancelled == true) break
+                    coroutineContext.ensureActive()
 
                     _syncState.update {
                         it.copy(
@@ -358,9 +409,9 @@ object MusicSyncManager {
                         )
                     }
 
-                    val res = syncSingleEntry(context, entry, repository, forceRefresh)
+                    val (res, hasChanges) = syncSingleEntryWithOutcome(context, entry, repository, effectiveForce, replaceCustomCovers)
                     if (res.isSuccess) {
-                        updated++
+                        if (hasChanges) updated++
                     } else {
                         failed++
                         lastError = res.exceptionOrNull()?.message
@@ -376,59 +427,73 @@ object MusicSyncManager {
                             lastErrorMessage = lastError
                         )
                     }
-                    NotificationHelper.showMusicSyncProgress(
-                        context = context,
-                        completed = completed,
-                        total = targetEntries.size,
-                        currentTitle = entry.title,
-                        profileName = effectiveProfileName
-                    )
-
-                    if (completed < targetEntries.size) {
-                        delay(RATE_LIMIT_DELAY_MS)
-                    }
                 }
 
-                val isCancelled = syncJob?.isCancelled == true
+                val isCancelled = !coroutineContext.isActive
                 _syncState.update {
                     it.copy(
                         isRunning = false,
                         isCompleted = true,
                         statusMessage = when {
-                            isCancelled -> "Sync cancelled ($completed/${targetEntries.size} processed, $updated updated)"
+                            isCancelled -> "Sync canceled ($completed/${targetEntries.size} processed, $updated updated)"
                             failed == 0 -> "Synced $updated music tracks"
                             else -> "Synced $updated tracks ($failed failed)"
                         }
                     )
                 }
 
-                NotificationHelper.showMusicSyncComplete(
-                    context = context,
-                    completed = completed,
-                    total = targetEntries.size,
+                _lastResult.value = SyncJobReadiness.buildSyncResult(
                     updated = updated,
                     failed = failed,
+                    total = targetEntries.size,
                     lastError = lastError,
-                    isCancelled = isCancelled,
-                    profileName = effectiveProfileName
+                    isCancelled = isCancelled
                 )
+                if (!isCancelled || cancelNotified.compareAndSet(false, true)) {
+                    NotificationHelper.showMusicSyncComplete(
+                        context = context,
+                        completed = completed,
+                        total = targetEntries.size,
+                        updated = updated,
+                        failed = failed,
+                        lastError = lastError,
+                        isCancelled = isCancelled,
+                        profileName = effectiveProfileName
+                    )
+                }
             } catch (e: CancellationException) {
                 val snap = _syncState.value
-                _syncState.update { it.copy(isRunning = false, isCompleted = true, statusMessage = "Sync cancelled") }
-                NotificationHelper.showMusicSyncComplete(
-                    context = context,
-                    completed = snap.completedCount,
-                    total = snap.totalCount,
+                _syncState.update { it.copy(isRunning = false, isCompleted = true, statusMessage = "Sync canceled") }
+                _lastResult.value = SyncJobReadiness.buildSyncResult(
                     updated = snap.updatedCount,
                     failed = snap.failedCount,
-                    lastError = "Sync cancelled",
-                    isCancelled = true,
-                    profileName = effectiveProfileName
+                    total = snap.totalCount,
+                    isCancelled = true
                 )
+                if (cancelNotified.compareAndSet(false, true)) {
+                    NotificationHelper.showMusicSyncComplete(
+                        context = context,
+                        completed = snap.completedCount,
+                        total = snap.totalCount,
+                        updated = snap.updatedCount,
+                        failed = snap.failedCount,
+                        lastError = "Sync canceled",
+                        isCancelled = true,
+                        profileName = effectiveProfileName
+                    )
+                }
+                throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Library music sync error", e)
                 val snap = _syncState.value
                 _syncState.update { it.copy(isRunning = false, isCompleted = true, lastErrorMessage = e.message) }
+                _lastResult.value = SyncResult(
+                    finishedAt = System.currentTimeMillis(),
+                    updated = snap.updatedCount,
+                    failed = snap.failedCount,
+                    message = e.message ?: "Music sync error",
+                    isError = true
+                )
                 NotificationHelper.showMusicSyncComplete(
                     context = context,
                     completed = snap.completedCount,
@@ -448,23 +513,33 @@ object MusicSyncManager {
     fun cancelSync(context: Context? = null) {
         val job = syncJob
         syncJob = null
-        val wasActive = job?.isActive == true
-        job?.cancel()
+        val wasRunning = _syncState.value.isRunning || job?.isActive == true
         val snap = _syncState.value
-        _syncState.update { it.copy(isRunning = false, isCompleted = true, statusMessage = "Sync cancelled by user") }
-        val ctx = context ?: LXApplication.instance
-        if (wasActive) {
-            NotificationHelper.showMusicSyncComplete(
-                context = ctx,
-                completed = snap.completedCount,
-                total = snap.totalCount,
-                updated = snap.updatedCount,
-                failed = snap.failedCount,
-                lastError = "Cancelled by user",
-                isCancelled = true,
-                profileName = snap.profileName
-            )
+        job?.cancel()
+        if (!wasRunning) return
+
+        _syncState.update { it.copy(isRunning = false, isCompleted = true, statusMessage = "Sync canceled") }
+        _lastResult.value = SyncJobReadiness.buildSyncResult(
+            updated = snap.updatedCount,
+            failed = snap.failedCount,
+            total = snap.totalCount,
+            isCancelled = true
+        )
+        val ctx = context ?: runCatching { LXApplication.instance }.getOrNull()
+        if (ctx != null) {
+            if (cancelNotified.compareAndSet(false, true)) {
+                NotificationHelper.showMusicSyncComplete(
+                    context = ctx,
+                    completed = snap.completedCount,
+                    total = snap.totalCount,
+                    updated = snap.updatedCount,
+                    failed = snap.failedCount,
+                    lastError = "Canceled by user",
+                    isCancelled = true,
+                    profileName = snap.profileName
+                )
+            }
+            SyncForegroundService.checkAndStop(ctx)
         }
-        SyncForegroundService.checkAndStop(ctx)
     }
 }

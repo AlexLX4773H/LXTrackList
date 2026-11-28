@@ -64,11 +64,9 @@ object FailedCoverTracker {
     private var dohInitialized = false
 
     @Volatile
-    internal var probeHttpClient: OkHttpClient = OkHttpClient.Builder()
+    internal var probeHttpClient: OkHttpClient = com.lx.tracklist.data.remote.TmdbDnsHelper.newClientBuilder()
         .connectTimeout(5, TimeUnit.SECONDS)
         .readTimeout(5, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
         .build()
 
     internal var contentUriChecker: (Context?, String) -> Boolean = { ctx, uriString ->
@@ -86,12 +84,10 @@ object FailedCoverTracker {
     fun initWithDoH(context: Context) {
         synchronized(this) {
             val appCtx = context.applicationContext ?: context
-            probeHttpClient = OkHttpClient.Builder()
-                .dns(TmdbDnsHelper.createDoHResolver(appCtx))
+            probeHttpClient = com.lx.tracklist.data.remote.TmdbDnsHelper.newClientBuilder()
+                .dns(com.lx.tracklist.data.remote.TmdbDnsHelper.createDoHResolver(appCtx))
                 .connectTimeout(5, TimeUnit.SECONDS)
                 .readTimeout(5, TimeUnit.SECONDS)
-                .followRedirects(true)
-                .followSslRedirects(true)
                 .build()
             dohInitialized = true
         }

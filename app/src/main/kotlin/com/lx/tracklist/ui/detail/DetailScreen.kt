@@ -62,8 +62,11 @@ import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
+import com.lx.tracklist.ui.components.LXBadge
 import com.lx.tracklist.ui.components.LXConfirmDialog
+import com.lx.tracklist.ui.components.LXDialog
 import com.lx.tracklist.ui.components.LXOpenMenu
+import com.lx.tracklist.ui.components.LXPill
 import com.lx.tracklist.ui.components.SteamGridDbPickerSheet
 import com.lx.tracklist.ui.components.getCategoryIcon
 import androidx.compose.material.icons.filled.Remove
@@ -73,11 +76,12 @@ import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tv
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -279,7 +283,7 @@ fun DetailScreen(
         val isFindingAndLinking = refreshPlan.isFindingAndLinking
         val extId = current.externalId
 
-        AlertDialog(
+        LXDialog(
             onDismissRequest = { showRefreshConfirmDialog = false },
             title = {
                 Row(
@@ -315,7 +319,7 @@ fun DetailScreen(
                             "Refresh official metadata for \"${current.title}\" from $sourceName${if (!extId.isNullOrBlank()) " using ID (#$extId)" else " by searching title"}?"
                         },
                         color = LXTextPrimary,
-                        fontSize = 14.sp
+                        style = MaterialTheme.typography.titleSmall
                     )
                     Text(
                         text = if (isFindingAndLinking) {
@@ -340,7 +344,7 @@ fun DetailScreen(
                             }
                         },
                         color = LXTextSecondary,
-                        fontSize = 12.sp
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
             },
@@ -350,6 +354,7 @@ fun DetailScreen(
                         showRefreshConfirmDialog = false
                         viewModel.refreshMetadataFromExternalSource(context, forceReLink = isFindingAndLinking)
                     },
+                    shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen, contentColor = LXBackgroundBlack)
                 ) {
                     Text(if (isFindingAndLinking) "Find & Link" else "Refresh", fontWeight = FontWeight.Bold)
@@ -359,86 +364,32 @@ fun DetailScreen(
                 TextButton(onClick = { showRefreshConfirmDialog = false }) {
                     Text("Cancel", color = LXTextSecondary)
                 }
-            },
-            containerColor = LXSurfaceElevated,
-            shape = RoundedCornerShape(12.dp)
+            }
         )
     }
 
     if (showChangeStatusOnIncrementDialog && entry != null) {
         val current = entry!!
-        val statusLabel = MediaStatus.WATCHING.getDisplayLabel(current.mediaType)
-        val planLabel = MediaStatus.PLAN_TO_WATCH.getDisplayLabel(current.mediaType)
-
-        AlertDialog(
-            onDismissRequest = { showChangeStatusOnIncrementDialog = false },
-            title = {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null,
-                        tint = LXPrimaryGreen
-                    )
-                    Text(
-                        text = "Change Status to $statusLabel?",
-                        color = LXTextPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+        com.lx.tracklist.ui.components.ChangeStatusOnIncrementDialog(
+            entry = current,
+            onChangeStatus = {
+                showChangeStatusOnIncrementDialog = false
+                viewModel.increment(andChangeStatusTo = MediaStatus.WATCHING)
             },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "\"${current.title}\" is currently in $planLabel. Would you like to change its status to $statusLabel?",
-                        color = LXTextPrimary,
-                        fontSize = 14.sp
-                    )
-                    Text(
-                        text = "Adding progress indicates you have started this title.",
-                        color = LXTextSecondary,
-                        fontSize = 12.sp
-                    )
-                }
+            onKeepPlanStatus = {
+                showChangeStatusOnIncrementDialog = false
+                viewModel.increment()
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showChangeStatusOnIncrementDialog = false
-                        viewModel.increment(andChangeStatusTo = MediaStatus.WATCHING)
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = LXPrimaryGreen,
-                        contentColor = LXBackgroundBlack
-                    ),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text("Change to $statusLabel", fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { showChangeStatusOnIncrementDialog = false }) {
-                        Text("Cancel", color = LXTextSecondary)
-                    }
-                    TextButton(onClick = {
-                        showChangeStatusOnIncrementDialog = false
-                        viewModel.increment()
-                    }) {
-                        Text("Keep as $planLabel", color = LXTextPrimary)
-                    }
-                }
-            },
-            containerColor = LXSurfaceElevated,
-            shape = RoundedCornerShape(12.dp)
+            onDismiss = { showChangeStatusOnIncrementDialog = false }
         )
     }
+
+    val snackbarHostState = remember { SnackbarHostState() }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = if (ThemeManager.effectiveBackgroundImage != null) Color.Transparent else LXBackgroundBlack,
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
                 title = { Text(if (isTablet) (entry?.title ?: "Details") else "Details", color = LXTextPrimary, maxLines = 1) },
@@ -599,15 +550,7 @@ fun DetailScreen(
                         CopyableEntityTitle(title = currentEntry.title)
 
                         val altTitles = currentEntry.getAlternateTitles()
-                        if (altTitles.isNotEmpty()) {
-                            altTitles.forEach { alt ->
-                                Text(
-                                    text = alt,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = LXTextSecondary
-                                )
-                            }
-                        }
+                        DetailAlternateTitlesBlock(altTitles = altTitles)
 
                         if (!currentEntry.creator.isNullOrBlank()) {
                             Text(
@@ -637,7 +580,7 @@ fun DetailScreen(
                         DetailProgressCard(
                             entry = currentEntry,
                             onIncrement = {
-                                if (currentEntry.status == MediaStatus.PLAN_TO_WATCH) {
+                                if (currentEntry.shouldPromptStatusOnIncrement()) {
                                     showChangeStatusOnIncrementDialog = true
                                 } else {
                                     viewModel.increment()
@@ -759,15 +702,7 @@ fun DetailScreen(
                         CopyableEntityTitle(title = currentEntry.title)
 
                         val altTitles = currentEntry.getAlternateTitles()
-                        if (altTitles.isNotEmpty()) {
-                            altTitles.forEach { alt ->
-                                Text(
-                                    text = alt,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = LXTextSecondary
-                                )
-                            }
-                        }
+                        DetailAlternateTitlesBlock(altTitles = altTitles)
 
                         if (!currentEntry.creator.isNullOrBlank()) {
                             Text(
@@ -789,7 +724,7 @@ fun DetailScreen(
                         DetailProgressCard(
                             entry = currentEntry,
                             onIncrement = {
-                                if (currentEntry.status == MediaStatus.PLAN_TO_WATCH) {
+                                if (currentEntry.shouldPromptStatusOnIncrement()) {
                                     showChangeStatusOnIncrementDialog = true
                                 } else {
                                     viewModel.increment()
@@ -851,63 +786,18 @@ fun DetailScreen(
 
     val currentEntry = entry
     if (showStartRewatchDialog && currentEntry != null) {
-        val isReading = currentEntry.mediaType == MediaType.MANGA ||
-                        currentEntry.mediaType == MediaType.MANHWA ||
-                        currentEntry.mediaType == MediaType.BOOK
-        val isGame = currentEntry.mediaType == MediaType.GAME
-        val actionName = when {
-            isGame -> "Replay"
-            isReading -> "Re-read"
-            else -> "Rewatch"
-        }
-        val actionVerb = when {
-            isGame -> "replaying"
-            isReading -> "re-reading"
-            else -> "rewatching"
-        }
+        val actionName = currentEntry.mediaType.repeatVerb()
+        val actionVerb = currentEntry.mediaType.repeatingLabel().lowercase(Locale.ROOT)
 
-        AlertDialog(
-            onDismissRequest = { showStartRewatchDialog = false },
-            title = {
-                Text(
-                    text = "Start $actionName?",
-                    color = LXTextPrimary,
-                    fontWeight = FontWeight.Bold
-                )
+        LXConfirmDialog(
+            title = "Start $actionName?",
+            message = "Are you sure you want to start $actionVerb \"${currentEntry.title}\"? Your progress will be reset so you can track your new session.",
+            confirmText = "Start $actionName",
+            onConfirm = {
+                showStartRewatchDialog = false
+                viewModel.startRewatch()
             },
-            text = {
-                Text(
-                    text = "Are you sure you want to start $actionVerb \"${currentEntry.title}\"? Your progress will be reset so you can track your new session.",
-                    color = LXTextSecondary
-                )
-            },
-            containerColor = LXSurfaceBlack,
-            shape = RoundedCornerShape(14.dp),
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showStartRewatchDialog = false
-                        viewModel.startRewatch()
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = LXPrimaryGreen,
-                        contentColor = LXBackgroundBlack
-                    ),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Text(
-                        text = "Start $actionName",
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    onClick = { showStartRewatchDialog = false }
-                ) {
-                    Text("Cancel", color = LXTextSecondary)
-                }
-            }
+            onDismiss = { showStartRewatchDialog = false }
         )
     }
 
@@ -937,11 +827,17 @@ fun DetailScreen(
                         isAddingRelated = true
                         coroutineScope.launch {
                             try {
-                                val newId = viewModel.addRelatedToLibrary(item, status, context)
-                                relatedItemToAdd = null
-                                if (newId > 0) {
-                                    onNavigateToDetail?.invoke(newId)
-                                }
+                                viewModel.addRelatedToLibrary(item, status, context)
+                                    .onSuccess { newId ->
+                                        relatedItemToAdd = null
+                                        snackbarHostState.showSnackbar("Added to ${item.mediaType.displayName}")
+                                        if (newId > 0) {
+                                            onNavigateToDetail?.invoke(newId)
+                                        }
+                                    }
+                                    .onFailure { err ->
+                                        snackbarHostState.showSnackbar("Couldn't add: ${err.message ?: "Unknown error"}")
+                                    }
                             } finally {
                                 isAddingRelated = false
                             }
@@ -958,7 +854,7 @@ fun DetailScreen(
     }
 }
 
-private data class ProgressInfo(
+internal data class ProgressInfo(
     val current: Double,
     val total: Double,
     val totalStr: String,
@@ -969,6 +865,100 @@ private data class ProgressInfo(
         this(current.toDouble(), total.toDouble(), totalStr, unit, description)
 }
 
+/** Resolves the primary progress hero counter and unit-based subtitle for [entry]. */
+internal fun resolveDetailProgressInfo(entry: MediaEntry): ProgressInfo {
+    val hasSeasonTracking = entry.hasSeasonEpisodeTracking()
+    return when (entry.mediaType) {
+        MediaType.ANIME -> {
+            val total = entry.totalEpisodes
+            val totalStr = if (total > 0) "$total" else "?"
+            ProgressInfo(entry.currentEpisodes, total, totalStr, "Ep", "Episodes watched")
+        }
+        MediaType.SHOW -> {
+            if (hasSeasonTracking) {
+                val seasonTotal = entry.getTotalEpisodesForSeason(entry.currentSeasons)
+                val seasonTotalStr = if (seasonTotal > 0) "$seasonTotal" else "?"
+                val overallTotal = entry.getEffectiveTotalEpisodes()
+                val overallTotalStr = if (overallTotal > 0) "$overallTotal" else "?"
+                val watchedTotal = entry.getTotalWatchedEpisodes()
+                ProgressInfo(
+                    current = entry.currentEpisodes,
+                    total = seasonTotal,
+                    totalStr = seasonTotalStr,
+                    unit = "Ep",
+                    description = "S${entry.currentSeasons}/${entry.getEffectiveTotalSeasons()} • Total Ep $watchedTotal/$overallTotalStr"
+                )
+            } else {
+                val total = entry.totalEpisodes
+                val totalStr = if (total > 0) "$total" else "?"
+                val seasonStr = when {
+                    entry.totalSeasons > 1 -> "S${entry.currentSeasons}/${entry.totalSeasons} (${entry.totalSeasons} Seasons) • "
+                    entry.currentSeasons > 1 -> "S${entry.currentSeasons} • "
+                    else -> ""
+                }
+                ProgressInfo(entry.currentEpisodes, total, totalStr, "Ep", "${seasonStr}Episodes watched")
+            }
+        }
+        MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> {
+            val activeUnit = entry.effectivePrimaryReadingUnit()
+            when (activeUnit) {
+                TrackingUnit.VOLUMES -> {
+                    val total = entry.totalVolumes
+                    val totalStr = if (total > 0) "$total" else "?"
+                    ProgressInfo(
+                        entry.currentVolumes,
+                        total,
+                        totalStr,
+                        "Vol",
+                        buildReadingDescriptionWithOtherUnits(entry, activeUnit, "Volumes read")
+                    )
+                }
+                TrackingUnit.PAGES -> {
+                    val total = entry.totalPages
+                    val totalStr = if (total > 0) "$total" else "?"
+                    ProgressInfo(
+                        entry.currentPages,
+                        total,
+                        totalStr,
+                        "Pg",
+                        buildReadingDescriptionWithOtherUnits(entry, activeUnit, "Pages read")
+                    )
+                }
+                else -> {
+                    val total = entry.totalChapters
+                    val totalStr = if (total > 0) "$total" else "?"
+                    ProgressInfo(
+                        entry.currentChapters,
+                        total,
+                        totalStr,
+                        "Ch",
+                        buildReadingDescriptionWithOtherUnits(entry, activeUnit, "Chapters read")
+                    )
+                }
+            }
+        }
+        MediaType.MOVIE -> {
+            val isDone = entry.status == MediaStatus.COMPLETED
+            ProgressInfo(if (isDone) 1 else 0, 1, "1", "Film", "Film watched")
+        }
+        MediaType.GAME -> {
+            if (entry.trackingUnit == TrackingUnit.CUSTOM) {
+                val label = entry.customUnitLabel?.takeIf { it.isNotBlank() } ?: "Units"
+                val effTotal = entry.getEffectiveCustomUnitTotal()
+                val totalStr = if (effTotal > 0.0) MediaEntry.formatCustomUnitValue(effTotal) else "?"
+                ProgressInfo(entry.customUnitCurrent, effTotal, totalStr, label, "$label completed")
+            } else {
+                ProgressInfo(entry.gameProgressPercent, 100, "100", "%", "Game progress")
+            }
+        }
+        MediaType.MUSIC -> {
+            val isDone = entry.status == MediaStatus.COMPLETED
+            val durStr = entry.formatMusicDuration().takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
+            ProgressInfo(if (isDone) 1 else 0, 1, "1", "Track", "Tracks listened$durStr")
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CopyableEntityTitle(title: String) {
@@ -977,7 +967,7 @@ private fun CopyableEntityTitle(title: String) {
     val context = LocalContext.current
     Text(
         text = title,
-        style = MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp, fontWeight = FontWeight.Bold),
+        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
         color = LXTextPrimary,
         modifier = Modifier
             .clip(RoundedCornerShape(6.dp))
@@ -1027,136 +1017,11 @@ private fun DetailProgressCard(
     val isVideo = entry.mediaType == MediaType.ANIME || entry.mediaType == MediaType.SHOW
     val isMangaOrBook = entry.mediaType == MediaType.MANGA || entry.mediaType == MediaType.MANHWA || entry.mediaType == MediaType.BOOK
     val isMovie = entry.mediaType == MediaType.MOVIE
+    val isMusic = entry.mediaType == MediaType.MUSIC
     val hasSeasonTracking = entry.hasSeasonEpisodeTracking()
     val seasonCounts = if (hasSeasonTracking) entry.getSeasonEpisodes() else emptyList()
 
-    val info = when (entry.mediaType) {
-        MediaType.ANIME -> {
-            val total = entry.totalEpisodes
-            val totalStr = if (total > 0) "$total" else "?"
-            ProgressInfo(entry.currentEpisodes, total, totalStr, "Eps", "Episodes watched")
-        }
-        MediaType.SHOW -> {
-            if (hasSeasonTracking) {
-                val seasonTotal = entry.getTotalEpisodesForSeason(entry.currentSeasons)
-                val seasonTotalStr = if (seasonTotal > 0) "$seasonTotal" else "?"
-                val overallTotal = entry.getEffectiveTotalEpisodes()
-                val overallTotalStr = if (overallTotal > 0) "$overallTotal" else "?"
-                val watchedTotal = entry.getTotalWatchedEpisodes()
-                ProgressInfo(
-                    current = entry.currentEpisodes,
-                    total = seasonTotal,
-                    totalStr = seasonTotalStr,
-                    unit = "Eps",
-                    description = "S${entry.currentSeasons}/${entry.getEffectiveTotalSeasons()} • Total $watchedTotal/$overallTotalStr eps"
-                )
-            } else {
-                val total = entry.totalEpisodes
-                val totalStr = if (total > 0) "$total" else "?"
-                val seasonStr = when {
-                    entry.totalSeasons > 1 -> "S${entry.currentSeasons}/${entry.totalSeasons} (${entry.totalSeasons} Seasons) • "
-                    entry.currentSeasons > 0 -> "S${entry.currentSeasons} • "
-                    else -> ""
-                }
-                ProgressInfo(entry.currentEpisodes, total, totalStr, "Eps", "${seasonStr}Episodes watched")
-            }
-        }
-        MediaType.MANGA, MediaType.MANHWA -> {
-            val activeUnit = TrackingUnit.sanitizeForMediaType(entry.trackingUnit, entry.mediaType)
-            when (activeUnit) {
-                TrackingUnit.VOLUMES -> {
-                    val total = entry.totalVolumes
-                    val totalStr = if (total > 0) "$total" else "?"
-                    ProgressInfo(
-                        entry.currentVolumes,
-                        total,
-                        totalStr,
-                        "Vol",
-                        buildReadingDescriptionWithOtherUnits(entry, activeUnit, "Volumes read")
-                    )
-                }
-                TrackingUnit.PAGES -> {
-                    val total = entry.totalPages
-                    val totalStr = if (total > 0) "$total" else "?"
-                    ProgressInfo(
-                        entry.currentPages,
-                        total,
-                        totalStr,
-                        "Pages",
-                        buildReadingDescriptionWithOtherUnits(entry, activeUnit, "Pages read")
-                    )
-                }
-                else -> {
-                    val total = entry.totalChapters
-                    val totalStr = if (total > 0) "$total" else "?"
-                    ProgressInfo(
-                        entry.currentChapters,
-                        total,
-                        totalStr,
-                        "Ch",
-                        buildReadingDescriptionWithOtherUnits(entry, activeUnit, "Chapters read")
-                    )
-                }
-            }
-        }
-        MediaType.BOOK -> {
-            val activeUnit = TrackingUnit.sanitizeForMediaType(entry.trackingUnit, entry.mediaType)
-            when (activeUnit) {
-                TrackingUnit.PAGES -> {
-                    val total = entry.totalPages
-                    val totalStr = if (total > 0) "$total" else "?"
-                    ProgressInfo(
-                        entry.currentPages,
-                        total,
-                        totalStr,
-                        "Pages",
-                        buildReadingDescriptionWithOtherUnits(entry, activeUnit, "Pages read")
-                    )
-                }
-                TrackingUnit.VOLUMES -> {
-                    val total = entry.totalVolumes
-                    val totalStr = if (total > 0) "$total" else "?"
-                    ProgressInfo(
-                        entry.currentVolumes,
-                        total,
-                        totalStr,
-                        "Vol",
-                        buildReadingDescriptionWithOtherUnits(entry, activeUnit, "Volumes read")
-                    )
-                }
-                else -> {
-                    val total = entry.totalChapters
-                    val totalStr = if (total > 0) "$total" else "?"
-                    ProgressInfo(
-                        entry.currentChapters,
-                        total,
-                        totalStr,
-                        "Ch",
-                        buildReadingDescriptionWithOtherUnits(entry, activeUnit, "Chapters read")
-                    )
-                }
-            }
-        }
-        MediaType.MOVIE -> {
-            val isDone = entry.status == MediaStatus.COMPLETED
-            ProgressInfo(if (isDone) 1 else 0, 1, "1", "Film", if (isDone) "Watched" else MediaStatus.PLAN_TO_WATCH.getDisplayLabel(MediaType.MOVIE))
-        }
-        MediaType.GAME -> {
-            if (entry.trackingUnit == TrackingUnit.CUSTOM) {
-                val label = entry.customUnitLabel?.takeIf { it.isNotBlank() } ?: "Units"
-                val effTotal = entry.getEffectiveCustomUnitTotal()
-                val totalStr = if (effTotal > 0.0) MediaEntry.formatCustomUnitValue(effTotal) else "?"
-                ProgressInfo(entry.customUnitCurrent, effTotal, totalStr, label, "$label completed")
-            } else {
-                ProgressInfo(entry.gameProgressPercent, 100, "100%", "%", "Game progress")
-            }
-        }
-        MediaType.MUSIC -> {
-            val isDone = entry.status == MediaStatus.COMPLETED
-            val durStr = entry.formatMusicDuration().takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
-            ProgressInfo(if (isDone) 1 else 0, 1, "1", "Track", if (isDone) "Listened$durStr" else "${MediaStatus.PLAN_TO_WATCH.getDisplayLabel(MediaType.MUSIC)}$durStr")
-        }
-    }
+    val info = resolveDetailProgressInfo(entry)
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1189,8 +1054,7 @@ private fun DetailProgressCard(
                         Text(
                             text = "Completed",
                             color = LXPrimaryGreen,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
@@ -1204,40 +1068,38 @@ private fun DetailProgressCard(
                         Text(
                             text = "$pct%",
                             color = LXPrimaryGreen,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
                 } else if (entry.isNotYetAiredOrPublished) {
                     val nyaLabel = entry.mediaType.unreleasedBadge()
                     Surface(
-                        color = Color(0xFFF59E0B).copy(alpha = 0.15f),
+                        color = com.lx.tracklist.ui.theme.LXWarningAmber.copy(alpha = 0.15f),
                         shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.4f))
+                        border = BorderStroke(1.dp, com.lx.tracklist.ui.theme.LXWarningAmber.copy(alpha = 0.4f))
                     ) {
                         Text(
                             text = nyaLabel,
-                            color = Color(0xFFF59E0B),
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
+                            color = com.lx.tracklist.ui.theme.LXWarningAmber,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                         )
                     }
                 } else if (entry.isAiring) {
-                    val airingLabel = if (entry.mediaType.isWatchType) "Airing" else "Publishing"
-                    Surface(
-                        color = LXAiringBlue.copy(alpha = 0.15f),
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, LXAiringBlue.copy(alpha = 0.4f))
-                    ) {
-                        Text(
-                            text = airingLabel,
-                            color = LXAiringBlue,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                        )
+                    entry.mediaType.ongoingBadge()?.let { airingLabel ->
+                        Surface(
+                            color = LXAiringBlue.copy(alpha = 0.15f),
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, LXAiringBlue.copy(alpha = 0.4f))
+                        ) {
+                            Text(
+                                text = airingLabel,
+                                color = LXAiringBlue,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -1259,7 +1121,7 @@ private fun DetailProgressCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Icon(Icons.Default.Refresh, contentDescription = null, tint = LXPrimaryGreen, modifier = Modifier.size(16.dp))
-                        val rewatchVerb = if (entry.mediaType == MediaType.GAME) "Replaying" else "Rewatching"
+                        val rewatchVerb = entry.mediaType.repeatingLabel()
                         Text(
                             text = "$rewatchVerb${if (entry.rewatchCount > 0) " (#${entry.rewatchCount + 1})" else ""}",
                             color = LXPrimaryGreen,
@@ -1272,7 +1134,7 @@ private fun DetailProgressCard(
                             onClick = onCancelRewatch,
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                         ) {
-                            Text("Cancel", color = LXTextSecondary, fontSize = 11.sp)
+                            Text("Cancel", color = LXTextSecondary, style = MaterialTheme.typography.labelMedium)
                         }
                         Button(
                             onClick = onFinishRewatch,
@@ -1281,11 +1143,11 @@ private fun DetailProgressCard(
                                 contentColor = LXBackgroundBlack
                             ),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                            modifier = Modifier.height(28.dp),
-                            shape = RoundedCornerShape(6.dp)
+                            modifier = Modifier.height(32.dp),
+                            shape = RoundedCornerShape(10.dp)
                         ) {
-                            val finishLabel = if (entry.mediaType == MediaType.GAME) "Finish Replay" else "Finish Rewatch"
-                            Text(finishLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            val finishLabel = "Finish ${entry.mediaType.repeatVerb()}"
+                            Text(finishLabel, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold))
                         }
                     }
                 }
@@ -1325,18 +1187,12 @@ private fun DetailProgressCard(
                         }
                         Text(
                             text = currentText,
-                            style = MaterialTheme.typography.headlineLarge.copy(
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 32.sp
-                            ),
+                            style = MaterialTheme.typography.headlineLarge,
                             color = LXPrimaryGreen
                         )
                         Text(
                             text = "/ ${info.totalStr} ${info.unit}",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 16.sp
-                            ),
+                            style = MaterialTheme.typography.titleMedium,
                             color = LXTextSecondary,
                             modifier = Modifier.padding(bottom = 4.dp)
                         )
@@ -1345,13 +1201,13 @@ private fun DetailProgressCard(
                             contentDescription = "Edit Progress",
                             tint = LXTextSecondary.copy(alpha = 0.4f),
                             modifier = Modifier
-                                .size(14.dp)
-                                .padding(bottom = 5.dp)
+                                .align(Alignment.CenterVertically)
+                                .size(16.dp)
                         )
                     }
                     Text(
                         text = info.description,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                        style = MaterialTheme.typography.labelMedium,
                         color = LXTextSecondary.copy(alpha = 0.7f)
                     )
                     if ((isVideo || isMovie) && entry.currentTimeMinutes != null && entry.currentTimeMinutes > 0) {
@@ -1364,7 +1220,7 @@ private fun DetailProgressCard(
                         }
                         Text(
                             text = "⏱️ Watched $timeStr",
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = LXPrimaryGreen
                         )
                     } else if (entry.mediaType == MediaType.GAME && entry.durationMinutes != null && entry.durationMinutes > 0) {
@@ -1372,12 +1228,12 @@ private fun DetailProgressCard(
                         val durStr = DurationFormatter.formatMinutes(entry.durationMinutes)
                         val isHours = entry.trackingUnit == TrackingUnit.CUSTOM &&
                             entry.customUnitLabel?.trim()?.equals("Hours", ignoreCase = true) == true
+                        val effTotal = entry.getEffectiveCustomUnitTotal()
                         val timeSpentHours = if (isHours) {
                             entry.customUnitCurrent
                         } else if (entry.trackingUnit == TrackingUnit.PERCENTAGE) {
                             (entry.gameProgressPercent.coerceIn(0, 100) / 100.0) * (entry.durationMinutes / 60.0)
                         } else {
-                            val effTotal = entry.getEffectiveCustomUnitTotal()
                             if (effTotal > 0.0) {
                                 (entry.customUnitCurrent / effTotal).coerceIn(0.0, 1.0) * (entry.durationMinutes / 60.0)
                             } else 0.0
@@ -1385,7 +1241,7 @@ private fun DetailProgressCard(
                         val spentStr = DurationFormatter.formatHours(timeSpentHours)
                         val isDone = entry.status == MediaStatus.COMPLETED ||
                             (entry.trackingUnit == TrackingUnit.PERCENTAGE && entry.gameProgressPercent >= 100) ||
-                            (entry.trackingUnit == TrackingUnit.CUSTOM && entry.customUnitTotal > 0.0 && entry.customUnitCurrent >= entry.customUnitTotal)
+                            (entry.trackingUnit == TrackingUnit.CUSTOM && effTotal > 0.0 && entry.customUnitCurrent >= effTotal)
                         val label = if (isDone && !isHours) {
                             "⏱️ 100% Avg: ~$durStr (in stats)"
                         } else if (isDone && isHours) {
@@ -1395,7 +1251,7 @@ private fun DetailProgressCard(
                         }
                         Text(
                             text = label,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, fontWeight = FontWeight.SemiBold),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                             color = LXPrimaryGreen,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis
@@ -1403,7 +1259,7 @@ private fun DetailProgressCard(
                     }
                 }
 
-                if (!isMovie) {
+                if (!isMovie && !isMusic) {
                     val canDecrement = info.current > 0.0 || (hasSeasonTracking && entry.currentSeasons > 1)
                     Row(
                         modifier = Modifier.wrapContentWidth(),
@@ -1439,16 +1295,9 @@ private fun DetailProgressCard(
                                 .height(40.dp)
                                 .defaultMinSize(minWidth = 56.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
                             Text(
-                                text = "1",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold
+                                text = entry.progressStepLabel(),
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                             )
                         }
                     }
@@ -1552,8 +1401,9 @@ private fun DetailProgressCard(
                                     Text(
                                         text = labelText,
                                         color = if (isCurrent) LXPrimaryGreen else if (isCompletedSeason) LXPrimaryGreen.copy(alpha = 0.85f) else LXTextSecondary,
-                                        fontSize = 11.sp,
-                                        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium
+                                        ),
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                     )
                                 }
@@ -1698,8 +1548,7 @@ private fun DetailProgressCard(
                                 Text(
                                     text = bannerText,
                                     color = LXAiringBlue,
-                                    fontWeight = FontWeight.SemiBold,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp)
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
                                 )
                             }
                         }
@@ -1741,12 +1590,12 @@ private fun DetailProgressCard(
                     border = BorderStroke(1.dp, LXPrimaryGreen.copy(alpha = 0.5f)),
                     shape = RoundedCornerShape(8.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.fillMaxWidth().height(36.dp)
+                    modifier = Modifier.fillMaxWidth().height(40.dp)
                 ) {
                     Icon(Icons.Default.Refresh, contentDescription = null, tint = LXPrimaryGreen, modifier = Modifier.size(15.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    val startLabel = if (entry.mediaType == MediaType.GAME) "Start Replay" else "Start Rewatch"
-                    Text(startLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    val startLabel = "Start ${entry.mediaType.repeatVerb()}"
+                    Text(startLabel, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold))
                 }
             }
         }
@@ -1757,7 +1606,7 @@ private fun DetailProgressCard(
         val isShowWithSeasons = entry.mediaType == MediaType.SHOW && (hasSeasonTracking || entry.totalSeasons > 1)
         val previewSeason = editSeasonInput.toIntOrNull()?.coerceIn(1, entry.getEffectiveTotalSeasons()) ?: entry.currentSeasons
         val previewSeasonTotal = entry.getTotalEpisodesForSeason(previewSeason)
-        AlertDialog(
+        LXDialog(
             onDismissRequest = { showEditDialog = false },
             title = {
                 Text(
@@ -1776,7 +1625,7 @@ private fun DetailProgressCard(
                             "${progressEditPrompt(entry)}:"
                         },
                         color = LXTextSecondary,
-                        fontSize = 13.sp
+                        style = MaterialTheme.typography.bodyMedium
                     )
                     if (isShowWithSeasons) {
                         Row(
@@ -1867,6 +1716,7 @@ private fun DetailProgressCard(
                         }
                         showEditDialog = false
                     },
+                    shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = LXPrimaryGreen,
                         contentColor = LXBackgroundBlack
@@ -1879,21 +1729,22 @@ private fun DetailProgressCard(
                 TextButton(onClick = { showEditDialog = false }) {
                     Text("Cancel", color = LXTextSecondary)
                 }
-            },
-            containerColor = LXSurfaceBlack,
-            shape = RoundedCornerShape(12.dp)
+            }
         )
     }
 }
 
 @Composable
 private fun DetailDatesCard(entry: MediaEntry) {
-    val sdf = SimpleDateFormat("MMM d, yyyy", Locale.getDefault())
-    val userStartStr = entry.startDate?.let { sdf.format(Date(it)) }
-    val userFinishStr = entry.finishDate?.let { sdf.format(Date(it)) }
+    val userStartStr = entry.startDate?.let { com.lx.tracklist.util.DateFormats.formatDateOnly(it, Locale.getDefault()) }
+    val userFinishStr = entry.finishDate?.let { com.lx.tracklist.util.DateFormats.formatDateOnly(it, Locale.getDefault()) }
 
-    val airedStartStr = entry.airedStartDate?.let { sdf.format(Date(it)) }
-    val airedEndStr = if (entry.isAiring && !entry.isNotYetAiredOrPublished && entry.airedEndDate == null) "Present" else entry.airedEndDate?.let { sdf.format(Date(it)) }
+    val airedStartStr = entry.airedStartDate?.let { com.lx.tracklist.util.DateFormats.formatDateOnly(it, Locale.getDefault()) }
+    val airedEndStr = if (entry.isAiring && !entry.isNotYetAiredOrPublished && entry.airedEndDate == null) {
+        "Present"
+    } else {
+        entry.airedEndDate?.let { com.lx.tracklist.util.DateFormats.formatDateOnly(it, Locale.getDefault()) }
+    }
 
     val hasUserData = userStartStr != null || userFinishStr != null
     val hasAiredData = airedStartStr != null || airedEndStr != null
@@ -1993,9 +1844,9 @@ private fun DetailDatesCard(entry: MediaEntry) {
                     }
                 } else {
                     val airedTitle = when (entry.mediaType) {
-                        MediaType.ANIME, MediaType.SHOW -> "Aired / Broadcast Dates"
-                        MediaType.GAME, MediaType.MUSIC -> "Release Date"
-                        else -> "Publishing Period"
+                        MediaType.ANIME, MediaType.SHOW -> "Aired Dates"
+                        MediaType.MOVIE, MediaType.GAME, MediaType.MUSIC -> "Release Date"
+                        else -> "Published Dates"
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(airedTitle, color = LXPrimaryGreen, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
@@ -2043,7 +1894,7 @@ private fun DetailDatesCard(entry: MediaEntry) {
                                             Text(
                                                 text = "MAL: ${entry.broadcastTime}",
                                                 color = LXTextSecondary.copy(alpha = 0.7f),
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)
+                                                style = MaterialTheme.typography.labelSmall
                                             )
                                         }
                                     }
@@ -2083,7 +1934,7 @@ private fun DetailDatesCard(entry: MediaEntry) {
                                 ) {
                                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                         Text(
-                                            text = "Publication Date",
+                                            text = "Published Date",
                                             color = LXTextSecondary,
                                             style = MaterialTheme.typography.labelSmall
                                         )
@@ -2124,12 +1975,7 @@ private fun DetailDatesCard(entry: MediaEntry) {
             }
 
             if (hasUserData) {
-                val userTitle = when (entry.mediaType) {
-                    MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> "My Reading Dates"
-                    MediaType.GAME -> "My Play Dates"
-                    MediaType.MUSIC -> "My Listening Dates"
-                    else -> "My Watch Dates"
-                }
+                val userTitle = entry.mediaType.personalDatesLabel()
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(userTitle, color = LXPrimaryGreen, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
                     Row(
@@ -2141,7 +1987,7 @@ private fun DetailDatesCard(entry: MediaEntry) {
                             Text(userStartStr ?: "-", color = LXTextPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                         }
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("Completed", color = LXTextSecondary, style = MaterialTheme.typography.bodySmall)
+                            Text("Finished", color = LXTextSecondary, style = MaterialTheme.typography.bodySmall)
                             Text(userFinishStr ?: "-", color = LXTextPrimary, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                         }
                     }
@@ -2587,7 +2433,7 @@ private fun DetailExternalTrackingCard(
 
     if (pendingTrackingChange != null) {
         val enabling = pendingTrackingChange == true
-        AlertDialog(
+        LXDialog(
             onDismissRequest = { pendingTrackingChange = null },
             title = {
                 Row(
@@ -2600,7 +2446,7 @@ private fun DetailExternalTrackingCard(
                         tint = if (enabling) LXPrimaryGreen else LXErrorRed
                     )
                     Text(
-                        text = if (enabling) "Add to External Tracking" else "Remove from External Tracking",
+                        text = if (enabling) "Add to External Tracking?" else "Remove from External Tracking?",
                         color = LXTextPrimary,
                         fontWeight = FontWeight.Bold
                     )
@@ -2615,7 +2461,7 @@ private fun DetailExternalTrackingCard(
                             "Remove \"${entry.title}\" from external tracking?"
                         },
                         color = LXTextPrimary,
-                        fontSize = 14.sp
+                        style = MaterialTheme.typography.titleSmall
                     )
                     Text(
                         text = if (enabling) {
@@ -2624,7 +2470,7 @@ private fun DetailExternalTrackingCard(
                             "Changes will no longer sync to MyAnimeList for profile \"${activeUser.name}\". Your local tracking progress and data will remain intact."
                         },
                         color = LXTextSecondary,
-                        fontSize = 12.sp
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
             },
@@ -2640,9 +2486,9 @@ private fun DetailExternalTrackingCard(
                     },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (enabling) LXPrimaryGreen else LXErrorRed,
-                        contentColor = if (enabling) LXBackgroundBlack else Color.White
+                        contentColor = if (enabling) com.lx.tracklist.ui.theme.LXOnAccent else com.lx.tracklist.ui.theme.contrastTextOn(LXErrorRed)
                     ),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(10.dp)
                 ) {
                     Icon(
                         imageVector = if (enabling) Icons.Default.Check else Icons.Default.Close,
@@ -2660,8 +2506,7 @@ private fun DetailExternalTrackingCard(
                 TextButton(onClick = { pendingTrackingChange = null }) {
                     Text("Cancel", color = LXTextSecondary)
                 }
-            },
-            containerColor = LXSurfaceElevated
+            }
         )
     }
 }
@@ -2740,14 +2585,10 @@ private fun DetailTagsCard(entry: MediaEntry) {
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 entry.tags.split(",").map { it.trim() }.filter { it.isNotEmpty() }.forEach { tag ->
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(LXSurfaceElevated)
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text("#$tag", color = LXPrimaryGreen, style = MaterialTheme.typography.labelSmall)
-                    }
+                    LXPill(
+                        text = "#$tag",
+                        selected = true
+                    )
                 }
             }
         }
@@ -2758,10 +2599,7 @@ private fun DetailTagsCard(entry: MediaEntry) {
 private fun DetailSourceText(entry: MediaEntry) {
     val srcParts = mutableListOf<String>()
     val isTmdb = entry.externalSource?.equals("TMDB", ignoreCase = true) == true || entry.externalScoreSource?.equals("TMDB", ignoreCase = true) == true
-    if (!entry.externalSource.isNullOrBlank()) {
-        val srcName = if (entry.externalSource.equals("TACHIYOMI", ignoreCase = true)) "Tachiyomi" else entry.externalSource
-        srcParts.add("Imported from $srcName" + if (entry.externalId != null) " (ID: ${entry.externalId})" else "")
-    }
+    formatDetailSourceLinkLabel(entry.externalSource, entry.externalId)?.let { srcParts.add(it) }
     if (isTmdb) {
         srcParts.add("Data from TMDB")
     }
@@ -2796,7 +2634,7 @@ private fun DetailSourceText(entry: MediaEntry) {
             if (isTmdb) {
                 Text(
                     text = "This product uses the TMDB API but is not endorsed or certified by TMDB.",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                    style = MaterialTheme.typography.labelSmall,
                     color = LXTextSecondary.copy(alpha = 0.5f)
                 )
             }
@@ -2899,6 +2737,12 @@ private fun getPlatformIconRes(platform: String): Int {
     }
 }
 
+internal fun formatDetailPlatformChipLabel(platform: String): String = when {
+    platform.trim().equals("PS", ignoreCase = true) -> "PlayStation"
+    platform.trim().equals("xbox", ignoreCase = true) -> "Xbox"
+    else -> platform.trim()
+}
+
 @Composable
 private fun GamePlatformChip(platform: String, color: Color = LXPrimaryGreen) {
     DetailPill(
@@ -2913,7 +2757,7 @@ private fun GamePlatformChip(platform: String, color: Color = LXPrimaryGreen) {
         )
         Spacer(modifier = Modifier.width(4.dp))
         Text(
-            text = platform,
+            text = formatDetailPlatformChipLabel(platform),
             color = color,
             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
             maxLines = 1,
@@ -2930,13 +2774,7 @@ private fun StatusDropdownChip(
 ) {
     var expanded by remember { mutableStateOf(false) }
 
-    val statusColor = when (status) {
-        MediaStatus.COMPLETED -> LXPrimaryGreen
-        MediaStatus.WATCHING -> LXPrimaryGreen
-        MediaStatus.ON_HOLD -> LXScoreGold
-        MediaStatus.DROPPED -> LXErrorRed.copy(alpha = 0.85f)
-        MediaStatus.PLAN_TO_WATCH -> LXTextSecondary
-    }
+    val statusColor = com.lx.tracklist.ui.theme.statusColor(status)
 
     Box {
         DetailPill(
@@ -3047,10 +2885,11 @@ private fun ScoreDropdownChip(
         ) {
             DropdownMenuItem(
                 text = {
+                    val isUnrated = score == null || score <= 0
                     Text(
                         text = "— Clear / Unrated",
-                        color = if (score == null) LXPrimaryGreen else LXTextSecondary,
-                        fontWeight = if (score == null) FontWeight.Bold else FontWeight.Normal
+                        color = if (isUnrated) LXPrimaryGreen else LXTextSecondary,
+                        fontWeight = if (isUnrated) FontWeight.Bold else FontWeight.Normal
                     )
                 },
                 onClick = {
@@ -3181,7 +3020,7 @@ private fun DetailRelatedCard(
                         ) {
                             Icon(Icons.Default.Refresh, contentDescription = "Retry", tint = LXPrimaryGreen, modifier = Modifier.size(14.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Retry", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("Retry", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold))
                         }
                     }
                 } else {
@@ -3203,7 +3042,7 @@ private fun DetailRelatedCard(
                             ) {
                                 Icon(Icons.Default.Refresh, contentDescription = "Check for related entries", tint = LXPrimaryGreen, modifier = Modifier.size(12.dp))
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("Check Again", color = LXPrimaryGreen, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Check Again", color = LXPrimaryGreen, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold))
                             }
                         }
                     }
@@ -3251,14 +3090,14 @@ private fun DetailRelatedCard(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
-                            .background(if (filterTab == "UNTRACKED") Color(0xFFF59E0B).copy(alpha = 0.25f) else LXSurfaceElevated)
-                            .border(1.dp, if (filterTab == "UNTRACKED") Color(0xFFF59E0B) else LXBorder, RoundedCornerShape(6.dp))
+                            .background(if (filterTab == "UNTRACKED") com.lx.tracklist.ui.theme.LXWarningAmber.copy(alpha = 0.25f) else LXSurfaceElevated)
+                            .border(1.dp, if (filterTab == "UNTRACKED") com.lx.tracklist.ui.theme.LXWarningAmber else LXBorder, RoundedCornerShape(6.dp))
                             .clickable { filterTab = "UNTRACKED" }
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
                             text = "Not Tracking ($untrackedCount)",
-                            color = if (filterTab == "UNTRACKED") Color(0xFFF59E0B) else LXTextSecondary,
+                            color = if (filterTab == "UNTRACKED") com.lx.tracklist.ui.theme.LXWarningAmber else LXTextSecondary,
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
                         )
                     }
@@ -3323,9 +3162,9 @@ private fun RelatedItemRow(
     val isInLibrary = item.inLibraryEntryId != null
     val relColor = when {
         item.relationship.contains("Sequel", ignoreCase = true) -> LXPrimaryGreen
-        item.relationship.contains("Prequel", ignoreCase = true) -> Color(0xFF38BDF8)
+        item.relationship.contains("Prequel", ignoreCase = true) -> com.lx.tracklist.ui.theme.LXInfoBlue
         item.relationship.contains("Collection", ignoreCase = true) || item.relationship.contains("Part", ignoreCase = true) || item.relationship.startsWith("Track", ignoreCase = true) || item.relationship.contains("Album", ignoreCase = true) -> LXScoreGold
-        item.relationship.contains("Spin", ignoreCase = true) || item.relationship.contains("Side", ignoreCase = true) -> Color(0xFFA78BFA)
+        item.relationship.contains("Spin", ignoreCase = true) || item.relationship.contains("Side", ignoreCase = true) -> com.lx.tracklist.ui.theme.LXAccent
         else -> LXTextSecondary
     }
 
@@ -3374,27 +3213,8 @@ private fun RelatedItemRow(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Relationship tag
-                val displayRel = when {
-                    item.relationship.equals("Alternative Version", ignoreCase = true) || item.relationship.equals("Alternative", ignoreCase = true) -> "ALT VERSION"
-                    item.relationship.equals("Part of Series", ignoreCase = true) -> "SERIES"
-                    item.relationship.equals("Parent Story", ignoreCase = true) -> "PARENT"
-                    else -> item.relationship.uppercase()
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(relColor.copy(alpha = 0.15f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = displayRel,
-                        color = relColor,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        fontSize = 9.sp,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
+                val displayRel = formatRelatedRelationshipChip(item.relationship)
+                LXBadge(text = displayRel, color = relColor)
 
                 if (!item.releaseYear.isNullOrBlank()) {
                     Text(
@@ -3655,11 +3475,12 @@ private fun RelatedItemDetailSheet(
                         }
                     val yr = gDetails?.releaseYear ?: item.releaseYear
                     val effectiveGameSrc = canonSrc ?: gDetails?.externalSource ?: ExternalSources.IGDB
-                    val webUrl = if (effectiveGameSrc == ExternalSources.RAWG) {
-                        "https://rawg.io/games/${gDetails?.externalId ?: item.externalId}"
-                    } else {
-                        "https://www.igdb.com/games/${gDetails?.externalId ?: item.externalId}"
-                    }
+                    val webUrl = ExternalLinkHelper.buildGamePrimaryUrl(
+                        title = gDetails?.title ?: item.title,
+                        externalId = gDetails?.externalId ?: item.externalId,
+                        externalSource = effectiveGameSrc,
+                        siteUrl = gDetails?.siteUrl
+                    )
                     val platformsList = gDetails?.platforms?.filter { it.isNotBlank() }?.ifEmpty { null } ?: item.platforms.orEmpty()
                     detailedInfo = RelatedDetailedInfo(
                         title = gDetails?.title ?: item.title,
@@ -3670,7 +3491,7 @@ private fun RelatedItemDetailSheet(
                         score = gDetails?.rating ?: item.score,
                         scoreSource = gDetails?.ratingSource ?: effectiveGameSrc,
                         releaseYear = yr,
-                        durationMinutes = gDetails?.normalTimeMinutes ?: gDetails?.completionTimeMinutes,
+                        durationMinutes = gDetails?.completionTimeMinutes ?: gDetails?.normalTimeMinutes,
                         totalUnits = null,
                         statusText = "Game",
                         externalId = gDetails?.externalId ?: item.externalId,
@@ -3778,7 +3599,7 @@ private fun RelatedItemDetailSheet(
                         totalUnits = if (isManga) full?.totalChapters else full?.totalEpisodes,
                         totalVolumes = full?.totalVolumes,
                         isAiring = full?.isAiring,
-                        statusText = full?.type ?: item.mediaType.displayName,
+                        statusText = full?.type ?: item.singleItemCategoryLabel(),
                         externalId = resolvedExtId,
                         externalSource = resolvedSource,
                         webUrl = resolvedWebUrl
@@ -3820,7 +3641,11 @@ private fun RelatedItemDetailSheet(
                     val typeStr = if (item.mediaType == MediaType.MOVIE) "movie" else "tv"
                     "https://www.themoviedb.org/$typeStr/$displayExternalId"
                 }
-                ExternalSources.IGDB -> "https://www.igdb.com/games/$displayExternalId"
+                ExternalSources.IGDB -> ExternalLinkHelper.buildIgdbOpenUrl(
+                    title = item.title,
+                    externalId = displayExternalId,
+                    externalSource = ExternalSources.IGDB
+                )
                 ExternalSources.RAWG -> "https://rawg.io/games/$displayExternalId"
                 ExternalSources.MANGADEX -> "https://mangadex.org/title/$displayExternalId"
                 ExternalSources.MUSICBRAINZ -> "https://musicbrainz.org/recording/$displayExternalId"
@@ -3849,48 +3674,21 @@ private fun RelatedItemDetailSheet(
 
     val relColor = when {
         item.relationship.contains("Sequel", ignoreCase = true) -> LXPrimaryGreen
-        item.relationship.contains("Prequel", ignoreCase = true) -> Color(0xFF38BDF8)
+        item.relationship.contains("Prequel", ignoreCase = true) -> com.lx.tracklist.ui.theme.LXInfoBlue
         item.relationship.contains("Collection", ignoreCase = true) || item.relationship.contains("Part", ignoreCase = true) || item.relationship.startsWith("Track", ignoreCase = true) || item.relationship.contains("Album", ignoreCase = true) -> LXScoreGold
-        item.relationship.contains("Spin", ignoreCase = true) || item.relationship.contains("Side", ignoreCase = true) -> Color(0xFFA78BFA)
+        item.relationship.contains("Spin", ignoreCase = true) || item.relationship.contains("Side", ignoreCase = true) -> com.lx.tracklist.ui.theme.LXAccent
         else -> LXTextSecondary
     }
 
-    val defaultTypeLabel = when (item.mediaType) {
-        MediaType.GAME -> "Game"
-        MediaType.MOVIE -> "Movie"
-        MediaType.SHOW -> "Show"
-        MediaType.BOOK -> "Book"
-        MediaType.MUSIC -> "Music"
-        else -> item.mediaType.displayName
-    }
+    val defaultTypeLabel = item.singleItemCategoryLabel()
 
-    val unitsInfo = when (item.mediaType) {
-        MediaType.ANIME, MediaType.SHOW -> {
-            val eps = detailedInfo?.totalUnits?.takeIf { it > 0 }?.let { "$it Episodes" }
-            val dur = detailedInfo?.durationMinutes?.takeIf { it > 0 }?.let { "${it}m/ep" }
-            listOfNotNull(eps, dur).joinToString(" • ").takeIf { it.isNotBlank() }
-        }
-        MediaType.MOVIE -> {
-            detailedInfo?.durationMinutes?.takeIf { it > 0 }?.let { "${it}m runtime" }
-        }
-        MediaType.MUSIC -> {
-            detailedInfo?.durationMinutes?.takeIf { it > 0 }?.let { "${it / 60}m ${it % 60}s" }
-        }
-        MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> {
-            val chs = detailedInfo?.totalUnits?.takeIf { it > 0 }?.let { "$it Chapters" }
-            val vols = detailedInfo?.totalVolumes?.takeIf { it > 0 }?.let { "$it Volumes" }
-            listOfNotNull(chs, vols).joinToString(" • ").takeIf { it.isNotBlank() }
-        }
-        MediaType.GAME -> {
-            detailedInfo?.durationMinutes?.takeIf { it > 0 }?.let { mins ->
-                val hrs = mins / 60
-                val remainMins = mins % 60
-                if (hrs > 0 && remainMins > 0) "~${hrs}h ${remainMins}m avg"
-                else if (hrs > 0) "~${hrs}h avg"
-                else "~${mins}m avg"
-            }
-        }
-    }
+    val unitsInfo = formatRelatedUnitsInfo(
+        mediaType = item.mediaType,
+        isLightNovel = item.isLightNovelRelation(),
+        totalUnits = detailedInfo?.totalUnits,
+        totalVolumes = detailedInfo?.totalVolumes,
+        durationMinutes = detailedInfo?.durationMinutes
+    )
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -3978,44 +3776,21 @@ private fun RelatedItemDetailSheet(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = relColor.copy(alpha = 0.15f)
-                            ) {
-                                Text(
-                                    text = item.relationship.uppercase(),
-                                    color = relColor,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
+                            LXBadge(
+                                text = formatRelatedRelationshipChip(item.relationship),
+                                color = relColor
+                            )
 
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = LXPrimaryGreen.copy(alpha = 0.15f)
-                            ) {
-                                Text(
-                                    text = detailedInfo?.statusText ?: defaultTypeLabel,
-                                    color = LXPrimaryGreen,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
+                            LXBadge(
+                                text = detailedInfo?.statusText ?: defaultTypeLabel,
+                                color = LXPrimaryGreen
+                            )
 
                             if (!displayYear.isNullOrBlank()) {
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = LXSurfaceElevated
-                                ) {
-                                    Text(
-                                        text = displayYear,
-                                        color = LXTextSecondary,
-                                        fontSize = 11.sp,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                    )
-                                }
+                                LXBadge(
+                                    text = displayYear,
+                                    color = LXTextSecondary
+                                )
                             }
 
                             if (displayScore != null && displayScore > 0f) {
@@ -4037,8 +3812,7 @@ private fun RelatedItemDetailSheet(
                                         Text(
                                             text = "${String.format(Locale.US, "%.1f", displayScore)} ($displayScoreSource)",
                                             color = LXScoreGold,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                                         )
                                     }
                                 }
@@ -4065,8 +3839,7 @@ private fun RelatedItemDetailSheet(
                                         Text(
                                             text = "$displayExternalSource ID: $displayExternalId",
                                             color = LXTextSecondary,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Medium
+                                            style = MaterialTheme.typography.labelMedium
                                         )
                                         if (!displayWebUrl.isNullOrBlank()) {
                                             Spacer(modifier = Modifier.width(4.dp))
@@ -4112,18 +3885,10 @@ private fun RelatedItemDetailSheet(
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         displayTags.split(",").map { it.trim() }.filter { it.isNotBlank() }.forEach { tag ->
-                            Surface(
-                                shape = RoundedCornerShape(4.dp),
-                                color = LXSurfaceElevated,
-                                border = BorderStroke(0.5.dp, LXBorder)
-                            ) {
-                                Text(
-                                    text = "#$tag",
-                                    color = LXTextSecondary,
-                                    fontSize = 11.sp,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                                )
-                            }
+                            LXPill(
+                                text = "#$tag",
+                                selected = false
+                            )
                         }
                     }
                 }
@@ -4192,7 +3957,7 @@ private fun RelatedItemDetailSheet(
                         )
                         Text(
                             text = "This product uses the TMDB API but is not endorsed or certified by TMDB.",
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                            style = MaterialTheme.typography.labelSmall,
                             color = LXTextSecondary.copy(alpha = 0.6f)
                         )
                     }
@@ -4254,7 +4019,7 @@ private fun RelatedItemDetailSheet(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(44.dp),
+                                .height(48.dp),
                             colors = ButtonDefaults.outlinedButtonColors(
                                 contentColor = LXTextPrimary
                             ),
@@ -4269,9 +4034,10 @@ private fun RelatedItemDetailSheet(
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = (if (relatedOpenOptions.size > 1) "Open ▾" else "Open") + (displayExternalId?.let { " (ID: $it)" } ?: ""),
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp
+                                text = if (relatedOpenOptions.size > 1) "Open ▾" else "Open",
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
 
@@ -4307,8 +4073,7 @@ private fun RelatedItemDetailSheet(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "View in Library (${item.inLibraryStatus?.getDisplayLabel(item.mediaType) ?: "In Library"})",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                         )
                     }
                 } else {
@@ -4341,8 +4106,7 @@ private fun RelatedItemDetailSheet(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Add to Library",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 14.sp
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                         )
                     }
                 }
@@ -4415,7 +4179,7 @@ private fun DetailMetadataChipsRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        MetaChip(label = entry.mediaType.displayName, color = LXPrimaryGreen)
+        MetaChip(label = entry.singleItemCategoryLabel(), color = LXPrimaryGreen)
         if (!entry.customCategory.isNullOrBlank()) {
             val customColor = customCategories
                 .firstOrNull { it.name.equals(entry.customCategory, ignoreCase = true) }
@@ -4462,15 +4226,12 @@ private fun DetailMetadataChipsRow(
         if (entry.mediaType == MediaType.MUSIC && entry.durationMinutes != null && entry.durationMinutes > 0) {
             MetaChip(label = "⏱️ ${entry.formatMusicDuration()}", color = LXPrimaryGreen)
         } else if (entry.mediaType == MediaType.MOVIE && entry.durationMinutes != null && entry.durationMinutes > 0) {
-            val h = entry.durationMinutes / 60
-            val m = entry.durationMinutes % 60
-            val durStr = if (h > 0) "${h}h ${m}m" else "${m}m"
-            MetaChip(label = "⏱️ $durStr", color = LXPrimaryGreen)
+            MetaChip(label = "⏱️ ${DurationFormatter.formatRuntime(entry.durationMinutes)}", color = LXPrimaryGreen)
         } else if (entry.mediaType == MediaType.GAME && entry.durationMinutes != null && entry.durationMinutes > 0) {
             val durStr = DurationFormatter.formatMinutes(entry.durationMinutes)
             MetaChip(label = "⏱️ Avg 100%: $durStr", color = LXPrimaryGreen)
         } else if (entry.episodeLengthMinutes != null && entry.episodeLengthMinutes > 0) {
-            MetaChip(label = "⏱️ ${entry.episodeLengthMinutes} min/ep", color = LXPrimaryGreen)
+            MetaChip(label = "⏱️ ${DurationFormatter.formatPerEpisode(entry.episodeLengthMinutes)}", color = LXPrimaryGreen)
         }
         if (entry.isRewatching) {
             MetaChip(label = entry.mediaType.repeatingLabel().uppercase(Locale.ROOT), color = LXPrimaryGreen)
@@ -4488,7 +4249,7 @@ private fun DetailMetadataChipsRow(
         }
         val releaseBadge = entry.releaseBadge()
         if (releaseBadge != null) {
-            val badgeColor = if (entry.isNotYetAiredOrPublished) Color(0xFFF59E0B) else LXAiringBlue
+            val badgeColor = if (entry.isNotYetAiredOrPublished) com.lx.tracklist.ui.theme.LXWarningAmber else LXAiringBlue
             MetaChip(label = releaseBadge, color = badgeColor)
         }
     }
@@ -4577,7 +4338,103 @@ private fun buildReadingDescriptionWithOtherUnits(
     }
     if (activeUnit != TrackingUnit.PAGES && (entry.currentPages > 0 || entry.totalPages > 0)) {
         val totalStr = if (entry.totalPages > 0) "${entry.totalPages}" else "?"
-        extras.add("${entry.currentPages}/$totalStr p")
+        extras.add("Pg ${entry.currentPages}/$totalStr")
     }
     return if (extras.isEmpty()) primaryDescription else "${extras.joinToString(" • ")} • $primaryDescription"
+}
+
+@Composable
+private fun DetailAlternateTitlesBlock(altTitles: List<String>) {
+    if (altTitles.isEmpty()) return
+    var expanded by remember(altTitles) { mutableStateOf(false) }
+    val visible = if (expanded || altTitles.size <= 2) altTitles else altTitles.take(2)
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        visible.forEach { alt ->
+            Text(
+                text = alt,
+                style = MaterialTheme.typography.bodyMedium,
+                color = LXTextSecondary
+            )
+        }
+        if (altTitles.size > 2) {
+            Text(
+                text = if (expanded) "Show less" else "+${altTitles.size - 2} more",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = LXPrimaryGreen,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(4.dp))
+                    .clickable { expanded = !expanded }
+                    .padding(vertical = 2.dp)
+            )
+        }
+    }
+}
+
+internal fun formatDetailSourceLinkLabel(externalSource: String?, externalId: String?): String? {
+    val cleanSource = externalSource?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    val srcName = if (cleanSource.equals("TACHIYOMI", ignoreCase = true)) "Tachiyomi" else cleanSource
+    val cleanId = externalId?.trim()?.takeIf { it.isNotBlank() }
+    return "Linked to $srcName" + if (cleanId != null) " (ID: $cleanId)" else ""
+}
+
+internal fun formatRelatedRelationshipChip(relationship: String): String {
+    val clean = relationship.trim()
+    return when {
+        clean.isBlank() -> "Related"
+        clean.equals("Alternative Version", ignoreCase = true) ||
+            clean.equals("Alternative", ignoreCase = true) ||
+            clean.equals("ALT VERSION", ignoreCase = true) -> "Alternative Version"
+        clean.equals("Part of Series", ignoreCase = true) -> "Part of Series"
+        clean.equals("Parent Story", ignoreCase = true) ||
+            clean.equals("PARENT", ignoreCase = true) -> "Parent Story"
+        clean.equals("Side Story", ignoreCase = true) -> "Side Story"
+        clean.equals("Spin-off", ignoreCase = true) ||
+            clean.equals("Spin off", ignoreCase = true) -> "Spin-off"
+        else -> clean.split(' ')
+            .filter { it.isNotBlank() }
+            .joinToString(" ") { word ->
+                word.lowercase().replaceFirstChar { ch -> ch.uppercase() }
+            }
+    }
+}
+
+internal fun formatRelatedUnitsInfo(
+    mediaType: MediaType,
+    isLightNovel: Boolean,
+    totalUnits: Int?,
+    totalVolumes: Int?,
+    durationMinutes: Int?
+): String? = when (mediaType) {
+    MediaType.ANIME, MediaType.SHOW -> {
+        val eps = totalUnits?.takeIf { it > 0 }?.let { com.lx.tracklist.util.plural(it, "Episode") }
+        val dur = durationMinutes?.takeIf { it > 0 }?.let { DurationFormatter.formatPerEpisode(it) }
+        listOfNotNull(eps, dur).joinToString(" • ").takeIf { it.isNotBlank() }
+    }
+    MediaType.MOVIE -> {
+        durationMinutes?.takeIf { it > 0 }?.let { DurationFormatter.formatRuntime(it) }
+    }
+    MediaType.MUSIC -> {
+        durationMinutes?.takeIf { it > 0 }?.let { DurationFormatter.formatTrack(it) }
+    }
+    MediaType.BOOK -> {
+        if (isLightNovel) {
+            val chs = totalUnits?.takeIf { it > 0 }?.let { com.lx.tracklist.util.plural(it, "Chapter") }
+            val vols = totalVolumes?.takeIf { it > 0 }?.let { com.lx.tracklist.util.plural(it, "Volume") }
+            listOfNotNull(chs, vols).joinToString(" • ").takeIf { it.isNotBlank() }
+        } else {
+            val pages = totalUnits?.takeIf { it > 0 }?.let { com.lx.tracklist.util.plural(it, "Page") }
+            val vols = totalVolumes?.takeIf { it > 0 }?.let { com.lx.tracklist.util.plural(it, "Volume") }
+            listOfNotNull(pages, vols).joinToString(" • ").takeIf { it.isNotBlank() }
+        }
+    }
+    MediaType.MANGA, MediaType.MANHWA -> {
+        val chs = totalUnits?.takeIf { it > 0 }?.let { com.lx.tracklist.util.plural(it, "Chapter") }
+        val vols = totalVolumes?.takeIf { it > 0 }?.let { com.lx.tracklist.util.plural(it, "Volume") }
+        listOfNotNull(chs, vols).joinToString(" • ").takeIf { it.isNotBlank() }
+    }
+    MediaType.GAME -> {
+        durationMinutes?.takeIf { it > 0 }?.let { mins ->
+            "Avg 100%: ${DurationFormatter.formatMinutes(mins)}"
+        }
+    }
 }

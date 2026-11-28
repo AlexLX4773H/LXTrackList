@@ -229,7 +229,7 @@ fun CategorySelectorSheet(
                                 )
                                 Text(
                                     text = customCat.summarySubtitle(),
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = LXTextSecondary
                                 )
                             }
@@ -268,7 +268,7 @@ fun CategorySelectorSheet(
             ) {
                 Text(
                     text = "💡 Create and manage custom categories in Settings",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                    style = MaterialTheme.typography.labelMedium,
                     color = LXTextSecondary
                 )
             }

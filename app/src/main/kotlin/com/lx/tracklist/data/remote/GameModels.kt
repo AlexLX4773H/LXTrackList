@@ -1,6 +1,7 @@
 package com.lx.tracklist.data.remote
 
 import com.lx.tracklist.data.model.RelatedMediaItem
+import com.lx.tracklist.util.ExternalLinkHelper
 
 data class GameSearchResult(
     val externalId: String,
@@ -20,14 +21,16 @@ data class GameSearchResult(
     val isCollectionFranchise: Boolean = false,
     val collectionId: Long? = null,
     val collectionName: String? = null,
-    val completionTimeMinutes: Int? = null
+    val completionTimeMinutes: Int? = null,
+    val siteUrl: String? = null
 ) {
     val webUrl: String
-        get() = if (externalSource.equals("RAWG", ignoreCase = true)) {
-            "https://rawg.io/games/$externalId"
-        } else {
-            "https://www.igdb.com/games/$externalId"
-        }
+        get() = ExternalLinkHelper.buildGamePrimaryUrl(
+            title = title,
+            externalId = externalId,
+            externalSource = externalSource,
+            siteUrl = siteUrl
+        )
 }
 
 fun buildGameDescriptionWithMetadata(
@@ -89,7 +92,8 @@ data class GameDetails(
     val relatedItems: List<RelatedMediaItem> = emptyList(),
     val steamAppId: String? = null,
     val completionTimeMinutes: Int? = null,
-    val normalTimeMinutes: Int? = null
+    val normalTimeMinutes: Int? = null,
+    val siteUrl: String? = null
 ) {
     val developerString: String
         get() = developers.joinToString(", ")

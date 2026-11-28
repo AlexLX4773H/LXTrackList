@@ -38,6 +38,8 @@ object StorageHelper {
     private const val FOLDER_NAME_TYPO = "LXTractList"
     private const val PREFS_NAME = "lx_storage_prefs"
     private const val KEY_CUSTOM_STORAGE_PATH = "custom_storage_path"
+    internal const val MAX_AUTO_SNAPSHOTS = 5
+    internal const val SNAPSHOT_FILE_PREFIX = "LX_AutoSnapshot_"
 
     @Volatile
     private var cachedCustomPath: String? = null
@@ -169,6 +171,94 @@ object StorageHelper {
             folder.mkdirs()
         }
         return folder
+    }
+
+    fun getBackupFolder(): File {
+        val folder = File(getBaseDir(), "backup")
+        if (!folder.exists()) {
+            folder.mkdirs()
+        }
+        return folder
+    }
+
+    /**
+     * Writes an automatic JSON snapshot into the `backup/` folder (falling back to
+     * [fallbackBackupDir] if external storage is unavailable) and prunes older snapshots so at
+     * most [MAX_AUTO_SNAPSHOTS] files are retained.
+     */
+    fun createPreImportSnapshot(
+        jsonContent: String,
+        fallbackBackupDir: File? = null
+    ): File? {
+        val primaryDir = runCatching { getBackupFolder() }.getOrNull()
+        val targetDirs = listOfNotNull(primaryDir, fallbackBackupDir)
+        for (dir in targetDirs) {
+            val saved = runCatching { writeSnapshotAndPrune(dir, jsonContent) }.getOrNull()
+            if (saved != null) return saved
+        }
+        return null
+    }
+
+    internal fun writeSnapshotAndPrune(
+        backupDir: File,
+        jsonContent: String,
+        timestampMillis: Long = System.currentTimeMillis(),
+        maxSnapshots: Int = MAX_AUTO_SNAPSHOTS
+    ): File {
+        if (!backupDir.exists() && !backupDir.mkdirs()) {
+            throw IllegalStateException("Cannot create backup directory: ${backupDir.absolutePath}")
+        }
+        val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date(timestampMillis))
+        val targetFile = File(backupDir, "$SNAPSHOT_FILE_PREFIX${stamp}.json")
+        FileOutputStream(targetFile).use { fos ->
+            fos.write(jsonContent.toByteArray(Charsets.UTF_8))
+            fos.flush()
+        }
+
+        val existingSnapshots = backupDir.listFiles { file ->
+            file.isFile && file.name.startsWith(SNAPSHOT_FILE_PREFIX) && file.name.endsWith(".json")
+        }?.sortedByDescending { it.name }.orEmpty()
+
+        if (existingSnapshots.size > maxSnapshots) {
+            existingSnapshots.drop(maxSnapshots).forEach { obsolete ->
+                runCatching { obsolete.delete() }
+            }
+        }
+        return targetFile
+    }
+
+    /**
+     * Returns the human-readable report/data folder path without creating directories on disk.
+     */
+    fun getDisplayDataFolderPath(
+        context: Context? = null,
+        basePathOverride: String? = null
+    ): String {
+        val configured = basePathOverride?.trim()?.takeIf { it.isNotBlank() }
+            ?: getCustomStoragePath(context)
+        val defaultBase = if (configured == null) {
+            runCatching { getDefaultBaseDir().absolutePath }.getOrNull()
+        } else {
+            null
+        }
+        return formatDisplayDataFolderPath(customPath = configured, defaultBasePath = defaultBase)
+    }
+
+    internal fun formatDisplayDataFolderPath(
+        customPath: String?,
+        defaultBasePath: String?
+    ): String {
+        val base = customPath?.trim()?.takeIf { it.isNotBlank() }
+            ?: defaultBasePath?.trim()?.takeIf { it.isNotBlank() }
+            ?: "/$FOLDER_NAME_PRIMARY"
+        val normalized = base.trimEnd('/', '\\')
+        return "$normalized/data"
+    }
+
+    fun buildResolveIdsDescription(dataFolderPath: String): String {
+        return "Links entries without a database ID (Anime, Manga, Manhwa, Books, Movies, TV Shows, Games) " +
+            "to MyAnimeList, AniList, MangaDex, Kitsu, TMDB, Google Books, Open Library, IGDB or RAWG. " +
+            "Music isn't supported. A report is saved in your data folder ($dataFolderPath)."
     }
 
     fun listDataFiles(): List<StorageFileInfo> {

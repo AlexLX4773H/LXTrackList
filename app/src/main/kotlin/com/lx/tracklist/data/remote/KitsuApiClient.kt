@@ -14,13 +14,12 @@ object KitsuApiClient {
     private const val TAG = "KitsuApiClient"
     private val gson = Gson()
     const val BASE_URL = "https://kitsu.app/api/edge"
-    private const val USER_AGENT = "LXTrackList/1.0 (Android; https://github.com/RyanYuuki/AnymeX)"
+    private val USER_AGENT: String get() = TmdbDnsHelper.USER_AGENT
 
-    internal var okHttpClient = OkHttpClient.Builder()
+    internal var okHttpClient = TmdbDnsHelper.newClientBuilder()
+        .addInterceptor(HostRateLimitInterceptor())
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
         .build()
 
     fun initWithDoH(context: Context) {
@@ -44,7 +43,7 @@ object KitsuApiClient {
 
         val encodedTitle = URLEncoder.encode(cleanQuery, "UTF-8")
         val limitClamped = limit.coerceIn(1, 20)
-        val endpoint = "$BASE_URL/manga?filter[text]=$encodedTitle&page[limit]=$limitClamped"
+        val endpoint = "$BASE_URL/manga?filter[text]=$encodedTitle&page[limit]=$limitClamped&include=categories"
 
         return try {
             val request = Request.Builder()
@@ -68,13 +67,14 @@ object KitsuApiClient {
             if (dataArray == null || dataArray.size() == 0) {
                 return Result.success(emptyList())
             }
+            val includedCategories = parseIncludedCategories(rootObj)
 
             val results = mutableListOf<JikanMediaDetails>()
             for (i in 0 until dataArray.size()) {
                 val item = dataArray.get(i)
                 if (item.isJsonObject) {
                     try {
-                        val parsed = parseKitsuItem(item.asJsonObject, isAnime = false)
+                        val parsed = parseKitsuItem(item.asJsonObject, isAnime = false, includedCategoriesById = includedCategories)
                         if (parsed != null) {
                             results.add(parsed)
                         }
@@ -105,7 +105,7 @@ object KitsuApiClient {
 
         val encodedTitle = URLEncoder.encode(cleanQuery, "UTF-8")
         val limitClamped = limit.coerceIn(1, 20)
-        val endpoint = "$BASE_URL/anime?filter[text]=$encodedTitle&page[limit]=$limitClamped"
+        val endpoint = "$BASE_URL/anime?filter[text]=$encodedTitle&page[limit]=$limitClamped&include=categories"
 
         return try {
             val request = Request.Builder()
@@ -129,13 +129,14 @@ object KitsuApiClient {
             if (dataArray == null || dataArray.size() == 0) {
                 return Result.success(emptyList())
             }
+            val includedCategories = parseIncludedCategories(rootObj)
 
             val results = mutableListOf<JikanMediaDetails>()
             for (i in 0 until dataArray.size()) {
                 val item = dataArray.get(i)
                 if (item.isJsonObject) {
                     try {
-                        val parsed = parseKitsuItem(item.asJsonObject, isAnime = true)
+                        val parsed = parseKitsuItem(item.asJsonObject, isAnime = true, includedCategoriesById = includedCategories)
                         if (parsed != null) {
                             results.add(parsed)
                         }
@@ -187,7 +188,27 @@ object KitsuApiClient {
         return Result.success(exactMatch)
     }
 
-    fun parseKitsuItem(itemObj: JsonObject, isAnime: Boolean = false): JikanMediaDetails? {
+    private fun parseIncludedCategories(rootObj: JsonObject?): Map<String, String> {
+        val included = rootObj?.getAsJsonArray("included") ?: return emptyMap()
+        val categoriesById = LinkedHashMap<String, String>()
+        for (i in 0 until included.size()) {
+            val elem = included.get(i).takeIf { it.isJsonObject }?.asJsonObject ?: continue
+            val type = elem.get("type")?.takeIf { !it.isJsonNull }?.asString
+            if (type != "categories") continue
+            val catId = elem.get("id")?.takeIf { !it.isJsonNull }?.asString?.trim() ?: continue
+            val catTitle = elem.getAsJsonObject("attributes")
+                ?.get("title")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                ?.takeIf { it.isNotBlank() } ?: continue
+            categoriesById[catId] = catTitle
+        }
+        return categoriesById
+    }
+
+    fun parseKitsuItem(
+        itemObj: JsonObject,
+        isAnime: Boolean = false,
+        includedCategoriesById: Map<String, String> = emptyMap()
+    ): JikanMediaDetails? {
         val id = itemObj.get("id")?.takeIf { !it.isJsonNull }?.asString ?: return null
         val attributes = itemObj.getAsJsonObject("attributes") ?: return null
         val slug = attributes.get("slug")?.takeIf { !it.isJsonNull }?.asString?.trim()
@@ -241,6 +262,19 @@ object KitsuApiClient {
 
         val subtype = attributes.get("subtype")?.takeIf { !it.isJsonNull }?.asString?.replaceFirstChar { it.uppercase() } ?: if (isAnime) "Anime" else "Manga"
         val resolvedTarget = slug?.takeIf { it.isNotBlank() } ?: id
+        val categoryTags = mutableListOf<String>()
+        itemObj.getAsJsonObject("relationships")
+            ?.getAsJsonObject("categories")
+            ?.getAsJsonArray("data")
+            ?.forEach { relElem ->
+                val relObj = relElem.takeIf { it.isJsonObject }?.asJsonObject ?: return@forEach
+                val catId = relObj.get("id")?.takeIf { !it.isJsonNull }?.asString?.trim() ?: return@forEach
+                val catTitle = includedCategoriesById[catId]
+                if (!catTitle.isNullOrBlank() && !categoryTags.contains(catTitle)) {
+                    categoryTags.add(catTitle)
+                }
+            }
+        val tags = categoryTags.joinToString(", ").takeIf { it.isNotBlank() }
 
         return JikanMediaDetails(
             malId = null,
@@ -254,7 +288,7 @@ object KitsuApiClient {
             alternateTitle = alternateTitle,
             airedStartDate = airedStartDate,
             airedEndDate = airedEndDate,
-            tags = subtype,
+            tags = tags,
             synopsis = synopsis,
             isAiring = isAiring,
             externalScore = score,
@@ -283,10 +317,10 @@ object KitsuApiClient {
         val mediaSegment = if (isAnime) "anime" else "manga"
         val isNumeric = cleanId.all { it.isDigit() }
         val endpoint = if (isNumeric) {
-            "$BASE_URL/$mediaSegment/$cleanId"
+            "$BASE_URL/$mediaSegment/$cleanId?include=categories"
         } else {
             val encodedSlug = URLEncoder.encode(cleanId, "UTF-8")
-            "$BASE_URL/$mediaSegment?filter[slug]=$encodedSlug"
+            "$BASE_URL/$mediaSegment?filter[slug]=$encodedSlug&include=categories"
         }
 
         return try {
@@ -314,7 +348,8 @@ object KitsuApiClient {
                 else -> null
             } ?: return Result.failure(NotFoundException("Kitsu item not found for '$cleanId'"))
 
-            val parsed = parseKitsuItem(itemObj, isAnime = isAnime)
+            val includedCategories = parseIncludedCategories(rootObj)
+            val parsed = parseKitsuItem(itemObj, isAnime = isAnime, includedCategoriesById = includedCategories)
                 ?: return Result.failure(Exception("Failed to parse Kitsu item '$cleanId'"))
             Result.success(parsed)
         } catch (e: Exception) {

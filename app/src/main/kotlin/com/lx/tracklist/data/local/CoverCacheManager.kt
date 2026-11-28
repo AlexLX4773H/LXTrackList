@@ -43,8 +43,15 @@ object CoverCacheManager {
         return sb.toString()
     }
 
+    private fun existingCacheDir(context: Context): File =
+        File(context.noBackupFilesDir ?: context.filesDir, COVER_CACHE_DIR_NAME)
+
     fun getCacheDir(context: Context): File {
-        val dir = File(context.filesDir, COVER_CACHE_DIR_NAME)
+        val legacyDir = File(context.filesDir, COVER_CACHE_DIR_NAME)
+        if (legacyDir.exists()) {
+            runCatching { legacyDir.deleteRecursively() }
+        }
+        val dir = existingCacheDir(context)
         if (!dir.exists()) {
             dir.mkdirs()
         }
@@ -52,7 +59,7 @@ object CoverCacheManager {
     }
 
     fun getCacheSizeBytes(context: Context): Long {
-        val dir = File(context.filesDir, COVER_CACHE_DIR_NAME)
+        val dir = existingCacheDir(context)
         if (!dir.exists()) return 0L
         return try {
             dir.walkTopDown().filter { it.isFile }.map { it.length() }.sum()
@@ -62,7 +69,7 @@ object CoverCacheManager {
     }
 
     fun getCachedFileCount(context: Context): Int {
-        val dir = File(context.filesDir, COVER_CACHE_DIR_NAME)
+        val dir = existingCacheDir(context)
         if (!dir.exists()) return 0
         return try {
             dir.walkTopDown().filter { it.isFile }.count()
@@ -89,10 +96,14 @@ object CoverCacheManager {
         } catch (_: Exception) {}
 
         try {
-            val dir = File(context.filesDir, COVER_CACHE_DIR_NAME)
+            val dir = existingCacheDir(context)
             if (dir.exists()) {
                 dir.deleteRecursively()
                 dir.mkdirs()
+            }
+            val legacyDir = File(context.filesDir, COVER_CACHE_DIR_NAME)
+            if (legacyDir.exists()) {
+                legacyDir.deleteRecursively()
             }
         } catch (_: Exception) {}
     }
@@ -101,7 +112,7 @@ object CoverCacheManager {
         var freedBytes = 0L
         var freedFiles = 0
 
-        val dir = File(context.filesDir, COVER_CACHE_DIR_NAME)
+        val dir = existingCacheDir(context)
         if (!dir.exists()) {
             return ClearCacheStats(0L, 0, 0L, 0)
         }

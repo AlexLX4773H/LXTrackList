@@ -136,4 +136,35 @@ class LibraryFilterTest {
         // Granular non-umbrella names are never offered/matched in Library filtering
         assertEquals(emptyList<Long>(), filterLibraryEntries(entries, LibraryFilterState(includedPlatforms = setOf("PlayStation 5"))).map { it.id })
     }
+
+    @Test
+    fun `BUG-30 treats zero scores as unrated in filters and puts unrated last in Lowest Score sort`() {
+        val legacyZero = MediaEntry(id = 1L, title = "Zero Score", mediaType = MediaType.ANIME, status = MediaStatus.WATCHING, score = 0, updatedAt = 500L)
+        val unratedNull = MediaEntry(id = 2L, title = "Null Score", mediaType = MediaType.ANIME, status = MediaStatus.WATCHING, score = null, updatedAt = 400L)
+        val lowReal = MediaEntry(id = 3L, title = "Rated 2", mediaType = MediaType.ANIME, status = MediaStatus.COMPLETED, score = 2, updatedAt = 300L)
+        val highReal = MediaEntry(id = 4L, title = "Rated 9", mediaType = MediaType.ANIME, status = MediaStatus.COMPLETED, score = 9, updatedAt = 200L)
+        val entries = listOf(legacyZero, unratedNull, lowReal, highReal)
+
+        // Lowest Score puts real scores ascending (2, 9), then unrated/0 last by updatedAt
+        assertEquals(
+            listOf(3L, 4L, 1L, 2L),
+            sortLibraryEntries(entries, LibrarySortOption.SCORE_ASC).map { it.id }
+        )
+
+        // Highest Score puts 9, 2, then unrated/0 last
+        assertEquals(
+            listOf(4L, 3L, 1L, 2L),
+            sortLibraryEntries(entries, LibrarySortOption.SCORE_DESC).map { it.id }
+        )
+
+        // Unrated filter catches both null and legacy 0; minScore >= 1 excludes 0
+        assertEquals(
+            listOf(1L, 2L),
+            filterLibraryEntries(entries, LibraryFilterState(onlyUnrated = true)).map { it.id }
+        )
+        assertEquals(
+            listOf(3L, 4L),
+            filterLibraryEntries(entries, LibraryFilterState(minScore = 1)).map { it.id }
+        )
+    }
 }

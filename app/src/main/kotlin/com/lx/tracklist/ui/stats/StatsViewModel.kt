@@ -8,10 +8,13 @@ import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaStatus
 import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.data.model.effectiveMediaType
+import com.lx.tracklist.data.model.isValidScore
 import com.lx.tracklist.data.repository.MediaRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 
 data class ScoreDistributionData(
@@ -26,7 +29,10 @@ data class ScoreDistributionData(
 data class CategoryStatSummary(
     val categoryKey: String,
     val displayName: String,
+    val isAll: Boolean = false,
     val isVideo: Boolean,
+    val isMovie: Boolean = false,
+    val isShow: Boolean = false,
     val isGame: Boolean = false,
     val isMusic: Boolean = false,
     val daysSpent: Double,
@@ -40,9 +46,16 @@ data class CategoryStatSummary(
     val episodesCount: Int,
     val chaptersCount: Int,
     val volumesCount: Int,
+    val pagesCount: Int = 0,
+    val seasonsCount: Int = 0,
+    val moviesWatchedCount: Int = 0,
+    val tracksListenedCount: Int = 0,
+    val hoursPlayed: Double = 0.0,
+    val listeningHours: Double = 0.0,
     val favoritesCount: Int
 ) {
     fun getStatusLabel(status: MediaStatus): String {
+        if (isAll) return status.getNeutralLabel()
         val representativeType = when {
             isMusic -> MediaType.MUSIC
             isGame -> MediaType.GAME
@@ -58,7 +71,7 @@ const val STATS_CUSTOM_KEY_PREFIX = "custom:"
 /** Builds a non-colliding Stats chip key for a custom category. */
 fun customStatsKey(name: String): String = "$STATS_CUSTOM_KEY_PREFIX$name"
 
-private fun parseCustomStatsName(categoryKey: String?): String? =
+internal fun parseCustomStatsName(categoryKey: String?): String? =
     categoryKey?.takeIf { it.startsWith(STATS_CUSTOM_KEY_PREFIX) }
         ?.removePrefix(STATS_CUSTOM_KEY_PREFIX)
 
@@ -127,13 +140,37 @@ fun calculateCategoryStatSummary(
         filteredEntries.count { it.status == st }
     }
 
-    val scored = filteredEntries.filter { it.score != null && it.score > 0 }
+    val scored = filteredEntries.filter { it.score.isValidScore() }
     val mean = if (scored.isNotEmpty()) scored.map { it.score!! }.average() else 0.0
 
     val rewatch = filteredEntries.sumOf { it.rewatchCount }
-    val episodes = filteredEntries.sumOf { it.getTotalWatchedEpisodes() }
-    val chapters = filteredEntries.sumOf { it.currentChapters }
-    val volumes = filteredEntries.sumOf { it.currentVolumes }
+    val episodes = filteredEntries
+        .filter { it.mediaType == MediaType.ANIME || it.mediaType == MediaType.SHOW }
+        .sumOf { it.totalConsumedEpisodes() }
+    val chapters = filteredEntries
+        .filter { it.mediaType == MediaType.MANGA || it.mediaType == MediaType.MANHWA || it.mediaType == MediaType.BOOK }
+        .sumOf { it.totalConsumedChapters() }
+    val volumes = filteredEntries
+        .filter { it.mediaType == MediaType.MANGA || it.mediaType == MediaType.MANHWA || it.mediaType == MediaType.BOOK }
+        .sumOf { it.totalConsumedVolumes() }
+    val pages = filteredEntries
+        .filter { it.mediaType == MediaType.MANGA || it.mediaType == MediaType.MANHWA || it.mediaType == MediaType.BOOK }
+        .sumOf { it.totalConsumedPages() }
+    val seasons = filteredEntries
+        .filter { it.mediaType == MediaType.SHOW }
+        .sumOf { it.currentSeasons.coerceAtLeast(0) }
+    val moviesWatched = filteredEntries
+        .filter { it.mediaType == MediaType.MOVIE }
+        .sumOf { it.totalConsumedCycles() }
+    val tracksListened = filteredEntries
+        .filter { it.mediaType == MediaType.MUSIC }
+        .sumOf { it.totalConsumedCycles() }
+    val hoursPlayed = filteredEntries
+        .filter { it.mediaType == MediaType.GAME }
+        .sumOf { it.calculateSpentTimeMinutes() } / 60.0
+    val listeningHours = filteredEntries
+        .filter { it.mediaType == MediaType.MUSIC }
+        .sumOf { it.calculateSpentTimeMinutes() } / 60.0
     val favs = filteredEntries.count { it.isFavorite }
 
     val customNameLookup = explicitCustomName ?: if (standardType == null && !isAll) categoryKey else null
@@ -175,6 +212,18 @@ fun calculateCategoryStatSummary(
         else -> false
     }
 
+    val isMovie = when {
+        standardType != null -> standardType == MediaType.MOVIE
+        customCategory != null -> customCategory.effectiveMediaType() == MediaType.MOVIE
+        else -> false
+    }
+
+    val isShow = when {
+        standardType != null -> standardType == MediaType.SHOW
+        customCategory != null -> customCategory.effectiveMediaType() == MediaType.SHOW
+        else -> false
+    }
+
     var totalMinutes = 0.0
     var remainingMinutes = 0.0
 
@@ -195,7 +244,10 @@ fun calculateCategoryStatSummary(
     return CategoryStatSummary(
         categoryKey = categoryKey,
         displayName = displayName,
+        isAll = isAll,
         isVideo = isVideo,
+        isMovie = isMovie,
+        isShow = isShow,
         isGame = isGame,
         isMusic = isMusic,
         daysSpent = days,
@@ -209,6 +261,12 @@ fun calculateCategoryStatSummary(
         episodesCount = episodes,
         chaptersCount = chapters,
         volumesCount = volumes,
+        pagesCount = pages,
+        seasonsCount = seasons,
+        moviesWatchedCount = moviesWatched,
+        tracksListenedCount = tracksListened,
+        hoursPlayed = hoursPlayed,
+        listeningHours = listeningHours,
         favoritesCount = favs
     )
 }
@@ -241,15 +299,13 @@ fun calculateScoreDistribution(
         }
     }
 
-    val totalInCat = categoryFiltered.size
-
     val targetEntries = if (completedOnly) {
         categoryFiltered.filter { it.status == MediaStatus.COMPLETED }
     } else {
         categoryFiltered
     }
 
-    val scored = targetEntries.filter { it.score != null && it.score in 1..10 }
+    val scored = targetEntries.filter { it.score.isValidScore() }
     val scoredCount = scored.size
     val mean = if (scoredCount > 0) scored.map { it.score!! }.average() else 0.0
 
@@ -267,7 +323,7 @@ fun calculateScoreDistribution(
         meanScore = mean,
         distribution = dist,
         maxFrequency = maxFreq,
-        totalCategoryEntries = totalInCat
+        totalCategoryEntries = targetEntries.size
     )
 }
 
@@ -297,9 +353,28 @@ data class StatsUiState(
     val totalEpisodesWatched: Int = 0,
     val totalChaptersRead: Int = 0,
     val totalVolumesRead: Int = 0,
+    val totalPagesRead: Int = 0,
+    val totalHoursPlayed: Double = 0.0,
+    val totalListeningHours: Double = 0.0,
+    val totalMoviesWatched: Int = 0,
+    val categorySummaries: Map<String, CategoryStatSummary> = emptyMap(),
     val allEntries: List<MediaEntry> = emptyList(),
     val customCategories: List<CustomCategory> = emptyList()
 )
+
+internal fun buildCategoryStatSummaries(
+    entries: List<MediaEntry>,
+    customCategories: List<CustomCategory>
+): Map<String, CategoryStatSummary> = buildMap {
+    put("ALL", calculateCategoryStatSummary(entries, "ALL", customCategories))
+    MediaType.entries.forEach { type ->
+        put(type.name, calculateCategoryStatSummary(entries, type.name, customCategories))
+    }
+    customCategories.forEach { customCat ->
+        val key = customStatsKey(customCat.name)
+        put(key, calculateCategoryStatSummary(entries, key, customCategories))
+    }
+}
 
 class StatsViewModel(private val repository: MediaRepository) : ViewModel() {
 
@@ -313,7 +388,7 @@ class StatsViewModel(private val repository: MediaRepository) : ViewModel() {
         val planTo = entries.count { it.status == MediaStatus.PLAN_TO_WATCH }
         val favs = entries.count { it.isFavorite }
 
-        val scoredEntries = entries.filter { it.score != null && it.score > 0 }
+        val scoredEntries = entries.filter { it.score.isValidScore() }
         val avgScore = if (scoredEntries.isNotEmpty()) {
             scoredEntries.map { it.score!! }.average()
         } else 0.0
@@ -324,9 +399,29 @@ class StatsViewModel(private val repository: MediaRepository) : ViewModel() {
             entries.count { it.status == st }
         }
 
-        val totalEp = entries.sumOf { it.getTotalWatchedEpisodes() }
-        val totalCh = entries.sumOf { it.currentChapters }
-        val totalVol = entries.sumOf { it.currentVolumes }
+        val totalEp = entries
+            .filter { it.mediaType == MediaType.ANIME || it.mediaType == MediaType.SHOW }
+            .sumOf { it.totalConsumedEpisodes() }
+        val totalCh = entries
+            .filter { it.mediaType == MediaType.MANGA || it.mediaType == MediaType.MANHWA || it.mediaType == MediaType.BOOK }
+            .sumOf { it.totalConsumedChapters() }
+        val totalVol = entries
+            .filter { it.mediaType == MediaType.MANGA || it.mediaType == MediaType.MANHWA || it.mediaType == MediaType.BOOK }
+            .sumOf { it.totalConsumedVolumes() }
+        val totalPg = entries
+            .filter { it.mediaType == MediaType.MANGA || it.mediaType == MediaType.MANHWA || it.mediaType == MediaType.BOOK }
+            .sumOf { it.totalConsumedPages() }
+        val totalHrsPlayed = entries
+            .filter { it.mediaType == MediaType.GAME }
+            .sumOf { it.calculateSpentTimeMinutes() } / 60.0
+        val totalListenHrs = entries
+            .filter { it.mediaType == MediaType.MUSIC }
+            .sumOf { it.calculateSpentTimeMinutes() } / 60.0
+        val totalMovies = entries
+            .filter { it.mediaType == MediaType.MOVIE }
+            .sumOf { it.totalConsumedCycles() }
+
+        val precomputedSummaries = buildCategoryStatSummaries(entries, customCats)
 
         StatsUiState(
             totalEntries = total,
@@ -340,10 +435,15 @@ class StatsViewModel(private val repository: MediaRepository) : ViewModel() {
             totalEpisodesWatched = totalEp,
             totalChaptersRead = totalCh,
             totalVolumesRead = totalVol,
+            totalPagesRead = totalPg,
+            totalHoursPlayed = totalHrsPlayed,
+            totalListeningHours = totalListenHrs,
+            totalMoviesWatched = totalMovies,
+            categorySummaries = precomputedSummaries,
             allEntries = entries,
             customCategories = customCats
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5000),
         initialValue = StatsUiState()

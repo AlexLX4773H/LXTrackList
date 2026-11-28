@@ -220,7 +220,8 @@ class GameEntryTest {
         assertEquals(3, platforms.size)
         assertEquals("PC", platforms[0])
         assertEquals("PS", platforms[1])
-        assertEquals("XBox", platforms[2])
+        // WRD-06: canonical spelling changed from "XBox" to "Xbox"
+        assertEquals("Xbox", platforms[2])
 
         val formatted = MediaEntry.formatGamePlatforms(listOf("PC (Steam)", "Nintendo Switch"))
         assertEquals("PC, Switch", formatted)
@@ -366,7 +367,8 @@ class GameEntryTest {
         val genres = com.lx.tracklist.ui.search.GameTagRegistry.gameGenres
         assertTrue(genres.isNotEmpty())
         assertTrue(genres.any { it.name.equals("Role-playing (RPG)", ignoreCase = true) })
-        assertTrue(genres.any { it.name.equals("Action", ignoreCase = true) })
+        // PAR-08 removed dead "Action" (no IGDB ID); check valid IGDB genres instead
+        assertTrue(genres.any { it.name.equals("Shooter", ignoreCase = true) })
 
         val filtered = com.lx.tracklist.ui.search.GameTagRegistry.filterGameGenres("role")
         assertEquals(1, filtered.size)

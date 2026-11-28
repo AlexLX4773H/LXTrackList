@@ -527,6 +527,8 @@ object MusicMetadataManager {
         }
     }
 
+    private const val MIN_MUSIC_MATCH_SCORE = 80
+
     internal fun pickBestMusicMatch(
         targetTitle: String,
         targetArtist: String?,
@@ -535,31 +537,55 @@ object MusicMetadataManager {
     ): MusicSearchResult? {
         if (candidates.isEmpty()) return null
         val normTitle = normalizeLoose(targetTitle)
+        if (normTitle.isBlank()) return null
         val normArtist = targetArtist?.let { normalizeLoose(it) }.orEmpty()
         val normAlbum = targetAlbum?.let { normalizeLoose(it) }.orEmpty()
 
-        return candidates.maxByOrNull { cand ->
-            var score = 0
-            val cTitle = normalizeLoose(cand.title)
-            val cArtist = normalizeLoose(cand.artist)
-            val cAlbum = cand.albumName?.let { normalizeLoose(it) }.orEmpty()
+        return candidates
+            .mapNotNull { cand ->
+                val cTitle = normalizeLoose(cand.title)
+                if (cTitle.isBlank()) return@mapNotNull null
 
-            if (cTitle == normTitle) score += 100
-            else if (normTitle.isNotBlank() && (cTitle.contains(normTitle) || normTitle.contains(cTitle))) score += 40
+                val titleScore = when {
+                    cTitle == normTitle -> 100
+                    cTitle.contains(normTitle) || normTitle.contains(cTitle) -> 40
+                    else -> 0
+                }
+                if (titleScore == 0) return@mapNotNull null
 
-            if (normArtist.isNotBlank()) {
-                if (cArtist == normArtist) score += 60
-                else if (cArtist.contains(normArtist) || normArtist.contains(cArtist)) score += 30
+                val cArtist = normalizeLoose(cand.artist)
+                val artistScore = if (normArtist.isNotBlank() && cArtist.isNotBlank()) {
+                    when {
+                        cArtist == normArtist -> 60
+                        cArtist.contains(normArtist) || normArtist.contains(cArtist) -> 30
+                        else -> -50
+                    }
+                } else {
+                    0
+                }
+
+                val cAlbum = cand.albumName?.let { normalizeLoose(it) }.orEmpty()
+                val albumScore = if (normAlbum.isNotBlank() && cAlbum.isNotBlank()) {
+                    when {
+                        cAlbum == normAlbum -> 50
+                        cAlbum.contains(normAlbum) || normAlbum.contains(cAlbum) -> 25
+                        else -> 0
+                    }
+                } else {
+                    0
+                }
+
+                val textScore = titleScore + artistScore + albumScore
+                if (textScore < MIN_MUSIC_MATCH_SCORE) return@mapNotNull null
+
+                var tieBreaker = 0
+                if (!cand.musicAlbumId.isNullOrBlank() && cand.musicAlbumId.all { it.isDigit() }) tieBreaker += 20
+                if (ExternalSources.canonical(cand.externalSource) == ExternalSources.APPLE_MUSIC) tieBreaker += 10
+                if (!cand.coverUrl.isNullOrBlank()) tieBreaker += 5
+                cand to (textScore * 100 + tieBreaker)
             }
-            if (normAlbum.isNotBlank() && cAlbum.isNotBlank()) {
-                if (cAlbum == normAlbum) score += 50
-                else if (cAlbum.contains(normAlbum) || normAlbum.contains(cAlbum)) score += 25
-            }
-            if (!cand.musicAlbumId.isNullOrBlank() && cand.musicAlbumId.all { it.isDigit() }) score += 20
-            if (ExternalSources.canonical(cand.externalSource) == ExternalSources.APPLE_MUSIC) score += 10
-            if (!cand.coverUrl.isNullOrBlank()) score += 5
-            score
-        }
+            .maxByOrNull { it.second }
+            ?.first
     }
 
     private fun pickBestAlbumMatch(
@@ -569,36 +595,64 @@ object MusicMetadataManager {
     ): MusicAlbumDetails? {
         if (albums.isEmpty()) return null
         val normAlbum = normalizeLoose(targetAlbum)
+        if (normAlbum.isBlank()) return null
         val normArtist = targetArtist?.let { normalizeLoose(it) }.orEmpty()
 
-        return albums.maxByOrNull { alb ->
-            var score = 0
-            val cAlbum = normalizeLoose(alb.title)
-            val cArtist = normalizeLoose(alb.artist)
-            if (cAlbum == normAlbum) score += 100
-            else if (cAlbum.contains(normAlbum) || normAlbum.contains(cAlbum)) score += 40
-            if (normArtist.isNotBlank()) {
-                if (cArtist == normArtist) score += 60
-                else if (cArtist.contains(normArtist) || normArtist.contains(cArtist)) score += 30
+        return albums
+            .mapNotNull { alb ->
+                val cAlbum = normalizeLoose(alb.title)
+                if (cAlbum.isBlank()) return@mapNotNull null
+                val albumScore = when {
+                    cAlbum == normAlbum -> 100
+                    cAlbum.contains(normAlbum) || normAlbum.contains(cAlbum) -> 40
+                    else -> 0
+                }
+                if (albumScore == 0) return@mapNotNull null
+
+                val cArtist = normalizeLoose(alb.artist)
+                val artistScore = if (normArtist.isNotBlank() && cArtist.isNotBlank()) {
+                    when {
+                        cArtist == normArtist -> 60
+                        cArtist.contains(normArtist) || normArtist.contains(cArtist) -> 30
+                        else -> -50
+                    }
+                } else {
+                    0
+                }
+                val total = albumScore + artistScore
+                if (total < MIN_MUSIC_MATCH_SCORE) return@mapNotNull null
+                alb to total
             }
-            score
-        }
+            .maxByOrNull { it.second }
+            ?.first
     }
 
-    private fun normalizeLoose(text: String): String {
-        return text.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]"""), "")
+    internal fun normalizeLoose(text: String): String {
+        val decomposed = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKD)
+        return decomposed
+            .replace(Regex("\\p{M}+"), "")
+            .lowercase(Locale.ROOT)
+            .replace(Regex("[^\\p{L}\\p{N}]"), "")
     }
 
-    suspend fun resolveCoverUrl(artist: String, title: String, existingCoverUrl: String?): String? {
-        if (!existingCoverUrl.isNullOrBlank() && !existingCoverUrl.contains("coverartarchive.org")) {
+    suspend fun resolveCoverUrl(artist: String, title: String, existingCoverUrl: String?): String? =
+        resolveCoverUrlWith(artist, title, existingCoverUrl, ITunesApiClient::findCoverUrl)
+
+    internal suspend fun resolveCoverUrlWith(
+        artist: String,
+        title: String,
+        existingCoverUrl: String?,
+        coverFinder: suspend (String, String) -> String?
+    ): String? {
+        if (!existingCoverUrl.isNullOrBlank() && !existingCoverUrl.contains("coverartarchive.org", ignoreCase = true)) {
             return existingCoverUrl
         }
-        return ITunesApiClient.findCoverUrl(artist, title) ?: existingCoverUrl
+        return coverFinder(artist, title)?.takeIf { it.isNotBlank() } ?: existingCoverUrl
     }
 
     private fun normalizeKey(title: String, artist: String): String {
-        val cleanTitle = title.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]"""), "")
-        val cleanArtist = artist.lowercase(Locale.ROOT).replace(Regex("""[^a-z0-9]"""), "")
+        val cleanTitle = normalizeLoose(title)
+        val cleanArtist = normalizeLoose(artist)
         return "$cleanArtist:$cleanTitle"
     }
 }

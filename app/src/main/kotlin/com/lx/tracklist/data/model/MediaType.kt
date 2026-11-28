@@ -118,24 +118,71 @@ enum class MediaType(
         MOVIE, GAME, MUSIC -> null
     }
 
-    companion object {
-        fun fromString(value: String): MediaType {
-            val trimmed = value.trim()
-            val upper = trimmed.uppercase()
-            if (upper == "GAME" || upper == "GAMES" || upper == "VIDEO GAME" || upper == "VIDEO GAMES") {
-                return GAME
-            }
-            if (upper == "MUSIC" || upper == "SONG" || upper == "SONGS" || upper == "TRACK" || upper == "TRACKS") {
-                return MUSIC
-            }
-            if (upper == "SHOW" || upper == "SHOWS" || upper == "TV" || upper == "TV SHOW" || upper == "TV SHOWS" || upper == "SERIES") {
-                return SHOW
-            }
-            return entries.firstOrNull {
-                it.name.equals(trimmed, ignoreCase = true) ||
-                    it.displayName.equals(trimmed, ignoreCase = true) ||
-                    it.singularName.equals(trimmed, ignoreCase = true)
-            } ?: ANIME
+    /** Category-specific placeholder examples when creating a new Subcategory. */
+    fun subcategoryPlaceholderExample(categoryName: String? = null): String {
+        if (categoryName?.contains("light novel", ignoreCase = true) == true) {
+            return "e.g. Favorites, Isekai, Ongoing..."
         }
+        return when (this) {
+            ANIME -> "e.g. Favorites, Shonen, Isekai..."
+            MANGA -> "e.g. Favorites, Seinen, One-Shot..."
+            MANHWA -> "e.g. Action, Regression, Tower..."
+            MOVIE -> "e.g. Classics, Sci-Fi, Rewatch..."
+            SHOW -> "e.g. Sitcoms, Mini-Series, Docuseries..."
+            BOOK -> "e.g. Classics, Fantasy, Non-Fiction..."
+            GAME -> "e.g. Backlog, Co-op, Indie..."
+            MUSIC -> "e.g. Instrumental, Live, Remix..."
+        }
+    }
+
+    /** Category-specific placeholder examples for alternate title inputs. */
+    fun alternateTitlePlaceholderExample(categoryName: String? = null): String {
+        if (categoryName?.contains("light novel", ignoreCase = true) == true) {
+            return "e.g. Romaji or Japanese title"
+        }
+        return when (this) {
+            ANIME, MANGA -> "e.g. Romaji or Japanese title"
+            MANHWA -> "e.g. Korean or alternate English title"
+            MOVIE, SHOW -> "e.g. Original language or localized title"
+            BOOK -> "e.g. Original language or subtitle"
+            GAME -> "e.g. Regional title or edition name"
+            MUSIC -> "e.g. Featured artist or remix title"
+        }
+    }
+
+    /** Formats the initial cover-search query using title + category singular name. */
+    fun formatCoverSearchSeed(title: String, categoryLabel: String = singularName): String {
+        val cleanTitle = title.trim()
+        val cleanLabel = categoryLabel.trim().ifEmpty { singularName }
+        return if (cleanTitle.isNotEmpty()) "$cleanTitle $cleanLabel cover" else "$cleanLabel cover"
+    }
+
+    companion object {
+        fun fromStringOrNull(value: String?): MediaType? {
+            val clean = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val normalized = clean
+                .uppercase()
+                .replace('_', ' ')
+                .replace('-', ' ')
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            return when (normalized) {
+                "ANIME" -> ANIME
+                "MANGA" -> MANGA
+                "MANHWA", "MANHUA", "WEBTOON", "WEBTOONS" -> MANHWA
+                "MOVIE", "MOVIES", "FILM", "FILMS" -> MOVIE
+                "SHOW", "SHOWS", "TV", "TV SHOW", "TV SHOWS", "SERIES", "DRAMA", "DRAMAS" -> SHOW
+                "BOOK", "BOOKS", "LIGHT NOVEL", "LIGHT NOVELS", "LIGHTNOVEL", "NOVEL", "NOVELS", "LN" -> BOOK
+                "GAME", "GAMES", "VIDEO GAME", "VIDEO GAMES" -> GAME
+                "MUSIC", "SONG", "SONGS", "TRACK", "TRACKS", "ALBUM", "ALBUMS" -> MUSIC
+                else -> entries.firstOrNull {
+                    it.name.equals(clean, ignoreCase = true) ||
+                        it.displayName.equals(clean, ignoreCase = true) ||
+                        it.singularName.equals(clean, ignoreCase = true)
+                }
+            }
+        }
+
+        fun fromString(value: String): MediaType = fromStringOrNull(value) ?: ANIME
     }
 }

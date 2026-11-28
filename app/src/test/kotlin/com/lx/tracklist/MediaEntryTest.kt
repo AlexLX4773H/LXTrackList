@@ -24,7 +24,8 @@ class MediaEntryTest {
             totalEpisodes = 12
         )
 
-        assertEquals("5/12 ep", entry.displayProgress)
+        // WRD-09: prefix style ("Ep ...")
+        assertEquals("Ep 5/12", entry.displayProgress)
         assertEquals(5f / 12f, entry.progressFraction, 0.001f)
 
         val updated = entry.incrementProgress()
@@ -417,13 +418,14 @@ class MediaEntryTest {
         assertEquals(24, animeEntry.getEffectiveRuntimeMinutes())
         assertEquals(50, animeEntry.getPlaybackProgressPercent())
         assertEquals("12m", animeEntry.formatPlaybackTime())
-        assertEquals("10/28 ep (12m)", animeEntry.displayProgress)
+        // WRD-09: prefix style ("Ep ...")
+        assertEquals("Ep 10/28 (12m)", animeEntry.displayProgress)
 
         // Incrementing progress advances episode and clears intra-episode current time
         val next = animeEntry.incrementProgress()
         assertEquals(11, next.currentEpisodes)
         org.junit.Assert.assertNull(next.currentTimeMinutes)
-        assertEquals("11/28 ep", next.displayProgress)
+        assertEquals("Ep 11/28", next.displayProgress)
     }
 
     @Test
@@ -516,7 +518,8 @@ class MediaEntryTest {
         val nextAnime = anime.incrementProgress()
         assertEquals(1, nextAnime.currentSeasons)
         assertEquals(9, nextAnime.currentEpisodes)
-        assertEquals("9/18 ep", nextAnime.displayProgress)
+        // WRD-09: prefix style ("Ep ...")
+        assertEquals("Ep 9/18", nextAnime.displayProgress)
     }
 
     @Test
@@ -702,11 +705,12 @@ class MediaEntryTest {
 
         val countdown = nyaMovie.getTimeUntilNextEpisode()
         org.junit.Assert.assertNotNull(countdown)
-        assertEquals("In 100d", countdown)
+        // WRD-08: lowercase "in " prefix in countdown text
+        assertEquals("in 100d", countdown)
 
         val cardText = nyaMovie.formatAiringCardText()
         org.junit.Assert.assertNotNull(cardText)
-        assertEquals("$shortSchedule • In 100d", cardText)
+        assertEquals("$shortSchedule • in 100d", cardText)
 
         // Close release countdown (e.g. 5 days 10 hours)
         val closeReleaseDate = now + (5L * 24 * 60 * 60 * 1000L) + (10L * 60 * 60 * 1000L) + 60_000L
@@ -716,7 +720,7 @@ class MediaEntryTest {
             status = MediaStatus.PLAN_TO_WATCH,
             airedStartDate = closeReleaseDate
         )
-        assertEquals("In 5d 10h", closeMovie.getTimeUntilNextEpisode())
+        assertEquals("in 5d 10h", closeMovie.getTimeUntilNextEpisode())
     }
 
     @Test
@@ -733,8 +737,8 @@ class MediaEntryTest {
         )
         org.junit.Assert.assertTrue(unreleasedGame.isNotYetAiredOrPublished)
         assertEquals(futureDate, unreleasedGame.getComputedNextAiringEpoch())
-        assertEquals("In 90d", unreleasedGame.getTimeUntilNextEpisode())
-        org.junit.Assert.assertTrue(unreleasedGame.formatAiringCardText()!!.endsWith("• In 90d"))
+        assertEquals("in 90d", unreleasedGame.getTimeUntilNextEpisode())
+        org.junit.Assert.assertTrue(unreleasedGame.formatAiringCardText()!!.endsWith("• in 90d"))
 
         // 2. Unreleased TV Show
         val unreleasedShow = MediaEntry(
@@ -745,8 +749,8 @@ class MediaEntryTest {
         )
         org.junit.Assert.assertTrue(unreleasedShow.isNotYetAiredOrPublished)
         assertEquals(futureDate, unreleasedShow.getComputedNextAiringEpoch())
-        assertEquals("In 90d", unreleasedShow.getTimeUntilNextEpisode())
-        org.junit.Assert.assertTrue(unreleasedShow.formatAiringCardText()!!.endsWith("• In 90d"))
+        assertEquals("in 90d", unreleasedShow.getTimeUntilNextEpisode())
+        org.junit.Assert.assertTrue(unreleasedShow.formatAiringCardText()!!.endsWith("• in 90d"))
 
         // 3. Unreleased Manga
         val unreleasedManga = MediaEntry(
@@ -757,8 +761,8 @@ class MediaEntryTest {
         )
         org.junit.Assert.assertTrue(unreleasedManga.isNotYetAiredOrPublished)
         assertEquals(futureDate, unreleasedManga.getComputedNextAiringEpoch())
-        assertEquals("In 90d", unreleasedManga.getTimeUntilNextEpisode())
-        org.junit.Assert.assertTrue(unreleasedManga.formatAiringCardText()!!.endsWith("• In 90d"))
+        assertEquals("in 90d", unreleasedManga.getTimeUntilNextEpisode())
+        org.junit.Assert.assertTrue(unreleasedManga.formatAiringCardText()!!.endsWith("• in 90d"))
 
         // 4. Unreleased Manhwa
         val unreleasedManhwa = MediaEntry(
@@ -769,8 +773,8 @@ class MediaEntryTest {
         )
         org.junit.Assert.assertTrue(unreleasedManhwa.isNotYetAiredOrPublished)
         assertEquals(futureDate, unreleasedManhwa.getComputedNextAiringEpoch())
-        assertEquals("In 90d", unreleasedManhwa.getTimeUntilNextEpisode())
-        org.junit.Assert.assertTrue(unreleasedManhwa.formatAiringCardText()!!.endsWith("• In 90d"))
+        assertEquals("in 90d", unreleasedManhwa.getTimeUntilNextEpisode())
+        org.junit.Assert.assertTrue(unreleasedManhwa.formatAiringCardText()!!.endsWith("• in 90d"))
 
         // 5. Unreleased Book / Light Novel
         val unreleasedBook = MediaEntry(
@@ -781,8 +785,8 @@ class MediaEntryTest {
         )
         org.junit.Assert.assertTrue(unreleasedBook.isNotYetAiredOrPublished)
         assertEquals(futureDate, unreleasedBook.getComputedNextAiringEpoch())
-        assertEquals("In 90d", unreleasedBook.getTimeUntilNextEpisode())
-        org.junit.Assert.assertTrue(unreleasedBook.formatAiringCardText()!!.endsWith("• In 90d"))
+        assertEquals("in 90d", unreleasedBook.getTimeUntilNextEpisode())
+        org.junit.Assert.assertTrue(unreleasedBook.formatAiringCardText()!!.endsWith("• in 90d"))
     }
 
     @Test
@@ -898,33 +902,33 @@ class MediaEntryTest {
         val customManga = CustomCategory(name = "Webtoons", isWatchType = false)
         val customCats = listOf(customAnime, customManga)
 
-        // TopNavBar SortOption
+        // TopNavBar SortOption (updated per WRD-07 neutral All-labels & lowercase "to")
         assertEquals("Most Time Watched", SortOption.TIME_SPENT_DESC.getDisplayLabel(MediaType.ANIME))
         assertEquals("Most Time Watched", SortOption.TIME_SPENT_DESC.getDisplayLabel(MediaType.SHOW))
         assertEquals("Most Time Watched", SortOption.TIME_SPENT_DESC.getDisplayLabel(MediaType.MOVIE))
         assertEquals("Most Time Played", SortOption.TIME_SPENT_DESC.getDisplayLabel(MediaType.GAME))
         assertEquals("Most Time Read", SortOption.TIME_SPENT_DESC.getDisplayLabel(MediaType.MANGA))
         assertEquals("Most Time Read", SortOption.TIME_SPENT_DESC.getDisplayLabel(MediaType.BOOK))
-        assertEquals("Most Time Watched / Played / Read", SortOption.TIME_SPENT_DESC.getDisplayLabel(null))
+        assertEquals("Most Time Spent", SortOption.TIME_SPENT_DESC.getDisplayLabel(null))
 
-        assertEquals("Most Time To Watch", SortOption.TIME_REMAINING_DESC.getDisplayLabel(MediaType.ANIME))
-        assertEquals("Most Time To Play", SortOption.TIME_REMAINING_DESC.getDisplayLabel(MediaType.GAME))
-        assertEquals("Most Time To Read", SortOption.TIME_REMAINING_DESC.getDisplayLabel(MediaType.MANGA))
-        assertEquals("Most Time To Watch / Play / Read", SortOption.TIME_REMAINING_DESC.getDisplayLabel(null))
+        assertEquals("Most Time to Watch", SortOption.TIME_REMAINING_DESC.getDisplayLabel(MediaType.ANIME))
+        assertEquals("Most Time to Play", SortOption.TIME_REMAINING_DESC.getDisplayLabel(MediaType.GAME))
+        assertEquals("Most Time to Read", SortOption.TIME_REMAINING_DESC.getDisplayLabel(MediaType.MANGA))
+        assertEquals("Most Time Remaining", SortOption.TIME_REMAINING_DESC.getDisplayLabel(null))
 
         // Custom category resolution
         assertEquals("Most Time Watched", SortOption.TIME_SPENT_DESC.getDisplayLabel(null, "Donghua", customCats))
         assertEquals("Most Time Read", SortOption.TIME_SPENT_DESC.getDisplayLabel(null, "Webtoons", customCats))
-        assertEquals("Most Time To Watch", SortOption.TIME_REMAINING_DESC.getDisplayLabel(null, "Donghua", customCats))
-        assertEquals("Most Time To Read", SortOption.TIME_REMAINING_DESC.getDisplayLabel(null, "Webtoons", customCats))
+        assertEquals("Most Time to Watch", SortOption.TIME_REMAINING_DESC.getDisplayLabel(null, "Donghua", customCats))
+        assertEquals("Most Time to Read", SortOption.TIME_REMAINING_DESC.getDisplayLabel(null, "Webtoons", customCats))
 
         // LibrarySortOption
         assertEquals("Most Time Watched", LibrarySortOption.TIME_SPENT_DESC.getDisplayLabel(MediaType.ANIME))
         assertEquals("Most Time Played", LibrarySortOption.TIME_SPENT_DESC.getDisplayLabel(MediaType.GAME))
         assertEquals("Most Time Read", LibrarySortOption.TIME_SPENT_DESC.getDisplayLabel(MediaType.MANGA))
-        assertEquals("Most Time To Watch", LibrarySortOption.TIME_REMAINING_DESC.getDisplayLabel(MediaType.ANIME))
-        assertEquals("Most Time To Play", LibrarySortOption.TIME_REMAINING_DESC.getDisplayLabel(MediaType.GAME))
-        assertEquals("Most Time To Read", LibrarySortOption.TIME_REMAINING_DESC.getDisplayLabel(MediaType.MANGA))
+        assertEquals("Most Time to Watch", LibrarySortOption.TIME_REMAINING_DESC.getDisplayLabel(MediaType.ANIME))
+        assertEquals("Most Time to Play", LibrarySortOption.TIME_REMAINING_DESC.getDisplayLabel(MediaType.GAME))
+        assertEquals("Most Time to Read", LibrarySortOption.TIME_REMAINING_DESC.getDisplayLabel(MediaType.MANGA))
         assertEquals("Most Time Watched", LibrarySortOption.TIME_SPENT_DESC.getDisplayLabel(null, "Donghua", customCats))
         assertEquals("Most Time Read", LibrarySortOption.TIME_SPENT_DESC.getDisplayLabel(null, "Webtoons", customCats))
     }
@@ -1036,5 +1040,209 @@ class MediaEntryTest {
         assertFalse(json.contains("\"avgCompletionMinutes\""))
         assertFalse(json.contains("\"albumName\""))
         assertFalse(json.contains("\"trackNumber\""))
+    }
+
+    @Test
+    fun `incrementProgress caps at known totals across episodes, volumes, pages, chapters, and custom units`() {
+        val cappedAnime = MediaEntry(
+            title = "Short Anime",
+            mediaType = MediaType.ANIME,
+            status = MediaStatus.COMPLETED,
+            currentEpisodes = 12,
+            totalEpisodes = 12
+        ).incrementProgress()
+        assertEquals(12, cappedAnime.currentEpisodes)
+        assertEquals(MediaStatus.COMPLETED, cappedAnime.status)
+
+        val cappedVol = MediaEntry(
+            title = "Vol Manga",
+            mediaType = MediaType.MANGA,
+            status = MediaStatus.WATCHING,
+            trackingUnit = TrackingUnit.VOLUMES,
+            currentVolumes = 4,
+            totalVolumes = 5
+        ).incrementProgress().incrementProgress()
+        assertEquals(5, cappedVol.currentVolumes)
+        assertEquals(MediaStatus.COMPLETED, cappedVol.status)
+
+        val cappedPages = MediaEntry(
+            title = "Novel",
+            mediaType = MediaType.BOOK,
+            status = MediaStatus.WATCHING,
+            trackingUnit = TrackingUnit.PAGES,
+            currentPages = 295,
+            totalPages = 300
+        ).incrementProgress()
+        assertEquals(300, cappedPages.currentPages)
+        assertEquals(MediaStatus.COMPLETED, cappedPages.status)
+        assertEquals(300, cappedPages.incrementProgress().currentPages)
+
+        val cappedChapters = MediaEntry(
+            title = "Webtoon",
+            mediaType = MediaType.MANHWA,
+            status = MediaStatus.WATCHING,
+            trackingUnit = TrackingUnit.CHAPTERS,
+            currentChapters = 10,
+            totalChapters = 10
+        ).incrementProgress()
+        assertEquals(10, cappedChapters.currentChapters)
+        assertEquals(MediaStatus.COMPLETED, cappedChapters.status)
+
+        val cappedCustom = MediaEntry(
+            title = "Strategy Game",
+            mediaType = MediaType.GAME,
+            status = MediaStatus.WATCHING,
+            trackingUnit = TrackingUnit.CUSTOM,
+            customUnitLabel = "Campaigns",
+            customUnitCurrent = 3.5,
+            customUnitTotal = 4.0
+        ).incrementProgress()
+        assertEquals(4.0, cappedCustom.customUnitCurrent, 0.001)
+        assertEquals(MediaStatus.COMPLETED, cappedCustom.status)
+    }
+
+    @Test
+    fun `movie and music increment completes without toggling back and skips status prompt`() {
+        val originalFinish = 1_700_000_000_000L
+        val plannedMovie = MediaEntry(
+            title = "Spirited Away",
+            mediaType = MediaType.MOVIE,
+            status = MediaStatus.PLAN_TO_WATCH
+        )
+        assertFalse(plannedMovie.shouldPromptStatusOnIncrement())
+        val completedMovie = plannedMovie.incrementProgress()
+        assertEquals(MediaStatus.COMPLETED, completedMovie.status)
+        val stillCompletedMovie = completedMovie.copy(finishDate = originalFinish).incrementProgress()
+        assertEquals(MediaStatus.COMPLETED, stillCompletedMovie.status)
+        assertEquals(originalFinish, stillCompletedMovie.finishDate)
+        assertEquals(MediaStatus.COMPLETED, stillCompletedMovie.decrementProgress().status)
+
+        val plannedMusic = MediaEntry(
+            title = "Track A",
+            mediaType = MediaType.MUSIC,
+            status = MediaStatus.PLAN_TO_WATCH
+        )
+        assertFalse(plannedMusic.shouldPromptStatusOnIncrement())
+        val completedMusic = plannedMusic.incrementProgress()
+        assertEquals(MediaStatus.COMPLETED, completedMusic.status)
+        assertEquals(MediaStatus.COMPLETED, completedMusic.incrementProgress().status)
+        assertEquals(MediaStatus.COMPLETED, completedMusic.decrementProgress().status)
+
+        val plannedAnime = MediaEntry(
+            title = "Planned Anime",
+            mediaType = MediaType.ANIME,
+            status = MediaStatus.PLAN_TO_WATCH
+        )
+        assertTrue(plannedAnime.shouldPromptStatusOnIncrement())
+    }
+
+    @Test
+    fun `game hours increment completes and caps using getEffectiveCustomUnitTotal`() {
+        val game = MediaEntry(
+            title = "Hollow Knight",
+            mediaType = MediaType.GAME,
+            status = MediaStatus.WATCHING,
+            trackingUnit = TrackingUnit.CUSTOM,
+            customUnitLabel = "Hours",
+            customUnitCurrent = 29.0,
+            customUnitTotal = 0.0,
+            durationMinutes = 1770 // 29.5 effective hours
+        )
+        assertEquals(29.5, game.getEffectiveCustomUnitTotal(), 0.001)
+
+        val completed = game.incrementProgress()
+        assertEquals(29.5, completed.customUnitCurrent, 0.001)
+        assertEquals(MediaStatus.COMPLETED, completed.status)
+
+        val steppedBack = completed.decrementProgress()
+        assertEquals(28.5, steppedBack.customUnitCurrent, 0.001)
+        assertEquals(MediaStatus.WATCHING, steppedBack.status)
+    }
+
+    @Test
+    fun `combined displayProgress formats pages unit with and without total`() {
+        val withTotal = MediaEntry(
+            title = "Stormlight Archive",
+            mediaType = MediaType.BOOK,
+            status = MediaStatus.WATCHING,
+            trackingUnit = TrackingUnit.COMBINED,
+            currentChapters = 10,
+            totalChapters = 50,
+            currentPages = 120,
+            totalPages = 1000
+        )
+        // WRD-09: prefix style pages ("Pg ...")
+        assertEquals("Ch 10/50 • Pg 120/1000", withTotal.displayProgress)
+
+        val withoutTotal = MediaEntry(
+            title = "Web Serial",
+            mediaType = MediaType.BOOK,
+            status = MediaStatus.WATCHING,
+            trackingUnit = TrackingUnit.COMBINED,
+            currentPages = 50,
+            totalPages = 0
+        )
+        assertEquals("Pg 50", withoutTotal.displayProgress)
+    }
+
+    @Test
+    fun `STA-03 tv shows use 45 minute default episode length across spent remaining and progressFraction`() {
+        val show = MediaEntry(
+            title = "Severance",
+            mediaType = MediaType.SHOW,
+            status = MediaStatus.WATCHING,
+            currentEpisodes = 2,
+            totalEpisodes = 10,
+            currentTimeMinutes = 22,
+            episodeLengthMinutes = null
+        )
+        assertEquals(MediaEntry.DEFAULT_SHOW_EPISODE_MINUTES, 45)
+        assertEquals(MediaEntry.DEFAULT_ANIME_EPISODE_MINUTES, 24)
+        assertEquals(MediaEntry.DEFAULT_MOVIE_MINUTES, 100)
+        assertEquals(90.0, show.calculateSpentTimeMinutes(), 0.001)
+        assertEquals(360.0, show.calculateRemainingTimeMinutes(), 0.001)
+        // 2 + (22 / 45.0) = 2.4888... -> 0.2489
+        assertEquals(0.2489f, show.progressFraction, 0.001f)
+    }
+
+    @Test
+    fun `STA-04 reading time uses consistent unit for spent and remaining plus manga page rate`() {
+        val pageManga = MediaEntry(
+            title = "Page-Tracked Manga",
+            mediaType = MediaType.MANGA,
+            status = MediaStatus.WATCHING,
+            trackingUnit = TrackingUnit.PAGES,
+            currentPages = 100,
+            totalPages = 400
+        )
+        assertEquals(TrackingUnit.PAGES, pageManga.resolveReadingTimeUnit())
+        assertEquals(25.0, pageManga.calculateSpentTimeMinutes(), 0.001)
+        assertEquals(75.0, pageManga.calculateRemainingTimeMinutes(), 0.001)
+
+        val chapterBookWithPages = MediaEntry(
+            title = "Chapter Book",
+            mediaType = MediaType.BOOK,
+            status = MediaStatus.WATCHING,
+            trackingUnit = TrackingUnit.CHAPTERS,
+            currentChapters = 5,
+            totalChapters = 20,
+            totalPages = 300
+        )
+        assertEquals(TrackingUnit.CHAPTERS, chapterBookWithPages.resolveReadingTimeUnit())
+        assertEquals(50.0, chapterBookWithPages.calculateSpentTimeMinutes(), 0.001)
+        assertEquals(150.0, chapterBookWithPages.calculateRemainingTimeMinutes(), 0.001)
+
+        val volumeMangaWithChapters = MediaEntry(
+            title = "Volume Manga",
+            mediaType = MediaType.MANGA,
+            status = MediaStatus.WATCHING,
+            trackingUnit = TrackingUnit.VOLUMES,
+            currentVolumes = 3,
+            totalVolumes = 10,
+            totalChapters = 100
+        )
+        assertEquals(TrackingUnit.VOLUMES, volumeMangaWithChapters.resolveReadingTimeUnit())
+        assertEquals(180.0, volumeMangaWithChapters.calculateSpentTimeMinutes(), 0.001)
+        assertEquals(420.0, volumeMangaWithChapters.calculateRemainingTimeMinutes(), 0.001)
     }
 }

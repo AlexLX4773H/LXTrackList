@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,7 +61,7 @@ fun AddRelatedToLibraryDialog(
 
     val availableStatuses = MediaStatus.entries
 
-    AlertDialog(
+    LXDialog(
         onDismissRequest = { if (!isAdding) onDismiss() },
         title = {
             Text("Add to Library", color = LXTextPrimary, fontWeight = FontWeight.Bold)
@@ -95,7 +95,7 @@ fun AddRelatedToLibraryDialog(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${item.relationship} • ${item.mediaType.displayName}" + if (!item.releaseYear.isNullOrBlank()) " (${item.releaseYear})" else "",
+                            text = "${item.relationship} • ${item.singleItemCategoryLabel()}" + if (!item.releaseYear.isNullOrBlank()) " (${item.releaseYear})" else "",
                             style = MaterialTheme.typography.bodySmall,
                             color = LXTextSecondary
                         )
@@ -135,11 +135,23 @@ fun AddRelatedToLibraryDialog(
                     DropdownMenu(
                         expanded = statusExpanded,
                         onDismissRequest = { statusExpanded = false },
-                        modifier = Modifier.background(LXSurfaceBlack)
+                        containerColor = LXSurfaceElevated
                     ) {
                         availableStatuses.forEach { status ->
                             DropdownMenuItem(
                                 text = { Text(status.getDisplayLabel(item.mediaType), color = LXTextPrimary) },
+                                trailingIcon = if (status == selectedStatus) {
+                                    {
+                                        Icon(
+                                            imageVector = Icons.Default.Check,
+                                            contentDescription = "Selected",
+                                            tint = LXPrimaryGreen,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                } else {
+                                    null
+                                },
                                 onClick = {
                                     selectedStatus = status
                                     statusExpanded = false
@@ -150,7 +162,6 @@ fun AddRelatedToLibraryDialog(
                 }
             }
         },
-        containerColor = LXSurfaceBlack,
         dismissButton = {
             TextButton(
                 onClick = onDismiss,
@@ -167,7 +178,7 @@ fun AddRelatedToLibraryDialog(
                     containerColor = LXPrimaryGreen,
                     contentColor = LXBackgroundBlack
                 ),
-                shape = RoundedCornerShape(8.dp)
+                shape = RoundedCornerShape(10.dp)
             ) {
                 if (isAdding) {
                     CircularProgressIndicator(

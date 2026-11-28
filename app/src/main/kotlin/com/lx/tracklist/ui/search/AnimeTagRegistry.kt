@@ -10,7 +10,8 @@ data class AnimeTagDefinition(
     val name: String,
     val category: AnimeTagCategory,
     val malId: Int,
-    val isExplicit: Boolean = false
+    val isExplicit: Boolean = false,
+    val subtitle: String? = null
 )
 
 object AnimeTagRegistry {
@@ -58,7 +59,7 @@ object AnimeTagRegistry {
         AnimeTagDefinition("Workplace", AnimeTagCategory.THEME, 48),
         AnimeTagDefinition("Otaku Culture", AnimeTagCategory.THEME, 68),
         AnimeTagDefinition("Idol", AnimeTagCategory.THEME, 60),
-        AnimeTagDefinition("CGDCT", AnimeTagCategory.THEME, 52),
+        AnimeTagDefinition("CGDCT", AnimeTagCategory.THEME, 52, subtitle = "Cute Girls Doing Cute Things"),
         AnimeTagDefinition("Parody", AnimeTagCategory.THEME, 20),
         AnimeTagDefinition("Adult Cast", AnimeTagCategory.THEME, 50),
         AnimeTagDefinition("Reincarnation", AnimeTagCategory.THEME, 73),
@@ -89,7 +90,9 @@ object AnimeTagRegistry {
         return allTags
             .filter { tag ->
                 val matchesCat = category == null || tag.category == category
-                val matchesQuery = cleanQuery.isEmpty() || tag.name.lowercase().contains(cleanQuery)
+                val matchesQuery = cleanQuery.isEmpty() ||
+                    tag.name.lowercase().contains(cleanQuery) ||
+                    (tag.subtitle?.lowercase()?.contains(cleanQuery) == true)
                 matchesCat && matchesQuery
             }
             .sortedBy { it.name.lowercase() }

@@ -1,5 +1,6 @@
 package com.lx.tracklist.ui.search
 
+import com.lx.tracklist.util.formatIncludeExclude
 import java.util.Calendar
 
 enum class AnimeSeason(
@@ -124,6 +125,32 @@ enum class AdultMode(val displayName: String) {
         INCLUDE -> ONLY
         ONLY -> OFF
     }
+
+    companion object {
+        fun formatToggleLabel(mode: AdultMode): String = when (mode) {
+            OFF -> "18+ Off"
+            INCLUDE -> "Include 18+"
+            ONLY -> "18+ Only"
+        }
+
+        fun formatApplySuffix(mode: AdultMode): String = when (mode) {
+            OFF -> ""
+            INCLUDE -> " • Include 18+"
+            ONLY -> " • 18+ Only"
+        }
+    }
+}
+
+internal const val DISCOVERY_TAGS_CARD_TITLE = "Genres & Tags"
+internal const val DISCOVERY_TRI_STATE_INSTRUCTION = "Tap: include • Tap again: exclude • Tap again: clear"
+
+internal fun formatTagSubmenuTitle(categoryName: String): String = when (categoryName) {
+    "Movies" -> "Movie Genres & Tags"
+    "TV Shows" -> "TV Show Genres & Tags"
+    "Light Novels" -> "Light Novel Genres & Tags"
+    "Books" -> "Book Genres & Tags"
+    "Games" -> "Game Genres & Tags"
+    else -> "$categoryName Genres & Tags"
 }
 
 internal fun formatLanguageLabel(languages: Set<String>): String {
@@ -142,6 +169,14 @@ internal fun formatPlatformLabel(platforms: Set<String>): String {
         else -> " • ${platforms.take(2).joinToString(", ")} +${platforms.size - 2}"
     }
 }
+
+internal fun formatDiscoveryTagSummary(includedCount: Int, excludedCount: Int): String {
+    val counts = formatIncludeExclude(includedCount, excludedCount)
+    return if (counts.isNotEmpty()) " • $counts tags" else ""
+}
+
+internal fun formatDiscoverySortSuffix(base: String, sortDisplayName: String): String =
+    if (base.contains(sortDisplayName, ignoreCase = true)) "" else " • $sortDisplayName"
 
 sealed class DiscoveryFilter {
     abstract val label: String
@@ -227,13 +262,8 @@ sealed class DiscoveryFilter {
                     AnimeDiscoveryMode.SEASONAL -> "${season.emoji} ${season.displayName} $year"
                     AnimeDiscoveryMode.MOST_POPULAR -> "🔥 Most Popular"
                 }
-                val sortText = " • ${sortOrder.displayName}"
-                val tagSummary = when {
-                    includedTags.isNotEmpty() && excludedTags.isNotEmpty() -> " • +${includedTags.size} / -${excludedTags.size} tags"
-                    includedTags.isNotEmpty() -> " • +${includedTags.size} tags"
-                    excludedTags.isNotEmpty() -> " • -${excludedTags.size} tags"
-                    else -> ""
-                }
+                val sortText = formatDiscoverySortSuffix(base, sortOrder.displayName)
+                val tagSummary = formatDiscoveryTagSummary(includedTags.size, excludedTags.size)
                 val langTag = formatLanguageLabel(originalLanguages)
                 return "$base$sortText$tagSummary$langTag$adultTag"
             }
@@ -324,13 +354,8 @@ sealed class DiscoveryFilter {
                     ContentDiscoveryMode.BY_YEAR -> "🎬 Movies $yearText".trim()
                     ContentDiscoveryMode.MOST_POPULAR -> "🔥 Most Popular Movies"
                 }
-                val sortText = " • ${sortOrder.displayName}"
-                val tagSummary = when {
-                    includedTags.isNotEmpty() && excludedTags.isNotEmpty() -> " • +${includedTags.size} / -${excludedTags.size} tags"
-                    includedTags.isNotEmpty() -> " • +${includedTags.size} tags"
-                    excludedTags.isNotEmpty() -> " • -${excludedTags.size} tags"
-                    else -> ""
-                }
+                val sortText = formatDiscoverySortSuffix(base, sortOrder.displayName)
+                val tagSummary = formatDiscoveryTagSummary(includedTags.size, excludedTags.size)
                 val langTag = formatLanguageLabel(originalLanguages)
                 return "$base$sortText$tagSummary$langTag$adultTag"
             }
@@ -419,15 +444,10 @@ sealed class DiscoveryFilter {
                 }
                 val base = when (mode) {
                     ContentDiscoveryMode.BY_YEAR -> "📺 TV Shows $yearText".trim()
-                    ContentDiscoveryMode.MOST_POPULAR -> "🔥 Most Popular TV"
+                    ContentDiscoveryMode.MOST_POPULAR -> "🔥 Most Popular TV Shows"
                 }
-                val sortText = " • ${sortOrder.displayName}"
-                val tagSummary = when {
-                    includedTags.isNotEmpty() && excludedTags.isNotEmpty() -> " • +${includedTags.size} / -${excludedTags.size} tags"
-                    includedTags.isNotEmpty() -> " • +${includedTags.size} tags"
-                    excludedTags.isNotEmpty() -> " • -${excludedTags.size} tags"
-                    else -> ""
-                }
+                val sortText = formatDiscoverySortSuffix(base, sortOrder.displayName)
+                val tagSummary = formatDiscoveryTagSummary(includedTags.size, excludedTags.size)
                 val langTag = formatLanguageLabel(originalLanguages)
                 return "$base$sortText$tagSummary$langTag$adultTag"
             }
@@ -483,13 +503,8 @@ sealed class DiscoveryFilter {
                     ContentDiscoveryMode.BY_YEAR -> "📖 Manga $yearText".trim()
                     ContentDiscoveryMode.MOST_POPULAR -> "🔥 Most Popular Manga"
                 }
-                val sortText = " • ${sortOrder.displayName}"
-                val tagSummary = when {
-                    includedTags.isNotEmpty() && excludedTags.isNotEmpty() -> " • +${includedTags.size} / -${excludedTags.size} tags"
-                    includedTags.isNotEmpty() -> " • +${includedTags.size} tags"
-                    excludedTags.isNotEmpty() -> " • -${excludedTags.size} tags"
-                    else -> ""
-                }
+                val sortText = formatDiscoverySortSuffix(base, sortOrder.displayName)
+                val tagSummary = formatDiscoveryTagSummary(includedTags.size, excludedTags.size)
                 val langTag = formatLanguageLabel(originalLanguages)
                 return "$base$sortText$tagSummary$langTag$adultTag"
             }
@@ -545,13 +560,8 @@ sealed class DiscoveryFilter {
                     ContentDiscoveryMode.BY_YEAR -> "🇰🇷 Manhwa $yearText".trim()
                     ContentDiscoveryMode.MOST_POPULAR -> "🔥 Most Popular Manhwa"
                 }
-                val sortText = " • ${sortOrder.displayName}"
-                val tagSummary = when {
-                    includedTags.isNotEmpty() && excludedTags.isNotEmpty() -> " • +${includedTags.size} / -${excludedTags.size} tags"
-                    includedTags.isNotEmpty() -> " • +${includedTags.size} tags"
-                    excludedTags.isNotEmpty() -> " • -${excludedTags.size} tags"
-                    else -> ""
-                }
+                val sortText = formatDiscoverySortSuffix(base, sortOrder.displayName)
+                val tagSummary = formatDiscoveryTagSummary(includedTags.size, excludedTags.size)
                 val langTag = formatLanguageLabel(originalLanguages)
                 return "$base$sortText$tagSummary$langTag$adultTag"
             }
@@ -607,13 +617,8 @@ sealed class DiscoveryFilter {
                     ContentDiscoveryMode.BY_YEAR -> "📜 Light Novels $yearText".trim()
                     ContentDiscoveryMode.MOST_POPULAR -> "🔥 Most Popular Light Novels"
                 }
-                val sortText = " • ${sortOrder.displayName}"
-                val tagSummary = when {
-                    includedTags.isNotEmpty() && excludedTags.isNotEmpty() -> " • +${includedTags.size} / -${excludedTags.size} tags"
-                    includedTags.isNotEmpty() -> " • +${includedTags.size} tags"
-                    excludedTags.isNotEmpty() -> " • -${excludedTags.size} tags"
-                    else -> ""
-                }
+                val sortText = formatDiscoverySortSuffix(base, sortOrder.displayName)
+                val tagSummary = formatDiscoveryTagSummary(includedTags.size, excludedTags.size)
                 val langTag = formatLanguageLabel(originalLanguages)
                 return "$base$sortText$tagSummary$langTag$adultTag"
             }
@@ -669,13 +674,8 @@ sealed class DiscoveryFilter {
                     ContentDiscoveryMode.BY_YEAR -> "📚 Books $yearText".trim()
                     ContentDiscoveryMode.MOST_POPULAR -> "🔥 Most Popular Books"
                 }
-                val sortText = " • ${sortOrder.displayName}"
-                val tagSummary = when {
-                    includedTags.isNotEmpty() && excludedTags.isNotEmpty() -> " • +${includedTags.size} / -${excludedTags.size} tags"
-                    includedTags.isNotEmpty() -> " • +${includedTags.size} tags"
-                    excludedTags.isNotEmpty() -> " • -${excludedTags.size} tags"
-                    else -> ""
-                }
+                val sortText = formatDiscoverySortSuffix(base, sortOrder.displayName)
+                val tagSummary = formatDiscoveryTagSummary(includedTags.size, excludedTags.size)
                 val langTag = formatLanguageLabel(originalLanguages)
                 return "$base$sortText$tagSummary$langTag$adultTag"
             }
@@ -733,14 +733,9 @@ sealed class DiscoveryFilter {
                     ContentDiscoveryMode.BY_YEAR -> "🎮 Games $yearText".trim()
                     ContentDiscoveryMode.MOST_POPULAR -> "🔥 Most Popular Games"
                 }
-                val sortText = " • ${sortOrder.displayName}"
+                val sortText = formatDiscoverySortSuffix(base, sortOrder.displayName)
                 val platText = formatPlatformLabel(includedPlatforms)
-                val tagsText = when {
-                    includedTags.isNotEmpty() && excludedTags.isNotEmpty() -> " • +${includedTags.size} / -${excludedTags.size} tags"
-                    includedTags.isNotEmpty() -> " • +${includedTags.size} tags"
-                    excludedTags.isNotEmpty() -> " • -${excludedTags.size} tags"
-                    else -> ""
-                }
+                val tagsText = formatDiscoveryTagSummary(includedTags.size, excludedTags.size)
                 val adultText = when (adultMode) {
                     AdultMode.OFF -> ""
                     AdultMode.INCLUDE -> " • 18+"
@@ -782,15 +777,13 @@ sealed class DiscoveryFilter {
                     MusicDiscoveryMode.BY_YEAR -> "🗓️ Music $yearText".trim()
                 }
                 val isSingleGenreAsBase = (mode == MusicDiscoveryMode.BY_GENRE && selectedGenre.isNullOrBlank() && includedTags.size == 1 && excludedTags.isEmpty())
-                val tagsText = when {
-                    isSingleGenreAsBase -> ""
-                    includedTags.isNotEmpty() && excludedTags.isNotEmpty() -> " • +${includedTags.size} / -${excludedTags.size} tags"
-                    includedTags.isNotEmpty() -> " • +${includedTags.size} tags"
-                    excludedTags.isNotEmpty() -> " • -${excludedTags.size} tags"
-                    else -> ""
-                }
+                val tagsText = if (isSingleGenreAsBase) "" else formatDiscoveryTagSummary(includedTags.size, excludedTags.size)
                 val langText = formatLanguageLabel(originalLanguages)
                 return "$base$tagsText$langText"
             }
     }
 }
+
+/** Concise Discovery Apply button label with optional active-filter count badge (UI-05). */
+internal fun formatDiscoverApplyLabel(filterCount: Int): String =
+    if (filterCount > 0) "Discover • ${com.lx.tracklist.util.plural(filterCount, "filter")}" else "Discover"

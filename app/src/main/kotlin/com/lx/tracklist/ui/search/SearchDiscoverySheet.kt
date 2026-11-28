@@ -1,5 +1,7 @@
 package com.lx.tracklist.ui.search
 
+import androidx.compose.material3.minimumInteractiveComponentSize
+
 import java.util.Locale
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -18,6 +20,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -79,6 +82,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lx.tracklist.data.model.MediaType
+import com.lx.tracklist.ui.components.getCategoryIcon
 import com.lx.tracklist.ui.library.TagSelectionState
 import com.lx.tracklist.ui.theme.LXBackgroundBlack
 import com.lx.tracklist.ui.theme.LXBorder
@@ -87,10 +92,14 @@ import com.lx.tracklist.ui.theme.LXSurfaceBlack
 import com.lx.tracklist.ui.theme.LXSurfaceElevated
 import com.lx.tracklist.ui.theme.LXTextPrimary
 import com.lx.tracklist.ui.theme.LXTextSecondary
+import com.lx.tracklist.util.formatFilterCountSuffix
+import com.lx.tracklist.util.formatFilterDoneLabel
+import com.lx.tracklist.util.formatIncludeExcludeOrDefault
 
 private data class TagDisplayItem(
     val name: String,
-    val categoryLabel: String
+    val categoryLabel: String,
+    val subtitle: String? = null
 )
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -174,7 +183,7 @@ fun SearchDiscoverySheet(
     // Movie state
     val movieFilter = activeFilter as? DiscoveryFilter.Movie
     var selectedMovieMode by remember {
-        mutableStateOf(movieFilter?.mode ?: TmdbDiscoveryMode.MOST_POPULAR)
+        mutableStateOf(movieFilter?.mode ?: ContentDiscoveryMode.BY_YEAR)
     }
     var selectedMovieYear by remember {
         mutableIntStateOf(movieFilter?.year ?: currentYear)
@@ -201,7 +210,7 @@ fun SearchDiscoverySheet(
     // TV state
     val tvFilter = activeFilter as? DiscoveryFilter.Tv
     var selectedTvMode by remember {
-        mutableStateOf(tvFilter?.mode ?: TmdbDiscoveryMode.MOST_POPULAR)
+        mutableStateOf(tvFilter?.mode ?: ContentDiscoveryMode.BY_YEAR)
     }
     var selectedTvYear by remember {
         mutableIntStateOf(tvFilter?.year ?: currentYear)
@@ -228,7 +237,7 @@ fun SearchDiscoverySheet(
     // Manga state
     val mangaFilter = activeFilter as? DiscoveryFilter.Manga
     var selectedMangaMode by remember {
-        mutableStateOf(mangaFilter?.mode ?: ContentDiscoveryMode.MOST_POPULAR)
+        mutableStateOf(mangaFilter?.mode ?: ContentDiscoveryMode.BY_YEAR)
     }
     var selectedMangaStartYear by remember {
         mutableStateOf<Int?>(mangaFilter?.startYear ?: currentYear)
@@ -585,15 +594,16 @@ fun SearchDiscoverySheet(
                 val isExc = bookExcludedTags.any { it.equals(clean, ignoreCase = true) }
                 when {
                     !isInc && !isExc -> {
-                        bookIncludedTags = bookIncludedTags + clean
+                        // Books API supports a single included subject; replace previous included tag cleanly
+                        bookIncludedTags = setOf(clean)
                         bookExcludedTags = bookExcludedTags.filter { !it.equals(clean, ignoreCase = true) }.toSet()
                     }
                     isInc -> {
-                        bookIncludedTags = bookIncludedTags.filter { !it.equals(clean, ignoreCase = true) }.toSet()
+                        bookIncludedTags = emptySet()
                         bookExcludedTags = bookExcludedTags + clean
                     }
                     else -> {
-                        bookIncludedTags = bookIncludedTags.filter { !it.equals(clean, ignoreCase = true) }.toSet()
+                        bookIncludedTags = emptySet()
                         bookExcludedTags = bookExcludedTags.filter { !it.equals(clean, ignoreCase = true) }.toSet()
                     }
                 }
@@ -621,15 +631,16 @@ fun SearchDiscoverySheet(
                 val isExc = musicExcludedTags.any { it.equals(clean, ignoreCase = true) }
                 when {
                     !isInc && !isExc -> {
-                        musicIncludedTags = musicIncludedTags + clean
+                        // Music discovery searches a single genre at a time; replace previous included tag
+                        musicIncludedTags = setOf(clean)
                         musicExcludedTags = musicExcludedTags.filter { !it.equals(clean, ignoreCase = true) }.toSet()
                     }
                     isInc -> {
-                        musicIncludedTags = musicIncludedTags.filter { !it.equals(clean, ignoreCase = true) }.toSet()
+                        musicIncludedTags = emptySet()
                         musicExcludedTags = musicExcludedTags + clean
                     }
                     else -> {
-                        musicIncludedTags = musicIncludedTags.filter { !it.equals(clean, ignoreCase = true) }.toSet()
+                        musicIncludedTags = emptySet()
                         musicExcludedTags = musicExcludedTags.filter { !it.equals(clean, ignoreCase = true) }.toSet()
                     }
                 }
@@ -709,7 +720,8 @@ fun SearchDiscoverySheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
+                    .navigationBarsPadding(),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 // Header Row
@@ -728,24 +740,14 @@ fun SearchDiscoverySheet(
                             .padding(vertical = 4.dp, horizontal = 4.dp)
                     ) {
                         Icon(
-                            imageVector = if (hasSelectedTags) Icons.Default.Check else Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = if (hasSelectedTags) "Apply" else "Back",
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
                             tint = LXPrimaryGreen,
                             modifier = Modifier.size(22.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = when (category) {
-                                SearchCategory.ANIME -> "Tags & Genres"
-                                SearchCategory.MOVIES -> "Movie Genres"
-                                SearchCategory.TV_SHOWS -> "TV Show Genres"
-                                SearchCategory.MANGA -> "Manga Tags & Genres"
-                                SearchCategory.MANHWA -> "Manhwa Tags & Genres"
-                                SearchCategory.LIGHT_NOVELS -> "Light Novel Tags & Genres"
-                                SearchCategory.BOOKS -> "Book Genres & Subjects"
-                                SearchCategory.GAMES -> "Game Genres"
-                                SearchCategory.MUSIC -> "Music Genres"
-                            },
+                            text = formatTagSubmenuTitle(category.displayName),
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             color = LXTextPrimary
                         )
@@ -757,7 +759,7 @@ fun SearchDiscoverySheet(
                             modifier = Modifier.align(Alignment.CenterEnd),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                         ) {
-                            Text("Clear All", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold)
+                            Text("Clear", color = com.lx.tracklist.ui.theme.LXErrorRed, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -773,41 +775,13 @@ fun SearchDiscoverySheet(
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .background(LXPrimaryGreen, RoundedCornerShape(3.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Default.Check, contentDescription = null, tint = LXBackgroundBlack, modifier = Modifier.size(12.dp))
-                            }
-                            Text("1 tap = Include", fontSize = 11.sp, color = LXPrimaryGreen, fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .background(Color(0xFFEF4444), RoundedCornerShape(3.dp)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Default.Close, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
-                            }
-                            Text("2 taps = Exclude", fontSize = 11.sp, color = Color(0xFFEF4444), fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
-                    }
+                    val isOrTagCategory = category == SearchCategory.GAMES || category == SearchCategory.MUSIC
+                    Text(
+                        text = if (isOrTagCategory) "$DISCOVERY_TRI_STATE_INSTRUCTION (any of)" else DISCOVERY_TRI_STATE_INSTRUCTION,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = LXTextSecondary,
+                        fontWeight = FontWeight.Medium
+                    )
 
                     HorizontalDivider(color = LXBorder.copy(alpha = 0.5f), thickness = 0.5.dp)
 
@@ -822,7 +796,7 @@ fun SearchDiscoverySheet(
                             color = LXTextSecondary
                         )
                         Text(
-                            text = "${activeIncludedTags.size} inc • ${activeExcludedTags.size} exc",
+                            text = formatIncludeExcludeOrDefault(activeIncludedTags.size, activeExcludedTags.size),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = if (activeIncludedTags.isNotEmpty() || activeExcludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary,
                             maxLines = 1
@@ -831,42 +805,15 @@ fun SearchDiscoverySheet(
                 }
 
                 // Search Bar for Tags
-                OutlinedTextField(
+                com.lx.tracklist.ui.components.LXSearchField(
                     value = tagSearchQuery,
                     onValueChange = { tagSearchQuery = it },
-                    placeholder = {
-                        Text(
-                            text = when (category) {
-                                SearchCategory.ANIME, SearchCategory.MANGA, SearchCategory.MANHWA, SearchCategory.LIGHT_NOVELS -> "Search tags, genres, themes..."
-                                SearchCategory.BOOKS -> "Search genres, subjects..."
-                                else -> "Search genres..."
-                            },
-                            color = LXTextSecondary,
-                            fontSize = 13.sp
-                        )
+                    placeholder = when (category) {
+                        SearchCategory.ANIME, SearchCategory.MANGA, SearchCategory.MANHWA, SearchCategory.LIGHT_NOVELS -> "Search tags, genres, themes..."
+                        SearchCategory.BOOKS -> "Search genres, subjects..."
+                        else -> "Search genres..."
                     },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
-                    leadingIcon = {
-                        Icon(Icons.Default.Search, contentDescription = null, tint = LXTextSecondary, modifier = Modifier.size(18.dp))
-                    },
-                    trailingIcon = {
-                        if (tagSearchQuery.isNotBlank()) {
-                            IconButton(onClick = { tagSearchQuery = "" }) {
-                                Icon(Icons.Default.Close, contentDescription = "Clear", tint = LXTextSecondary, modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    },
-                    singleLine = true,
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = LXPrimaryGreen,
-                        unfocusedBorderColor = LXBorder,
-                        focusedContainerColor = LXSurfaceElevated,
-                        unfocusedContainerColor = LXSurfaceElevated,
-                        focusedTextColor = LXTextPrimary,
-                        unfocusedTextColor = LXTextPrimary
-                    )
+                    modifier = Modifier.fillMaxWidth()
                 )
 
                 // Category filter chips (All, Genres, Themes, Demographics)
@@ -882,14 +829,14 @@ fun SearchDiscoverySheet(
                             FilterChip(
                                 selected = isCatSelected,
                                 onClick = { selectedTagCategory = cat },
-                                label = { Text(label, fontSize = 11.sp) },
+                                label = { Text(label, style = MaterialTheme.typography.labelMedium) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
                                     selectedLabelColor = LXPrimaryGreen,
                                     containerColor = LXSurfaceElevated,
                                     labelColor = LXTextSecondary
                                 ),
-                                modifier = Modifier.height(30.dp)
+                                modifier = Modifier.height(32.dp)
                             )
                         }
                     }
@@ -900,7 +847,7 @@ fun SearchDiscoverySheet(
                     when (category) {
                         SearchCategory.ANIME, SearchCategory.MANGA, SearchCategory.MANHWA, SearchCategory.LIGHT_NOVELS ->
                             AnimeTagRegistry.filterTags(tagSearchQuery, selectedTagCategory).map {
-                                TagDisplayItem(it.name, it.category.displayName)
+                                TagDisplayItem(it.name, it.category.displayName, it.subtitle)
                             }
                         SearchCategory.MOVIES -> TmdbTagRegistry.filterMovieGenres(tagSearchQuery).map {
                             TagDisplayItem(it.name, "Genre")
@@ -912,7 +859,7 @@ fun SearchDiscoverySheet(
                             TagDisplayItem(it.name, "Genre")
                         }
                         SearchCategory.GAMES -> GameTagRegistry.filterGameGenres(tagSearchQuery).map {
-                            TagDisplayItem(it.name, "Genre")
+                            TagDisplayItem(it.name, "Genre", it.subtitle)
                         }
                         SearchCategory.MUSIC -> MusicTagRegistry.filterMusicGenres(tagSearchQuery).map {
                             TagDisplayItem(it.name, "Genre")
@@ -930,7 +877,7 @@ fun SearchDiscoverySheet(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "No tags matching \"$tagSearchQuery\"",
+                            text = "No matches",
                             style = MaterialTheme.typography.bodyMedium,
                             color = LXTextSecondary
                         )
@@ -949,7 +896,7 @@ fun SearchDiscoverySheet(
                                     .background(
                                         when (tagState) {
                                             TagSelectionState.INCLUDED -> LXPrimaryGreen.copy(alpha = 0.12f)
-                                            TagSelectionState.EXCLUDED -> Color(0xFFEF4444).copy(alpha = 0.12f)
+                                            TagSelectionState.EXCLUDED -> com.lx.tracklist.ui.theme.LXErrorRed.copy(alpha = 0.12f)
                                             TagSelectionState.UNSELECTED -> LXSurfaceElevated
                                         }
                                     )
@@ -957,7 +904,7 @@ fun SearchDiscoverySheet(
                                         width = if (tagState != TagSelectionState.UNSELECTED) 1.dp else 0.5.dp,
                                         color = when (tagState) {
                                             TagSelectionState.INCLUDED -> LXPrimaryGreen.copy(alpha = 0.6f)
-                                            TagSelectionState.EXCLUDED -> Color(0xFFEF4444).copy(alpha = 0.6f)
+                                            TagSelectionState.EXCLUDED -> com.lx.tracklist.ui.theme.LXErrorRed.copy(alpha = 0.6f)
                                             TagSelectionState.UNSELECTED -> LXBorder
                                         },
                                         shape = RoundedCornerShape(8.dp)
@@ -974,17 +921,26 @@ fun SearchDiscoverySheet(
                                 ) {
                                     TriStateTagCheckbox(state = tagState)
 
-                                    Text(
-                                        text = tagDef.name,
-                                        style = MaterialTheme.typography.bodyMedium.copy(
-                                            fontWeight = if (tagState != TagSelectionState.UNSELECTED) FontWeight.Bold else FontWeight.Normal
-                                        ),
-                                        color = when (tagState) {
-                                            TagSelectionState.INCLUDED -> LXPrimaryGreen
-                                            TagSelectionState.EXCLUDED -> Color(0xFFEF4444)
-                                            TagSelectionState.UNSELECTED -> LXTextPrimary
+                                    Column {
+                                        Text(
+                                            text = tagDef.name,
+                                            style = MaterialTheme.typography.bodyMedium.copy(
+                                                fontWeight = if (tagState != TagSelectionState.UNSELECTED) FontWeight.Bold else FontWeight.Normal
+                                            ),
+                                            color = when (tagState) {
+                                                TagSelectionState.INCLUDED -> LXPrimaryGreen
+                                                TagSelectionState.EXCLUDED -> com.lx.tracklist.ui.theme.LXErrorRed
+                                                TagSelectionState.UNSELECTED -> LXTextPrimary
+                                            }
+                                        )
+                                        tagDef.subtitle?.let { subtitle ->
+                                            Text(
+                                                text = subtitle,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = LXTextSecondary
+                                            )
                                         }
-                                    )
+                                    }
                                 }
 
                                 Row(
@@ -1001,7 +957,7 @@ fun SearchDiscoverySheet(
                                             ) {
                                                 Text(
                                                     text = "Included",
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                                     color = LXPrimaryGreen
                                                 )
                                             }
@@ -1010,20 +966,20 @@ fun SearchDiscoverySheet(
                                             Box(
                                                 modifier = Modifier
                                                     .clip(RoundedCornerShape(4.dp))
-                                                    .background(Color(0xFFEF4444).copy(alpha = 0.2f))
+                                                    .background(com.lx.tracklist.ui.theme.LXErrorRed.copy(alpha = 0.2f))
                                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                                             ) {
                                                 Text(
                                                     text = "Excluded",
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
-                                                    color = Color(0xFFEF4444)
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = com.lx.tracklist.ui.theme.LXErrorRed
                                                 )
                                             }
                                         }
                                         TagSelectionState.UNSELECTED -> {
                                             Text(
                                                 text = tagDef.categoryLabel,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                style = MaterialTheme.typography.labelSmall,
                                                 color = LXTextSecondary.copy(alpha = 0.7f)
                                             )
                                         }
@@ -1045,7 +1001,7 @@ fun SearchDiscoverySheet(
                         .height(48.dp)
                 ) {
                     Text(
-                        text = "Done (${activeIncludedTags.size} included • ${activeExcludedTags.size} excluded)",
+                        text = formatFilterDoneLabel(activeIncludedTags.size, activeExcludedTags.size),
                         fontWeight = FontWeight.Bold,
                         color = Color.Black
                     )
@@ -1088,23 +1044,18 @@ fun SearchDiscoverySheet(
                         Icon(
                             imageVector = when (category) {
                                 SearchCategory.ANIME -> when (selectedAnimeMode) {
-                                    AnimeDiscoveryMode.SEASONAL -> Icons.Default.Explore
+                                    AnimeDiscoveryMode.SEASONAL -> getCategoryIcon(MediaType.ANIME)
                                     AnimeDiscoveryMode.MOST_POPULAR -> Icons.Default.LocalFireDepartment
-                                    null -> Icons.Default.Explore
                                 }
                                 SearchCategory.MOVIES -> when (selectedMovieMode) {
-                                    TmdbDiscoveryMode.BY_YEAR -> Icons.Default.Movie
+                                    TmdbDiscoveryMode.BY_YEAR -> getCategoryIcon(MediaType.MOVIE)
                                     TmdbDiscoveryMode.MOST_POPULAR -> Icons.Default.LocalFireDepartment
-                                    null -> Icons.Default.Movie
                                 }
                                 SearchCategory.TV_SHOWS -> when (selectedTvMode) {
-                                    TmdbDiscoveryMode.BY_YEAR -> Icons.Default.Tv
+                                    TmdbDiscoveryMode.BY_YEAR -> getCategoryIcon(MediaType.SHOW)
                                     TmdbDiscoveryMode.MOST_POPULAR -> Icons.Default.LocalFireDepartment
-                                    null -> Icons.Default.Tv
                                 }
-                                SearchCategory.GAMES -> Icons.Default.SportsEsports
-                                SearchCategory.MUSIC -> Icons.Default.MusicNote
-                                SearchCategory.MANGA, SearchCategory.MANHWA, SearchCategory.LIGHT_NOVELS, SearchCategory.BOOKS -> Icons.Default.Explore
+                                else -> getCategoryIcon(category.toMediaType())
                             },
                             contentDescription = null,
                             tint = LXPrimaryGreen,
@@ -1112,29 +1063,7 @@ fun SearchDiscoverySheet(
                         )
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            text = when (category) {
-                                SearchCategory.ANIME -> when (selectedAnimeMode) {
-                                    AnimeDiscoveryMode.SEASONAL -> "Seasonal Anime"
-                                    AnimeDiscoveryMode.MOST_POPULAR -> "Most Popular Anime"
-                                    null -> "Discover Anime"
-                                }
-                                SearchCategory.MOVIES -> when (selectedMovieMode) {
-                                    TmdbDiscoveryMode.BY_YEAR -> "Discover Movies"
-                                    TmdbDiscoveryMode.MOST_POPULAR -> "Most Popular Movies"
-                                    null -> "Discover Movies"
-                                }
-                                SearchCategory.TV_SHOWS -> when (selectedTvMode) {
-                                    TmdbDiscoveryMode.BY_YEAR -> "Discover TV Shows"
-                                    TmdbDiscoveryMode.MOST_POPULAR -> "Most Popular TV Shows"
-                                    null -> "Discover TV Shows"
-                                }
-                                SearchCategory.GAMES -> "Discover Games"
-                                SearchCategory.MANGA -> "Discover Manga"
-                                SearchCategory.MANHWA -> "Discover Manhwa"
-                                SearchCategory.LIGHT_NOVELS -> "Discover Light Novels"
-                                SearchCategory.BOOKS -> "Discover Books"
-                                SearchCategory.MUSIC -> "Discover Music"
-                            },
+                            text = "Discover ${category.displayName}",
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             color = LXTextPrimary
                         )
@@ -1144,7 +1073,7 @@ fun SearchDiscoverySheet(
                         Text(
                             text = "Reset",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
-                            color = Color(0xFFEF4444),
+                            color = com.lx.tracklist.ui.theme.LXErrorRed,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .clickable {
@@ -1192,11 +1121,12 @@ fun SearchDiscoverySheet(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         modifier = Modifier.padding(horizontal = 10.dp)
                                     ) {
-                                        Text(mode.iconEmoji, fontSize = 13.sp)
+                                        Text(mode.iconEmoji, style = MaterialTheme.typography.bodyMedium)
                                         Text(
                                             text = mode.displayName,
-                                            fontSize = 12.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                            style = MaterialTheme.typography.bodySmall.copy(
+                                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                            ),
                                             color = if (isSelected) LXPrimaryGreen else LXTextPrimary
                                         )
                                     }
@@ -1243,7 +1173,7 @@ fun SearchDiscoverySheet(
                                             .weight(1f)
                                             .height(34.dp)
                                     ) {
-                                        Text("Current Season", fontSize = 11.sp, maxLines = 1)
+                                        Text("Current Season", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                                     }
 
                                     OutlinedButton(
@@ -1257,7 +1187,7 @@ fun SearchDiscoverySheet(
                                             .weight(1f)
                                             .height(34.dp)
                                     ) {
-                                        Text("Upcoming", fontSize = 11.sp, maxLines = 1)
+                                        Text("Upcoming", style = MaterialTheme.typography.labelMedium, maxLines = 1)
                                     }
                                 }
 
@@ -1325,8 +1255,8 @@ fun SearchDiscoverySheet(
                                             FilterChip(
                                                 selected = isSelected,
                                                 onClick = { selectedAnimeYear = yr },
-                                                label = { Text(yr.toString(), fontSize = 11.sp) },
-                                                modifier = Modifier.height(30.dp),
+                                                label = { Text(yr.toString(), style = MaterialTheme.typography.labelMedium) },
+                                                modifier = Modifier.height(32.dp),
                                                 colors = FilterChipDefaults.filterChipColors(
                                                     selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
                                                     selectedLabelColor = LXPrimaryGreen,
@@ -1341,12 +1271,12 @@ fun SearchDiscoverySheet(
                                             FilterChip(
                                                 selected = selectedAnimeYear !in quickAnimeYears,
                                                 onClick = { yearDropdownExpanded = true },
-                                                modifier = Modifier.height(30.dp),
+                                                modifier = Modifier.height(32.dp),
                                                 label = {
                                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                                         Text(
-                                                            if (selectedAnimeYear !in quickAnimeYears) selectedAnimeYear.toString() else "More",
-                                                            fontSize = 11.sp
+                                                            text = if (selectedAnimeYear !in quickAnimeYears) selectedAnimeYear.toString() else "More",
+                                                            style = MaterialTheme.typography.labelMedium
                                                         )
                                                         Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(14.dp))
                                                     }
@@ -1364,7 +1294,7 @@ fun SearchDiscoverySheet(
                                                 onDismissRequest = { yearDropdownExpanded = false },
                                                 modifier = Modifier.background(LXSurfaceElevated)
                                             ) {
-                                                (maxYear downTo 1990).forEach { yr ->
+                                                (maxYear downTo 1960).forEach { yr ->
                                                     DropdownMenuItem(
                                                         text = { Text(yr.toString(), color = LXTextPrimary) },
                                                         onClick = {
@@ -1396,17 +1326,11 @@ fun SearchDiscoverySheet(
                                 ) {
                                     AnimeSortOrder.entries.forEach { sort ->
                                         val isSelected = selectedAnimeSort == sort
-                                        val shortLabel = when (sort) {
-                                            AnimeSortOrder.POPULARITY -> "Popular"
-                                            AnimeSortOrder.SCORE -> "Top Rated"
-                                            AnimeSortOrder.AIR_DATE -> "Release Date"
-                                            AnimeSortOrder.TITLE -> "Title (A–Z)"
-                                        }
                                         FilterChip(
                                             selected = isSelected,
                                             onClick = { selectedAnimeSort = sort },
-                                            label = { Text(shortLabel, fontSize = 11.sp) },
-                                            modifier = Modifier.height(30.dp),
+                                            label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
+                                            modifier = Modifier.height(32.dp),
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
                                                 selectedLabelColor = LXPrimaryGreen,
@@ -1454,16 +1378,17 @@ fun SearchDiscoverySheet(
                                         }
                                         Column {
                                             Text(
-                                                text = "Select & Exclude Tags",
-                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp),
+                                                text = DISCOVERY_TAGS_CARD_TITLE,
+                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                                 color = LXTextPrimary
                                             )
                                             Text(
-                                                text = if (includedTags.isEmpty() && excludedTags.isEmpty())
+                                                text = formatIncludeExcludeOrDefault(
+                                                    includedTags.size,
+                                                    excludedTags.size,
                                                     "Filter by genres, themes, demographics"
-                                                else
-                                                    "${includedTags.size} included (✓) • ${excludedTags.size} excluded (✕)",
-                                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                                ),
+                                                style = MaterialTheme.typography.labelMedium,
                                                 color = if (includedTags.isNotEmpty() || excludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
                                             )
                                         }
@@ -1548,18 +1473,17 @@ fun SearchDiscoverySheet(
                                     .height(42.dp)
                             ) {
                                 val modeText = when (selectedAnimeMode ?: AnimeDiscoveryMode.SEASONAL) {
-                                    AnimeDiscoveryMode.SEASONAL -> "Explore ${selectedSeason.displayName} $selectedAnimeYear"
-                                    AnimeDiscoveryMode.MOST_POPULAR -> "Explore Most Popular Anime"
+                                    AnimeDiscoveryMode.SEASONAL -> "Discover ${selectedSeason.displayName} $selectedAnimeYear"
+                                    AnimeDiscoveryMode.MOST_POPULAR -> "Discover Most Popular Anime"
                                 }
-                                val tagsText = when {
-                                    includedTags.isNotEmpty() || excludedTags.isNotEmpty() -> " (+${includedTags.size}/-${excludedTags.size})"
-                                    else -> ""
-                                }
-                                val adultText = if (adultMode == AdultMode.ONLY) " (18+ Only)" else ""
+                                val tagsText = formatFilterCountSuffix(includedTags.size, excludedTags.size)
+                                val adultText = AdultMode.formatApplySuffix(adultMode)
                                 Text(
                                     text = "$modeText$tagsText$adultText",
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.Black
+                                    color = com.lx.tracklist.ui.theme.LXOnAccent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -1600,14 +1524,13 @@ fun SearchDiscoverySheet(
                                 ) {
                                     Text(
                                         text = mode.iconEmoji,
-                                        fontSize = 14.sp
+                                        style = MaterialTheme.typography.titleSmall
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = mode.displayName,
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            fontSize = 12.sp
                                         ),
                                         color = if (isSelected) LXPrimaryGreen else LXTextPrimary
                                     )
@@ -1652,8 +1575,8 @@ fun SearchDiscoverySheet(
                                     FilterChip(
                                         selected = isSelected,
                                         onClick = { selectedMovieSort = sort },
-                                        label = { Text(sort.displayName, fontSize = 11.sp) },
-                                        modifier = Modifier.height(30.dp),
+                                        label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
+                                        modifier = Modifier.height(32.dp),
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
                                             selectedLabelColor = LXPrimaryGreen,
@@ -1701,16 +1624,17 @@ fun SearchDiscoverySheet(
                                     }
                                     Column {
                                         Text(
-                                            text = "Select & Exclude Tags",
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp),
+                                            text = DISCOVERY_TAGS_CARD_TITLE,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                             color = LXTextPrimary
                                         )
                                         Text(
-                                            text = if (movieIncludedTags.isEmpty() && movieExcludedTags.isEmpty())
+                                            text = formatIncludeExcludeOrDefault(
+                                                movieIncludedTags.size,
+                                                movieExcludedTags.size,
                                                 "Filter by movie genres"
-                                            else
-                                                "${movieIncludedTags.size} included (✓) • ${movieExcludedTags.size} excluded (✕)",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                            ),
+                                            style = MaterialTheme.typography.labelMedium,
                                             color = if (movieIncludedTags.isNotEmpty() || movieExcludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
                                         )
                                     }
@@ -1805,15 +1729,14 @@ fun SearchDiscoverySheet(
                                 TmdbDiscoveryMode.BY_YEAR -> "Discover Movies $yearStr".trim()
                                 TmdbDiscoveryMode.MOST_POPULAR -> "Discover Most Popular Movies"
                             }
-                            val tagsText = when {
-                                movieIncludedTags.isNotEmpty() || movieExcludedTags.isNotEmpty() -> " (+${movieIncludedTags.size}/-${movieExcludedTags.size})"
-                                else -> ""
-                            }
-                            val adultText = if (adultMode == AdultMode.ONLY) " (18+ Only)" else ""
+                            val tagsText = formatFilterCountSuffix(movieIncludedTags.size, movieExcludedTags.size)
+                            val adultText = AdultMode.formatApplySuffix(adultMode)
                             Text(
                                 text = "$modeText$tagsText$adultText",
                                 fontWeight = FontWeight.Bold,
-                                color = Color.Black
+                                color = com.lx.tracklist.ui.theme.LXOnAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -1854,14 +1777,13 @@ fun SearchDiscoverySheet(
                                 ) {
                                     Text(
                                         text = mode.iconEmoji,
-                                        fontSize = 14.sp
+                                        style = MaterialTheme.typography.titleSmall
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = mode.displayName,
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            fontSize = 12.sp
                                         ),
                                         color = if (isSelected) LXPrimaryGreen else LXTextPrimary
                                     )
@@ -1906,8 +1828,8 @@ fun SearchDiscoverySheet(
                                     FilterChip(
                                         selected = isSelected,
                                         onClick = { selectedTvSort = sort },
-                                        label = { Text(sort.displayName, fontSize = 11.sp) },
-                                        modifier = Modifier.height(30.dp),
+                                        label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
+                                        modifier = Modifier.height(32.dp),
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
                                             selectedLabelColor = LXPrimaryGreen,
@@ -1955,16 +1877,17 @@ fun SearchDiscoverySheet(
                                     }
                                     Column {
                                         Text(
-                                            text = "Select & Exclude Tags",
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp),
+                                            text = DISCOVERY_TAGS_CARD_TITLE,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                             color = LXTextPrimary
                                         )
                                         Text(
-                                            text = if (tvIncludedTags.isEmpty() && tvExcludedTags.isEmpty())
+                                            text = formatIncludeExcludeOrDefault(
+                                                tvIncludedTags.size,
+                                                tvExcludedTags.size,
                                                 "Filter by TV show genres"
-                                            else
-                                                "${tvIncludedTags.size} included (✓) • ${tvExcludedTags.size} excluded (✕)",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                            ),
+                                            style = MaterialTheme.typography.labelMedium,
                                             color = if (tvIncludedTags.isNotEmpty() || tvExcludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
                                         )
                                     }
@@ -2059,15 +1982,14 @@ fun SearchDiscoverySheet(
                                 TmdbDiscoveryMode.BY_YEAR -> "Discover TV Shows $yearStr".trim()
                                 TmdbDiscoveryMode.MOST_POPULAR -> "Discover Most Popular TV Shows"
                             }
-                            val tagsText = when {
-                                tvIncludedTags.isNotEmpty() || tvExcludedTags.isNotEmpty() -> " (+${tvIncludedTags.size}/-${tvExcludedTags.size})"
-                                else -> ""
-                            }
-                            val adultText = if (adultMode == AdultMode.ONLY) " (18+ Only)" else ""
+                            val tagsText = formatFilterCountSuffix(tvIncludedTags.size, tvExcludedTags.size)
+                            val adultText = AdultMode.formatApplySuffix(adultMode)
                             Text(
                                 text = "$modeText$tagsText$adultText",
                                 fontWeight = FontWeight.Bold,
-                                color = Color.Black
+                                color = com.lx.tracklist.ui.theme.LXOnAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -2105,13 +2027,12 @@ fun SearchDiscoverySheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center
                                 ) {
-                                    Text(text = mode.iconEmoji, fontSize = 14.sp)
+                                    Text(text = mode.iconEmoji, style = MaterialTheme.typography.titleSmall)
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = mode.displayName,
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            fontSize = 12.sp
                                         ),
                                         color = if (isSelected) LXPrimaryGreen else LXTextPrimary
                                     )
@@ -2152,8 +2073,8 @@ fun SearchDiscoverySheet(
                                     FilterChip(
                                         selected = isSelected,
                                         onClick = { selectedMangaSort = sort },
-                                        label = { Text(sort.displayName, fontSize = 11.sp) },
-                                        modifier = Modifier.height(30.dp),
+                                        label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
+                                        modifier = Modifier.height(32.dp),
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
                                             selectedLabelColor = LXPrimaryGreen,
@@ -2200,16 +2121,17 @@ fun SearchDiscoverySheet(
                                     }
                                     Column {
                                         Text(
-                                            text = "Select & Exclude Tags",
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp),
+                                            text = DISCOVERY_TAGS_CARD_TITLE,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                             color = LXTextPrimary
                                         )
                                         Text(
-                                            text = if (mangaIncludedTags.isEmpty() && mangaExcludedTags.isEmpty())
+                                            text = formatIncludeExcludeOrDefault(
+                                                mangaIncludedTags.size,
+                                                mangaExcludedTags.size,
                                                 "Filter by manga genres & themes"
-                                            else
-                                                "${mangaIncludedTags.size} included (✓) • ${mangaExcludedTags.size} excluded (✕)",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                            ),
+                                            style = MaterialTheme.typography.labelMedium,
                                             color = if (mangaIncludedTags.isNotEmpty() || mangaExcludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
                                         )
                                     }
@@ -2301,15 +2223,14 @@ fun SearchDiscoverySheet(
                                 ContentDiscoveryMode.BY_YEAR -> "Discover Manga $yearStr".trim()
                                 ContentDiscoveryMode.MOST_POPULAR -> "Discover Most Popular Manga"
                             }
-                            val tagsText = when {
-                                mangaIncludedTags.isNotEmpty() || mangaExcludedTags.isNotEmpty() -> " (+${mangaIncludedTags.size}/-${mangaExcludedTags.size})"
-                                else -> ""
-                            }
-                            val adultText = if (adultMode == AdultMode.ONLY) " (18+ Only)" else ""
+                            val tagsText = formatFilterCountSuffix(mangaIncludedTags.size, mangaExcludedTags.size)
+                            val adultText = AdultMode.formatApplySuffix(adultMode)
                             Text(
                                 text = "$modeText$tagsText$adultText",
                                 fontWeight = FontWeight.Bold,
-                                color = Color.Black
+                                color = com.lx.tracklist.ui.theme.LXOnAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -2347,13 +2268,12 @@ fun SearchDiscoverySheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center
                                 ) {
-                                    Text(text = mode.iconEmoji, fontSize = 14.sp)
+                                    Text(text = mode.iconEmoji, style = MaterialTheme.typography.titleSmall)
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = mode.displayName,
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            fontSize = 12.sp
                                         ),
                                         color = if (isSelected) LXPrimaryGreen else LXTextPrimary
                                     )
@@ -2394,8 +2314,8 @@ fun SearchDiscoverySheet(
                                     FilterChip(
                                         selected = isSelected,
                                         onClick = { selectedManhwaSort = sort },
-                                        label = { Text(sort.displayName, fontSize = 11.sp) },
-                                        modifier = Modifier.height(30.dp),
+                                        label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
+                                        modifier = Modifier.height(32.dp),
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
                                             selectedLabelColor = LXPrimaryGreen,
@@ -2442,16 +2362,17 @@ fun SearchDiscoverySheet(
                                     }
                                     Column {
                                         Text(
-                                            text = "Select & Exclude Tags",
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp),
+                                            text = DISCOVERY_TAGS_CARD_TITLE,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                             color = LXTextPrimary
                                         )
                                         Text(
-                                            text = if (manhwaIncludedTags.isEmpty() && manhwaExcludedTags.isEmpty())
+                                            text = formatIncludeExcludeOrDefault(
+                                                manhwaIncludedTags.size,
+                                                manhwaExcludedTags.size,
                                                 "Filter by manhwa genres & themes"
-                                            else
-                                                "${manhwaIncludedTags.size} included (✓) • ${manhwaExcludedTags.size} excluded (✕)",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                            ),
+                                            style = MaterialTheme.typography.labelMedium,
                                             color = if (manhwaIncludedTags.isNotEmpty() || manhwaExcludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
                                         )
                                     }
@@ -2543,15 +2464,14 @@ fun SearchDiscoverySheet(
                                 ContentDiscoveryMode.BY_YEAR -> "Discover Manhwa $yearStr".trim()
                                 ContentDiscoveryMode.MOST_POPULAR -> "Discover Most Popular Manhwa"
                             }
-                            val tagsText = when {
-                                manhwaIncludedTags.isNotEmpty() || manhwaExcludedTags.isNotEmpty() -> " (+${manhwaIncludedTags.size}/-${manhwaExcludedTags.size})"
-                                else -> ""
-                            }
-                            val adultText = if (adultMode == AdultMode.ONLY) " (18+ Only)" else ""
+                            val tagsText = formatFilterCountSuffix(manhwaIncludedTags.size, manhwaExcludedTags.size)
+                            val adultText = AdultMode.formatApplySuffix(adultMode)
                             Text(
                                 text = "$modeText$tagsText$adultText",
                                 fontWeight = FontWeight.Bold,
-                                color = Color.Black
+                                color = com.lx.tracklist.ui.theme.LXOnAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -2589,13 +2509,12 @@ fun SearchDiscoverySheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center
                                 ) {
-                                    Text(text = mode.iconEmoji, fontSize = 14.sp)
+                                    Text(text = mode.iconEmoji, style = MaterialTheme.typography.titleSmall)
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = mode.displayName,
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            fontSize = 12.sp
                                         ),
                                         color = if (isSelected) LXPrimaryGreen else LXTextPrimary
                                     )
@@ -2636,8 +2555,8 @@ fun SearchDiscoverySheet(
                                     FilterChip(
                                         selected = isSelected,
                                         onClick = { selectedLightNovelSort = sort },
-                                        label = { Text(sort.displayName, fontSize = 11.sp) },
-                                        modifier = Modifier.height(30.dp),
+                                        label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
+                                        modifier = Modifier.height(32.dp),
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
                                             selectedLabelColor = LXPrimaryGreen,
@@ -2684,16 +2603,17 @@ fun SearchDiscoverySheet(
                                     }
                                     Column {
                                         Text(
-                                            text = "Select & Exclude Tags",
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp),
+                                            text = DISCOVERY_TAGS_CARD_TITLE,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                             color = LXTextPrimary
                                         )
                                         Text(
-                                            text = if (lightNovelIncludedTags.isEmpty() && lightNovelExcludedTags.isEmpty())
+                                            text = formatIncludeExcludeOrDefault(
+                                                lightNovelIncludedTags.size,
+                                                lightNovelExcludedTags.size,
                                                 "Filter by light novel genres & themes"
-                                            else
-                                                "${lightNovelIncludedTags.size} included (✓) • ${lightNovelExcludedTags.size} excluded (✕)",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                            ),
+                                            style = MaterialTheme.typography.labelMedium,
                                             color = if (lightNovelIncludedTags.isNotEmpty() || lightNovelExcludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
                                         )
                                     }
@@ -2785,15 +2705,14 @@ fun SearchDiscoverySheet(
                                 ContentDiscoveryMode.BY_YEAR -> "Discover Light Novels $yearStr".trim()
                                 ContentDiscoveryMode.MOST_POPULAR -> "Discover Most Popular Light Novels"
                             }
-                            val tagsText = when {
-                                lightNovelIncludedTags.isNotEmpty() || lightNovelExcludedTags.isNotEmpty() -> " (+${lightNovelIncludedTags.size}/-${lightNovelExcludedTags.size})"
-                                else -> ""
-                            }
-                            val adultText = if (adultMode == AdultMode.ONLY) " (18+ Only)" else ""
+                            val tagsText = formatFilterCountSuffix(lightNovelIncludedTags.size, lightNovelExcludedTags.size)
+                            val adultText = AdultMode.formatApplySuffix(adultMode)
                             Text(
                                 text = "$modeText$tagsText$adultText",
                                 fontWeight = FontWeight.Bold,
-                                color = Color.Black
+                                color = com.lx.tracklist.ui.theme.LXOnAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -2831,13 +2750,12 @@ fun SearchDiscoverySheet(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center
                                 ) {
-                                    Text(text = mode.iconEmoji, fontSize = 14.sp)
+                                    Text(text = mode.iconEmoji, style = MaterialTheme.typography.titleSmall)
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = mode.displayName,
                                         style = MaterialTheme.typography.bodyMedium.copy(
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            fontSize = 12.sp
                                         ),
                                         color = if (isSelected) LXPrimaryGreen else LXTextPrimary
                                     )
@@ -2879,8 +2797,8 @@ fun SearchDiscoverySheet(
                                     FilterChip(
                                         selected = isSelected,
                                         onClick = { selectedBookSort = sort },
-                                        label = { Text(sort.displayName, fontSize = 11.sp) },
-                                        modifier = Modifier.height(30.dp),
+                                        label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
+                                        modifier = Modifier.height(32.dp),
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
                                             selectedLabelColor = LXPrimaryGreen,
@@ -2891,6 +2809,12 @@ fun SearchDiscoverySheet(
                                 }
                             }
                         }
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Note: If Open Library falls back to Google Books, only Release Date applies — other sorts use Relevance.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LXTextSecondary.copy(alpha = 0.75f)
+                        )
 
                         Spacer(modifier = Modifier.height(10.dp))
                         Column(
@@ -2927,16 +2851,17 @@ fun SearchDiscoverySheet(
                                     }
                                     Column {
                                         Text(
-                                            text = "Select & Exclude Tags",
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp),
+                                            text = DISCOVERY_TAGS_CARD_TITLE,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                             color = LXTextPrimary
                                         )
                                         Text(
-                                            text = if (bookIncludedTags.isEmpty() && bookExcludedTags.isEmpty())
+                                            text = formatIncludeExcludeOrDefault(
+                                                bookIncludedTags.size,
+                                                bookExcludedTags.size,
                                                 "Filter by book genres & subjects"
-                                            else
-                                                "${bookIncludedTags.size} included (✓) • ${bookExcludedTags.size} excluded (✕)",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                            ),
+                                            style = MaterialTheme.typography.labelMedium,
                                             color = if (bookIncludedTags.isNotEmpty() || bookExcludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
                                         )
                                     }
@@ -2990,8 +2915,9 @@ fun SearchDiscoverySheet(
                         Spacer(modifier = Modifier.height(8.dp))
 
                         SubtleAdultFilterToggle(
-                            adultMode = adultMode,
-                            onModeChange = { adultMode = it }
+                            adultMode = if (adultMode == AdultMode.ONLY) AdultMode.INCLUDE else adultMode,
+                            onModeChange = { adultMode = it },
+                            allowAdultOnly = false
                         )
 
                         Spacer(modifier = Modifier.height(10.dp))
@@ -3028,15 +2954,14 @@ fun SearchDiscoverySheet(
                                 ContentDiscoveryMode.BY_YEAR -> "Discover Books $yearStr".trim()
                                 ContentDiscoveryMode.MOST_POPULAR -> "Discover Most Popular Books"
                             }
-                            val tagsText = when {
-                                bookIncludedTags.isNotEmpty() || bookExcludedTags.isNotEmpty() -> " (+${bookIncludedTags.size}/-${bookExcludedTags.size})"
-                                else -> ""
-                            }
-                            val adultText = if (adultMode == AdultMode.ONLY) " (18+ Only)" else ""
+                            val tagsText = formatFilterCountSuffix(bookIncludedTags.size, bookExcludedTags.size)
+                            val adultText = AdultMode.formatApplySuffix(adultMode)
                             Text(
                                 text = "$modeText$tagsText$adultText",
                                 fontWeight = FontWeight.Bold,
-                                color = Color.Black
+                                color = com.lx.tracklist.ui.theme.LXOnAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -3074,8 +2999,6 @@ fun SearchDiscoverySheet(
                         onRemoveExcludedPlatform = { platform ->
                             gameExcludedPlatforms = gameExcludedPlatforms.filter { !it.equals(platform, ignoreCase = true) }.toSet()
                         },
-                        selectedLanguages = selectedGameLanguages,
-                        onOpenLanguages = { showLanguageSubMenu = true },
                         adultMode = adultMode,
                         onAdultModeChange = { adultMode = it },
                         onApply = {
@@ -3088,7 +3011,6 @@ fun SearchDiscoverySheet(
                                 includedTags = gameIncludedTags,
                                 excludedTags = gameExcludedTags,
                                 adultMode = adultMode,
-                                originalLanguages = selectedGameLanguages,
                                 includedPlatforms = gameIncludedPlatforms,
                                 excludedPlatforms = gameExcludedPlatforms
                             )
@@ -3128,7 +3050,7 @@ fun SearchDiscoverySheet(
                         onApply = {
                             val filter = DiscoveryFilter.Music(
                                 mode = selectedMusicMode,
-                                selectedGenre = null,
+                                selectedGenre = selectedMusicGenre,
                                 year = if (selectedMusicMode == MusicDiscoveryMode.BY_YEAR) (selectedMusicEndYear ?: selectedMusicStartYear ?: currentYear) else null,
                                 startYear = if (selectedMusicMode == MusicDiscoveryMode.BY_YEAR) selectedMusicStartYear else null,
                                 endYear = if (selectedMusicMode == MusicDiscoveryMode.BY_YEAR) selectedMusicEndYear else null,
@@ -3157,9 +3079,9 @@ internal fun SearchTagBadge(
     onRemove: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val bgColor = if (isIncluded) LXPrimaryGreen.copy(alpha = 0.15f) else Color(0xFFEF4444).copy(alpha = 0.15f)
-    val borderColor = if (isIncluded) LXPrimaryGreen.copy(alpha = 0.5f) else Color(0xFFEF4444).copy(alpha = 0.5f)
-    val contentColor = if (isIncluded) LXPrimaryGreen else Color(0xFFEF4444)
+    val bgColor = if (isIncluded) LXPrimaryGreen.copy(alpha = 0.15f) else com.lx.tracklist.ui.theme.LXErrorRed.copy(alpha = 0.15f)
+    val borderColor = if (isIncluded) LXPrimaryGreen.copy(alpha = 0.5f) else com.lx.tracklist.ui.theme.LXErrorRed.copy(alpha = 0.5f)
+    val contentColor = if (isIncluded) LXPrimaryGreen else com.lx.tracklist.ui.theme.LXErrorRed
 
     Surface(
         shape = RoundedCornerShape(6.dp),
@@ -3173,14 +3095,15 @@ internal fun SearchTagBadge(
         ) {
             Text(
                 text = label,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = contentColor
             )
             Spacer(modifier = Modifier.width(4.dp))
             IconButton(
                 onClick = onRemove,
-                modifier = Modifier.size(16.dp)
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .size(16.dp)
             ) {
                 Icon(
                     imageVector = Icons.Default.Close,
@@ -3208,7 +3131,7 @@ private fun SeasonSelectorBox(
         shape = RoundedCornerShape(8.dp),
         color = bgColor,
         border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, borderColor),
-        modifier = modifier.height(42.dp)
+        modifier = modifier.heightIn(min = 42.dp)
     ) {
         Row(
             modifier = Modifier
@@ -3219,7 +3142,7 @@ private fun SeasonSelectorBox(
         ) {
             Text(
                 text = season.emoji,
-                fontSize = 16.sp
+                style = MaterialTheme.typography.titleMedium
             )
             Spacer(modifier = Modifier.width(8.dp))
             Column(verticalArrangement = Arrangement.Center) {
@@ -3227,13 +3150,12 @@ private fun SeasonSelectorBox(
                     text = season.displayName,
                     style = MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        fontSize = 12.sp
                     ),
                     color = if (isSelected) LXPrimaryGreen else LXTextPrimary
                 )
                 Text(
                     text = season.monthsText,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    style = MaterialTheme.typography.labelSmall,
                     color = if (isSelected) LXPrimaryGreen.copy(alpha = 0.8f) else LXTextSecondary
                 )
             }
@@ -3246,21 +3168,26 @@ private fun SeasonSelectorBox(
 internal fun SubtleAdultFilterToggle(
     adultMode: AdultMode,
     onModeChange: (AdultMode) -> Unit,
+    allowAdultOnly: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    val nextAdultMode: () -> AdultMode = {
+        if (allowAdultOnly) adultMode.next()
+        else if (adultMode == AdultMode.OFF) AdultMode.INCLUDE else AdultMode.OFF
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = modifier
             .clip(RoundedCornerShape(6.dp))
-            .clickable { onModeChange(adultMode.next()) }
+            .clickable { onModeChange(nextAdultMode()) }
             .padding(vertical = 4.dp, horizontal = 2.dp)
     ) {
         CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
             Checkbox(
                 checked = adultMode != AdultMode.OFF,
-                onCheckedChange = { onModeChange(adultMode.next()) },
+                onCheckedChange = { onModeChange(nextAdultMode()) },
                 colors = CheckboxDefaults.colors(
-                    checkedColor = if (adultMode == AdultMode.ONLY) Color(0xFFEF4444) else LXPrimaryGreen,
+                    checkedColor = if (adultMode == AdultMode.ONLY) com.lx.tracklist.ui.theme.LXErrorRed else LXPrimaryGreen,
                     uncheckedColor = LXTextSecondary.copy(alpha = 0.6f),
                     checkmarkColor = Color.Black
                 ),
@@ -3269,19 +3196,14 @@ internal fun SubtleAdultFilterToggle(
         }
         Spacer(modifier = Modifier.width(8.dp))
         Text(
-            text = when (adultMode) {
-                AdultMode.OFF -> "18+"
-                AdultMode.INCLUDE -> "18+"
-                AdultMode.ONLY -> "18+ Only"
-            },
+            text = AdultMode.formatToggleLabel(adultMode),
             style = MaterialTheme.typography.bodyMedium.copy(
                 fontWeight = if (adultMode != AdultMode.OFF) FontWeight.SemiBold else FontWeight.Normal,
-                fontSize = 13.sp
             ),
             color = when (adultMode) {
                 AdultMode.OFF -> LXTextSecondary
                 AdultMode.INCLUDE -> LXPrimaryGreen
-                AdultMode.ONLY -> Color(0xFFEF4444)
+                AdultMode.ONLY -> com.lx.tracklist.ui.theme.LXErrorRed
             }
         )
     }
@@ -3293,7 +3215,7 @@ internal fun YearRangeSelector(
     startYear: Int?,
     endYear: Int?,
     onRangeChange: (Int?, Int?) -> Unit,
-    minYear: Int = 1970,
+    minYear: Int = 1960,
     maxYear: Int = AnimeSeason.maxDiscoveryYear(),
     modifier: Modifier = Modifier
 ) {
@@ -3345,8 +3267,9 @@ internal fun YearRangeSelector(
                         label = {
                             Text(
                                 text = presetLabel,
-                                fontSize = 12.sp,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                style = MaterialTheme.typography.bodySmall.copy(
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                ),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center,
@@ -3387,7 +3310,7 @@ internal fun YearRangeSelector(
                             ) {
                                 Text(
                                     text = "From: ${startYear ?: minYear}",
-                                    fontSize = 11.sp,
+                                    style = MaterialTheme.typography.labelMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -3442,7 +3365,7 @@ internal fun YearRangeSelector(
                             ) {
                                 Text(
                                     text = "To: ${endYear ?: maxYear}",
-                                    fontSize = 11.sp,
+                                    style = MaterialTheme.typography.labelMedium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -3522,7 +3445,7 @@ internal fun TriStateTagCheckbox(
             Box(
                 modifier = modifier
                     .size(boxSize)
-                    .background(Color(0xFFEF4444), shape)
+                    .background(com.lx.tracklist.ui.theme.LXErrorRed, shape)
                     .clip(shape),
                 contentAlignment = Alignment.Center
             ) {
@@ -3575,15 +3498,15 @@ internal fun LanguageFilterEntryCard(
                 ) {
                     val firstFlag = selectedLanguages.firstOrNull()?.let { OriginalLanguageRegistry.findByCode(it)?.flagEmoji }
                     if (firstFlag != null) {
-                        Text(text = firstFlag, fontSize = 16.sp)
+                        Text(text = firstFlag, style = MaterialTheme.typography.titleMedium)
                     } else {
-                        Text(text = "🌐", fontSize = 15.sp)
+                        Text(text = "🌐", style = MaterialTheme.typography.bodyLarge)
                     }
                 }
                 Column {
                     Text(
                         text = "Original Language",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                         color = LXTextPrimary
                     )
                     val subtitle = when {
@@ -3594,7 +3517,7 @@ internal fun LanguageFilterEntryCard(
                     }
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                        style = MaterialTheme.typography.labelMedium,
                         color = if (hasSelection) LXPrimaryGreen else LXTextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -3619,8 +3542,7 @@ internal fun LanguageFilterEntryCard(
                         Text(
                             text = badgeText,
                             color = LXPrimaryGreen,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }

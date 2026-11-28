@@ -46,6 +46,8 @@ import com.lx.tracklist.ui.theme.LXPrimaryGreen
 import com.lx.tracklist.ui.theme.LXSurfaceElevated
 import com.lx.tracklist.ui.theme.LXTextPrimary
 import com.lx.tracklist.ui.theme.LXTextSecondary
+import com.lx.tracklist.util.formatFilterCountSuffix
+import com.lx.tracklist.util.formatIncludeExcludeOrDefault
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -85,16 +87,18 @@ fun MusicDiscoveryContent(
         ) {
             MusicDiscoveryMode.entries.forEach { mode ->
                 val isSelected = selectedMusicMode == mode
+                val cardShape = RoundedCornerShape(8.dp)
                 Surface(
                     modifier = Modifier
                         .weight(1f)
+                        .clip(cardShape)
                         .clickable { onSelectMusicMode(mode) },
                     color = if (isSelected) LXPrimaryGreen.copy(alpha = 0.2f) else LXSurfaceElevated,
                     border = BorderStroke(
                         width = if (isSelected) 1.5.dp else 1.dp,
                         color = if (isSelected) LXPrimaryGreen else LXBorder
                     ),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = cardShape
                 ) {
                     Row(
                         modifier = Modifier
@@ -105,14 +109,13 @@ fun MusicDiscoveryContent(
                     ) {
                         Text(
                             text = mode.iconEmoji,
-                            fontSize = 14.sp
+                            style = MaterialTheme.typography.titleSmall
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = mode.displayName,
-                            style = MaterialTheme.typography.bodyMedium.copy(
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 12.sp
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                             ),
                             color = if (isSelected) LXPrimaryGreen else LXTextPrimary
                         )
@@ -123,13 +126,46 @@ fun MusicDiscoveryContent(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        // 2. Year Range Selector (for BY_YEAR)
+        // 2. Year Range Selector (for BY_YEAR) or Genre Picker (for BY_GENRE)
         if (selectedMusicMode == MusicDiscoveryMode.BY_YEAR) {
             YearRangeSelector(
                 startYear = selectedMusicStartYear,
                 endYear = selectedMusicEndYear,
                 onRangeChange = onRangeChange
             )
+            Spacer(modifier = Modifier.height(10.dp))
+        } else if (selectedMusicMode == MusicDiscoveryMode.BY_GENRE) {
+            Text(
+                text = "Genre (Single-Select)",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                color = LXTextSecondary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    MusicTagRegistry.PRESET_GENRES.forEach { genreTag ->
+                        val isSelected = selectedGenre.equals(genreTag.name, ignoreCase = true)
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = {
+                                onSelectGenre(if (isSelected) null else genreTag.name)
+                            },
+                            label = { Text(genreTag.name, style = MaterialTheme.typography.labelMedium) },
+                            modifier = Modifier.height(32.dp),
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
+                                selectedLabelColor = LXPrimaryGreen,
+                                containerColor = LXSurfaceElevated,
+                                labelColor = LXTextSecondary
+                            )
+                        )
+                    }
+                }
+            }
             Spacer(modifier = Modifier.height(10.dp))
         }
 
@@ -152,8 +188,8 @@ fun MusicDiscoveryContent(
                         FilterChip(
                             selected = isSelected,
                             onClick = { onSelectMusicSort(sort) },
-                            label = { Text(sort.displayName, fontSize = 11.sp) },
-                            modifier = Modifier.height(30.dp),
+                            label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
+                            modifier = Modifier.height(32.dp),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
                                 selectedLabelColor = LXPrimaryGreen,
@@ -202,19 +238,18 @@ fun MusicDiscoveryContent(
                     }
                     Column {
                         Text(
-                            text = "Music Genres & Tags",
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp),
+                            text = DISCOVERY_TAGS_CARD_TITLE,
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                             color = LXTextPrimary
                         )
-                        val subtitle = when {
-                            musicIncludedTags.isEmpty() && musicExcludedTags.isEmpty() -> "Tap to filter by music genres & subgenres"
-                            musicIncludedTags.isNotEmpty() && musicExcludedTags.isEmpty() -> "${musicIncludedTags.size} included"
-                            musicIncludedTags.isEmpty() && musicExcludedTags.isNotEmpty() -> "${musicExcludedTags.size} excluded"
-                            else -> "+${musicIncludedTags.size} / -${musicExcludedTags.size} selected"
-                        }
+                        val subtitle = formatIncludeExcludeOrDefault(
+                            musicIncludedTags.size,
+                            musicExcludedTags.size,
+                            "Tap to filter by genres & tags"
+                        )
                         Text(
                             text = subtitle,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                            style = MaterialTheme.typography.labelMedium,
                             color = if (musicIncludedTags.isNotEmpty() || musicExcludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -239,14 +274,14 @@ fun MusicDiscoveryContent(
                     ) {
                         musicIncludedTags.forEach { tag ->
                             SearchTagBadge(
-                                label = tag,
+                                label = "+$tag",
                                 isIncluded = true,
                                 onRemove = { onRemoveIncludedTag(tag) }
                             )
                         }
                         musicExcludedTags.forEach { tag ->
                             SearchTagBadge(
-                                label = tag,
+                                label = "-$tag",
                                 isIncluded = false,
                                 onRemove = { onRemoveExcludedTag(tag) }
                             )
@@ -282,11 +317,18 @@ fun MusicDiscoveryContent(
             MusicDiscoveryMode.BY_YEAR -> "Discover Music $yearStr".trim()
         }
         val showTagCounts = (selectedMusicMode == MusicDiscoveryMode.BY_YEAR || musicIncludedTags.size > 1 || musicExcludedTags.isNotEmpty())
-        val tagsText = when {
-            showTagCounts && (musicIncludedTags.isNotEmpty() || musicExcludedTags.isNotEmpty()) -> " (+${musicIncludedTags.size}/-${musicExcludedTags.size})"
-            else -> ""
-        }
+        val tagsText = if (showTagCounts) formatFilterCountSuffix(musicIncludedTags.size, musicExcludedTags.size) else ""
+        val activeFilters = musicIncludedTags.size + musicExcludedTags.size +
+            (if (!selectedGenre.isNullOrBlank()) 1 else 0) +
+            (if (selectedMusicMode == MusicDiscoveryMode.BY_YEAR) 1 else 0)
 
+        Text(
+            text = "$modeText$tagsText",
+            style = MaterialTheme.typography.bodySmall,
+            color = LXTextSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
         Button(
             onClick = onApply,
             colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen),
@@ -296,9 +338,11 @@ fun MusicDiscoveryContent(
                 .height(42.dp)
         ) {
             Text(
-                text = "$modeText$tagsText",
+                text = formatDiscoverApplyLabel(activeFilters),
                 fontWeight = FontWeight.Bold,
-                color = Color.Black
+                color = com.lx.tracklist.ui.theme.LXOnAccent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }

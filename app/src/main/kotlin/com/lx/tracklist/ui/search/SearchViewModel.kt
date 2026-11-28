@@ -25,6 +25,7 @@ import com.lx.tracklist.data.remote.MangaDexApiClient
 import com.lx.tracklist.data.remote.TmdbApiClient
 import com.lx.tracklist.data.remote.TmdbSearchResult
 import com.lx.tracklist.data.repository.MediaRepository
+import com.lx.tracklist.util.DurationFormatter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -43,15 +44,168 @@ import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 
 enum class SearchCategory(val displayName: String, val sourceName: String) {
-    ANIME("Anime", "MAL"),
-    MANGA("Manga", "MAL / MangaDex"),
+    ANIME("Anime", "MAL / AniList"),
+    MANGA("Manga", "MAL / MangaDex / AniList"),
     MANHWA("Manhwa", "MangaDex / AniList"),
     MOVIES("Movies", "TMDB"),
     TV_SHOWS("TV Shows", "TMDB"),
     BOOKS("Books", "Google Books / Open Library"),
     LIGHT_NOVELS("Light Novels", "AniList / MAL"),
     GAMES("Games", "IGDB / RAWG"),
-    MUSIC("Music", "iTunes / MusicBrainz")
+    MUSIC("Music", "Apple Music / MusicBrainz");
+
+    fun toMediaType(): MediaType = when (this) {
+        ANIME -> MediaType.ANIME
+        MANGA -> MediaType.MANGA
+        MANHWA -> MediaType.MANHWA
+        MOVIES -> MediaType.MOVIE
+        TV_SHOWS -> MediaType.SHOW
+        BOOKS, LIGHT_NOVELS -> MediaType.BOOK
+        GAMES -> MediaType.GAME
+        MUSIC -> MediaType.MUSIC
+    }
+}
+
+/**
+ * Shared Search result card subtitle builder across every media category (PAR-09):
+ * `"<creatorRole>: <creator> • <year> • <primary units>"`.
+ * Unknown or blank parts are omitted without filler like "Ongoing" or "Track".
+ */
+internal fun formatSearchCardSubtitle(item: SearchResultItem): String? {
+    val parts = mutableListOf<String>()
+    val creatorName = item.resolveCreatorDisplay()
+    if (!creatorName.isNullOrBlank()) {
+        parts.add("${item.mediaType.getCreatorRoleLabel()}: $creatorName")
+    }
+    item.releaseYear?.trim()?.takeIf { it.isNotBlank() }?.let { parts.add(it) }
+
+    val primaryUnits = when (item.mediaType) {
+        MediaType.MUSIC -> item.durationMinutes?.takeIf { it > 0 }?.let { DurationFormatter.formatTrack(it) }
+        MediaType.BOOK -> if (item.isLightNovelResult()) {
+            val chs = (item.rawBookDetails?.totalChapters ?: item.totalUnits)?.takeIf { it > 0 }?.let { "Ch $it" }
+            val vols = item.totalVolumes?.takeIf { it > 0 }?.let { if (it == 1) "1 Vol" else "$it Vols" }
+            listOfNotNull(chs, vols).joinToString(" • ").takeIf { it.isNotBlank() }
+        } else {
+            item.totalUnits?.takeIf { it > 0 }?.let { if (it == 1) "1 Page" else "$it Pages" }
+        }
+        MediaType.MANGA, MediaType.MANHWA -> {
+            item.totalUnits?.takeIf { it > 0 }?.let { "Ch $it" }
+                ?: item.totalVolumes?.takeIf { it > 0 }?.let { if (it == 1) "1 Vol" else "$it Vols" }
+        }
+        MediaType.ANIME -> {
+            item.totalUnits?.takeIf { it > 0 }?.let { "$it Ep" }
+                ?: item.durationMinutes?.takeIf { it > 0 }?.let { DurationFormatter.formatPerEpisode(it) }
+        }
+        MediaType.SHOW -> {
+            val seasons = (item.totalSeasons ?: item.totalVolumes)?.takeIf { it > 0 }?.let {
+                if (it == 1) "1 Season" else "$it Seasons"
+            }
+            val episodes = item.totalUnits?.takeIf { it > 0 }?.let { "$it Ep" }
+            val perEp = item.durationMinutes?.takeIf { it > 0 }?.let { DurationFormatter.formatPerEpisode(it) }
+            listOfNotNull(seasons, episodes, perEp).joinToString(" • ").takeIf { it.isNotBlank() }
+        }
+        MediaType.MOVIE -> item.durationMinutes?.takeIf { it > 0 }?.let { DurationFormatter.formatRuntime(it) }
+        MediaType.GAME -> item.durationMinutes?.takeIf { it > 0 }?.let { "Avg 100%: ${DurationFormatter.formatRuntime(it)}" }
+    }
+    if (!primaryUnits.isNullOrBlank()) {
+        parts.add(primaryUnits)
+    }
+    return parts.joinToString(" • ").takeIf { it.isNotBlank() }
+}
+
+/**
+ * Shared Search preview-sheet units/runtime formatter across all categories (PAR-09).
+ * Omits unknown counts rather than showing placeholder text like "Ongoing" or "unknown".
+ */
+internal fun formatSearchPreviewUnits(
+    item: SearchResultItem,
+    detailedSeasons: Int? = item.totalSeasons,
+    detailedEpisodes: Int? = item.totalUnits,
+    detailedDuration: Int? = item.durationMinutes,
+    isLoadingDetails: Boolean = false
+): String? = when (item.mediaType) {
+    MediaType.SHOW -> {
+        val seasonText = (detailedSeasons ?: item.totalSeasons ?: item.totalVolumes)?.takeIf { it > 0 }?.let {
+            if (it == 1) "1 Season" else "$it Seasons"
+        }
+        val epText = (detailedEpisodes ?: item.totalUnits)?.takeIf { it > 0 }?.let { "$it Ep" }
+        val durText = (detailedDuration ?: item.durationMinutes)?.takeIf { it > 0 }?.let {
+            DurationFormatter.formatPerEpisode(it)
+        }
+        listOfNotNull(seasonText, epText, durText).joinToString(" • ").ifBlank {
+            if (isLoadingDetails) "Loading details..." else null
+        }
+    }
+    MediaType.ANIME -> {
+        val eps = (detailedEpisodes ?: item.totalUnits)?.takeIf { it > 0 }?.let { "$it Ep" }
+        val dur = (detailedDuration ?: item.durationMinutes)?.takeIf { it > 0 }?.let {
+            DurationFormatter.formatPerEpisode(it)
+        }
+        listOfNotNull(eps, dur).joinToString(" • ").takeIf { it.isNotBlank() }
+    }
+    MediaType.MOVIE -> {
+        (detailedDuration ?: item.durationMinutes)?.takeIf { it > 0 }?.let {
+            "${DurationFormatter.formatRuntime(it)} runtime"
+        } ?: if (isLoadingDetails) "Loading details..." else null
+    }
+    MediaType.MANGA, MediaType.MANHWA -> {
+        val chs = item.totalUnits?.takeIf { it > 0 }?.let { "Ch $it" }
+        val vols = item.totalVolumes?.takeIf { it > 0 }?.let { if (it == 1) "1 Vol" else "$it Vols" }
+        listOfNotNull(chs, vols).joinToString(" • ").takeIf { it.isNotBlank() }
+    }
+    MediaType.BOOK -> if (item.isLightNovelResult()) {
+        val chs = (item.rawBookDetails?.totalChapters ?: item.totalUnits)?.takeIf { it > 0 }?.let { "Ch $it" }
+        val vols = item.totalVolumes?.takeIf { it > 0 }?.let { if (it == 1) "1 Vol" else "$it Vols" }
+        listOfNotNull(chs, vols).joinToString(" • ").takeIf { it.isNotBlank() }
+    } else {
+        val pages = item.totalUnits?.takeIf { it > 0 }?.let { if (it == 1) "1 Page" else "$it Pages" }
+        val vols = item.totalVolumes?.takeIf { it > 0 }?.let { if (it == 1) "1 Vol" else "$it Vols" }
+        val chs = item.rawBookDetails?.totalChapters?.takeIf { it > 0 }?.let { "Ch $it" }
+        listOfNotNull(pages, vols, chs).joinToString(" • ").takeIf { it.isNotBlank() }
+    }
+    MediaType.GAME -> item.gamePlatforms.takeIf { it.isNotEmpty() }?.joinToString(" • ")
+    MediaType.MUSIC -> {
+        val dur = (detailedDuration ?: item.durationMinutes)?.takeIf { it > 0 }?.let { DurationFormatter.formatTrack(it) }
+        val album = item.albumName?.takeIf { it.isNotBlank() }
+        listOfNotNull(album, dur).joinToString(" • ").takeIf { it.isNotBlank() }
+    }
+}
+
+internal fun formatSearchPlaceholder(category: SearchCategory): String = when (category) {
+    SearchCategory.ANIME -> "Search anime (MyAnimeList, AniList)..."
+    SearchCategory.MANGA -> "Search manga (MAL, MangaDex, AniList)..."
+    SearchCategory.MANHWA -> "Search manhwa (MangaDex, AniList)..."
+    SearchCategory.MOVIES -> "Search movies on TMDB..."
+    SearchCategory.TV_SHOWS -> "Search TV shows on TMDB..."
+    SearchCategory.BOOKS -> "Search books on Google Books / Open Library..."
+    SearchCategory.LIGHT_NOVELS -> "Search light novels on AniList / MAL..."
+    SearchCategory.GAMES -> "Search games on IGDB / RAWG..."
+    SearchCategory.MUSIC -> "Search songs, albums, or artists (Apple Music / MusicBrainz)..."
+}
+
+internal fun formatSearchAttribution(
+    category: SearchCategory,
+    results: List<SearchResultItem>,
+    activeDiscoveryFilter: DiscoveryFilter? = null
+): String {
+    if (category == SearchCategory.BOOKS &&
+        activeDiscoveryFilter is DiscoveryFilter.Book &&
+        activeDiscoveryFilter.sortOrder != BookSortOrder.NEWEST &&
+        results.isNotEmpty() &&
+        results.all { ExternalSources.canonical(it.externalSource, it.externalId) == ExternalSources.GOOGLE_BOOKS }
+    ) {
+        return "Results from Google Books fallback • Sorted by relevance"
+    }
+    return when (category) {
+        SearchCategory.ANIME -> "Results from MyAnimeList and AniList"
+        SearchCategory.MANGA -> "Results from MyAnimeList, MangaDex, and AniList"
+        SearchCategory.MANHWA -> "Results fetched from MangaDex / AniList"
+        SearchCategory.GAMES -> com.lx.tracklist.data.remote.GameApiConfig.COMBINED_ATTRIBUTION_TEXT
+        SearchCategory.MUSIC -> "Results from Apple Music & MusicBrainz"
+        SearchCategory.BOOKS -> "Results from Google Books / Open Library"
+        SearchCategory.LIGHT_NOVELS -> "Results from AniList (Jikan/MAL fallback)"
+        else -> "Results fetched from ${category.sourceName}"
+    }
 }
 
 data class SearchResultItem(
@@ -108,6 +262,19 @@ data class SearchResultItem(
         val canon = ExternalSources.canonical(externalSource, externalId)
         return canon == ExternalSources.MAL || canon == ExternalSources.ANILIST
     }
+
+    /** Singular category label for a single search result (WRD-05). */
+    fun singleItemCategoryLabel(): String =
+        if (isLightNovelResult()) "Light Novel" else mediaType.singularName
+
+    fun resolveCreatorDisplay(): String? =
+        creator?.trim()?.takeIf { it.isNotBlank() }
+            ?: author?.trim()?.takeIf { it.isNotBlank() }
+            ?: musicArtist?.trim()?.takeIf { it.isNotBlank() }
+            ?: rawBookDetails?.authorString?.trim()?.takeIf { it.isNotBlank() }
+            ?: rawJikanDetails?.authors?.trim()?.takeIf { it.isNotBlank() }
+            ?: gameDevelopers.takeIf { it.isNotEmpty() }?.joinToString(", ")
+            ?: rawGameResult?.developers?.takeIf { it.isNotEmpty() }?.joinToString(", ")
 
     val originalLanguageDisplayName: String?
         get() = OriginalLanguageRegistry.getDisplayName(originalLanguage)
@@ -201,6 +368,275 @@ data class SearchUiState(
     val userAddedMessage: String? = null,
     val activeDiscoveryFilter: DiscoveryFilter? = null
 )
+
+internal fun resolveYearBounds(startYear: Int?, endYear: Int?, year: Int?): Pair<Int?, Int?> {
+    val s = startYear ?: year
+    val e = endYear ?: year
+    return if (s != null && e != null) {
+        minOf(s, e) to maxOf(s, e)
+    } else {
+        s to e
+    }
+}
+
+internal fun resolveTmdbSingleYearParam(
+    mode: ContentDiscoveryMode,
+    year: Int?,
+    startYear: Int?,
+    endYear: Int?
+): Int? {
+    if (mode != ContentDiscoveryMode.BY_YEAR) return null
+    val (minYr, maxYr) = resolveYearBounds(startYear, endYear, year)
+    return if (minYr != null && minYr == maxYr) minYr else null
+}
+
+internal fun matchesYearBounds(releaseYear: String?, minYear: Int?, maxYear: Int?): Boolean {
+    if (minYear == null && maxYear == null) return true
+    val yr = releaseYear?.trim()?.toIntOrNull() ?: return false
+    if (minYear != null && yr < minYear) return false
+    if (maxYear != null && yr > maxYear) return false
+    return true
+}
+
+internal fun filterAndSortTmdbSearchResults(
+    results: List<TmdbSearchResult>,
+    filter: DiscoveryFilter
+): List<TmdbSearchResult> {
+    val isMovie: Boolean
+    val isByYear: Boolean
+    val minYr: Int?
+    val maxYr: Int?
+    val movieSort: TmdbMovieSort?
+    val tvSort: TmdbTvSort?
+
+    when (filter) {
+        is DiscoveryFilter.Movie -> {
+            isMovie = true
+            isByYear = filter.mode == ContentDiscoveryMode.BY_YEAR
+            val bounds = if (isByYear) resolveYearBounds(filter.startYear, filter.endYear, filter.year) else null to null
+            minYr = bounds.first
+            maxYr = bounds.second
+            movieSort = filter.sortOrder
+            tvSort = null
+        }
+        is DiscoveryFilter.Tv -> {
+            isMovie = false
+            isByYear = filter.mode == ContentDiscoveryMode.BY_YEAR
+            val bounds = if (isByYear) resolveYearBounds(filter.startYear, filter.endYear, filter.year) else null to null
+            minYr = bounds.first
+            maxYr = bounds.second
+            movieSort = null
+            tvSort = filter.sortOrder
+        }
+        else -> return results
+    }
+
+    val incGenreIds = filter.includedTags.mapNotNull {
+        if (isMovie) TmdbTagRegistry.getMovieGenreId(it) else TmdbTagRegistry.getTvGenreId(it)
+    }.distinct()
+    val excGenreIds = filter.excludedTags.mapNotNull {
+        if (isMovie) TmdbTagRegistry.getMovieGenreId(it) else TmdbTagRegistry.getTvGenreId(it)
+    }.distinct()
+
+    val filtered = results.filter { item ->
+        val adultOk = when (filter.adultMode) {
+            AdultMode.ONLY -> item.isAdult
+            AdultMode.OFF -> !item.isAdult
+            AdultMode.INCLUDE -> true
+        }
+        if (!adultOk) return@filter false
+
+        if (isByYear && !matchesYearBounds(item.releaseYear, minYr, maxYr)) {
+            return@filter false
+        }
+
+        if (filter.originalLanguages.isNotEmpty() &&
+            !OriginalLanguageRegistry.matchesAny(filter.originalLanguages, item.originalLanguage)
+        ) {
+            return@filter false
+        }
+
+        if (incGenreIds.isNotEmpty() && !incGenreIds.all { it in item.genreIds }) {
+            return@filter false
+        }
+
+        if (excGenreIds.isNotEmpty() && excGenreIds.any { it in item.genreIds }) {
+            return@filter false
+        }
+
+        true
+    }
+
+    return when {
+        movieSort == TmdbMovieSort.RATING || tvSort == TmdbTvSort.RATING ->
+            filtered.sortedByDescending { it.voteAverage ?: 0f }
+        movieSort == TmdbMovieSort.RELEASE_DATE || tvSort == TmdbTvSort.RELEASE_DATE ->
+            filtered.sortedByDescending { it.releaseDate ?: ((it.releaseYear?.toLongOrNull() ?: 0L) * 10_000L) }
+        movieSort == TmdbMovieSort.POPULARITY || movieSort == TmdbMovieSort.REVENUE || tvSort == TmdbTvSort.POPULARITY ->
+            filtered.sortedByDescending { it.popularity ?: 0f }
+        else -> filtered
+    }
+}
+
+internal fun musicGenreMatches(filterTag: String, trackGenre: String): Boolean {
+    val cleanFilter = filterTag.trim().lowercase(Locale.ROOT)
+    val cleanTrack = trackGenre.trim().lowercase(Locale.ROOT)
+    if (cleanFilter.isBlank() || cleanTrack.isBlank()) return false
+    if (cleanTrack == cleanFilter || cleanTrack.contains(cleanFilter) || cleanFilter.contains(cleanTrack)) {
+        return true
+    }
+    val filterTokens = cleanFilter.split("/", "&", ",", "-").map { it.trim() }.filter { it.length >= 2 }
+    val trackTokens = cleanTrack.split("/", "&", ",", "-").map { it.trim() }.filter { it.length >= 2 }
+    return filterTokens.any { ft ->
+        trackTokens.any { tt -> tt == ft || tt.contains(ft) || ft.contains(tt) }
+    }
+}
+
+internal fun filterAndSortMusicSearchResults(
+    results: List<MusicSearchResult>,
+    filter: DiscoveryFilter.Music
+): List<MusicSearchResult> {
+    val isByYear = filter.mode == MusicDiscoveryMode.BY_YEAR
+    val (minYr, maxYr) = if (isByYear) {
+        resolveYearBounds(filter.startYear, filter.endYear, filter.year)
+    } else {
+        null to null
+    }
+    val effectiveIncGenres = buildSet {
+        filter.selectedGenre?.trim()?.takeIf { it.isNotBlank() }?.let { add(it) }
+        filter.includedTags.mapNotNullTo(this) { it.trim().takeIf { tag -> tag.isNotBlank() } }
+    }
+
+    val filtered = results.filter { track ->
+        if (isByYear && !matchesYearBounds(track.releaseYear, minYr, maxYr)) {
+            return@filter false
+        }
+        if (filter.originalLanguages.isNotEmpty() &&
+            !OriginalLanguageRegistry.matchesAny(filter.originalLanguages, track.originalLanguage)
+        ) {
+            return@filter false
+        }
+        if (filter.excludedTags.isNotEmpty() &&
+            track.genres.any { g -> filter.excludedTags.any { ex -> musicGenreMatches(ex, g) } }
+        ) {
+            return@filter false
+        }
+        if (effectiveIncGenres.isNotEmpty() &&
+            track.genres.none { g -> effectiveIncGenres.any { inc -> musicGenreMatches(inc, g) } }
+        ) {
+            return@filter false
+        }
+        true
+    }
+
+    return when (filter.sortOrder) {
+        MusicSortOrder.POPULARITY -> filtered
+        MusicSortOrder.RECENT -> filtered.sortedByDescending {
+            it.releaseDateMillis ?: ((it.releaseYear?.toLongOrNull() ?: 0L) * 1_000_000L)
+        }
+        MusicSortOrder.TITLE -> filtered.sortedBy { it.title.lowercase(Locale.ROOT) }
+    }
+}
+
+internal fun filterAndSortGameSearchResults(
+    results: List<GameSearchResult>,
+    filter: DiscoveryFilter.Game
+): List<GameSearchResult> {
+    val isByYear = filter.mode == ContentDiscoveryMode.BY_YEAR
+    val (minYr, maxYr) = if (isByYear) {
+        resolveYearBounds(filter.startYear, filter.endYear, filter.year)
+    } else {
+        null to null
+    }
+
+    val filtered = if (isByYear && (minYr != null || maxYr != null)) {
+        results.filter { matchesYearBounds(it.releaseYear, minYr, maxYr) }
+    } else {
+        results
+    }
+
+    return when (filter.sortOrder) {
+        GameSortOrder.POPULARITY -> filtered
+        GameSortOrder.RATING -> filtered.sortedByDescending { it.score ?: 0f }
+        GameSortOrder.RELEASE_DATE -> filtered.sortedByDescending {
+            it.releaseDateMillis ?: ((it.releaseYear?.toLongOrNull() ?: 0L) * 10_000L)
+        }
+    }
+}
+
+internal fun sortFilteredSearchResultItems(
+    items: List<SearchResultItem>,
+    filter: DiscoveryFilter?
+): List<SearchResultItem> {
+    return when (filter) {
+        is DiscoveryFilter.Movie -> when (filter.sortOrder) {
+            TmdbMovieSort.RATING -> items.sortedByDescending { it.score ?: 0f }
+            TmdbMovieSort.RELEASE_DATE -> items.sortedByDescending {
+                it.rawTmdbResult?.releaseDate ?: ((it.releaseYear?.toLongOrNull() ?: 0L) * 10_000L)
+            }
+            TmdbMovieSort.POPULARITY, TmdbMovieSort.REVENUE -> items.sortedByDescending {
+                it.rawTmdbResult?.popularity ?: 0f
+            }
+        }
+        is DiscoveryFilter.Tv -> when (filter.sortOrder) {
+            TmdbTvSort.RATING -> items.sortedByDescending { it.score ?: 0f }
+            TmdbTvSort.RELEASE_DATE -> items.sortedByDescending {
+                it.rawTmdbResult?.releaseDate ?: ((it.releaseYear?.toLongOrNull() ?: 0L) * 10_000L)
+            }
+            TmdbTvSort.POPULARITY -> items.sortedByDescending {
+                it.rawTmdbResult?.popularity ?: 0f
+            }
+        }
+        is DiscoveryFilter.Game -> when (filter.sortOrder) {
+            GameSortOrder.POPULARITY -> items
+            GameSortOrder.RATING -> items.sortedByDescending { it.score ?: 0f }
+            GameSortOrder.RELEASE_DATE -> items.sortedByDescending {
+                it.rawGameResult?.releaseDateMillis ?: ((it.releaseYear?.toLongOrNull() ?: 0L) * 10_000L)
+            }
+        }
+        is DiscoveryFilter.Music -> when (filter.sortOrder) {
+            MusicSortOrder.POPULARITY -> items
+            MusicSortOrder.RECENT -> items.sortedByDescending {
+                it.rawMusicResult?.releaseDateMillis ?: ((it.releaseYear?.toLongOrNull() ?: 0L) * 1_000_000L)
+            }
+            MusicSortOrder.TITLE -> items.sortedBy { it.title.lowercase(Locale.ROOT) }
+        }
+        else -> items
+    }
+}
+
+internal fun resolveDiscoveryTextSearchNotice(filter: DiscoveryFilter, query: String): String? {
+    if (query.trim().length < 2) return null
+    return when (filter) {
+        is DiscoveryFilter.Movie -> if (filter.sortOrder == TmdbMovieSort.REVENUE) {
+            "Box Office sort is not available in text search (sorted by popularity)"
+        } else null
+        is DiscoveryFilter.Book -> when {
+            filter.adultMode != AdultMode.OFF -> "18+ filter not applied to book text search"
+            filter.includedTags.size > 1 -> "Only the first genre (${filter.includedTags.first()}) is applied to text search"
+            else -> null
+        }
+        is DiscoveryFilter.Game -> if (filter.originalLanguages.isNotEmpty()) {
+            "Language filter not applied to game text search"
+        } else null
+        else -> null
+    }
+}
+
+internal fun supportsSearchPagination(
+    category: SearchCategory,
+    filter: DiscoveryFilter?
+): Boolean = category != SearchCategory.MUSIC && filter !is DiscoveryFilter.Music
+
+internal fun resolveCanLoadMoreForSearch(
+    category: SearchCategory,
+    filter: DiscoveryFilter?,
+    resultCount: Int,
+    override: Boolean? = null
+): Boolean {
+    if (!supportsSearchPagination(category, filter)) return false
+    return override ?: (resultCount >= 10)
+}
 
 /**
  * Resolves the canonical `(externalSource, externalId)` pair for a [JikanMediaDetails] search or
@@ -1152,16 +1588,93 @@ class SearchViewModel(
         }
     }
 
+    private data class FilteredSearchOutcome(
+        val items: List<SearchResultItem>,
+        val lastPage: Int = 1,
+        val canLoadMoreOverride: Boolean? = null
+    )
+
+    private fun fetchTmdbFilteredTextPage(
+        startPage: Int,
+        filter: DiscoveryFilter,
+        query: String,
+        context: Context?
+    ): FilteredSearchOutcome {
+        val isMovie: Boolean
+        val singleYear: Int?
+        val adultMode: AdultMode
+        when (filter) {
+            is DiscoveryFilter.Movie -> {
+                isMovie = true
+                singleYear = resolveTmdbSingleYearParam(filter.mode, filter.year, filter.startYear, filter.endYear)
+                adultMode = filter.adultMode
+            }
+            is DiscoveryFilter.Tv -> {
+                isMovie = false
+                singleYear = resolveTmdbSingleYearParam(filter.mode, filter.year, filter.startYear, filter.endYear)
+                adultMode = filter.adultMode
+            }
+            else -> return FilteredSearchOutcome(emptyList(), startPage, false)
+        }
+
+        val collected = mutableListOf<TmdbSearchResult>()
+        var scanPage = startPage.coerceAtLeast(1)
+        var hasMoreRaw = false
+        val maxPagesToScan = 3
+
+        for (step in 0 until maxPagesToScan) {
+            val rawList = if (isMovie) {
+                TmdbApiClient.searchMoviesMultiple(
+                    title = query,
+                    year = singleYear,
+                    adultMode = adultMode,
+                    page = scanPage,
+                    context = context
+                ).getOrThrow()
+            } else {
+                TmdbApiClient.searchTvMultiple(
+                    title = query,
+                    year = singleYear,
+                    adultMode = adultMode,
+                    page = scanPage,
+                    context = context
+                ).getOrThrow()
+            }
+
+            val filtered = filterAndSortTmdbSearchResults(rawList, filter)
+            collected.addAll(filtered)
+            hasMoreRaw = rawList.size >= 20
+            if (collected.isNotEmpty() || !hasMoreRaw) {
+                break
+            }
+            scanPage++
+        }
+
+        val sorted = filterAndSortTmdbSearchResults(
+            collected.distinctBy { it.tmdbId },
+            filter
+        )
+        return FilteredSearchOutcome(
+            items = sorted.map { mapTmdbToSearchResult(it, isMovie = isMovie) },
+            lastPage = scanPage,
+            canLoadMoreOverride = hasMoreRaw && scanPage < 500
+        )
+    }
+
     fun loadMore(context: Context? = null) {
         val currentState = _uiState.value
         if (currentState.isLoading || currentState.isLoadingMore || !currentState.canLoadMore) return
+        if (!supportsSearchPagination(currentState.selectedCategory, currentState.activeDiscoveryFilter)) {
+            _uiState.update { it.copy(canLoadMore = false, isLoadingMore = false) }
+            return
+        }
 
         val nextPage = currentState.currentPage + 1
         _uiState.update { it.copy(isLoadingMore = true) }
 
         viewModelScope.launch {
             try {
-                val newItems: List<SearchResultItem> = withContext(Dispatchers.IO) {
+                val outcome: FilteredSearchOutcome = withContext(Dispatchers.IO) {
                     val filter = currentState.activeDiscoveryFilter
                     val query = currentState.query.trim()
                     when {
@@ -1179,21 +1692,23 @@ class SearchViewModel(
                                 originalLanguage = filter.originalLanguage,
                                 page = nextPage
                             ).getOrThrow()
-                            detailsList.mapIndexed { idx, details ->
-                                mapJikanToSearchResult(details, currentState.results.size + idx)
-                            }
+                            FilteredSearchOutcome(
+                                items = detailsList.mapIndexed { idx, details ->
+                                    mapJikanToSearchResult(details, currentState.results.size + idx)
+                                },
+                                lastPage = nextPage
+                            )
                         }
                         filter is DiscoveryFilter.Movie -> {
-                            val list = if (query.length >= 2) {
-                                TmdbApiClient.searchMoviesMultiple(
-                                    title = query,
-                                    year = if (filter.mode == TmdbDiscoveryMode.BY_YEAR) filter.year else null,
-                                    adultMode = filter.adultMode,
-                                    page = nextPage,
+                            if (query.length >= 2) {
+                                fetchTmdbFilteredTextPage(
+                                    startPage = nextPage,
+                                    filter = filter,
+                                    query = query,
                                     context = context
-                                ).getOrThrow()
+                                )
                             } else {
-                                TmdbApiClient.discoverMovies(
+                                val list = TmdbApiClient.discoverMovies(
                                     year = if (filter.mode == TmdbDiscoveryMode.BY_YEAR) filter.year else null,
                                     startYear = if (filter.mode == TmdbDiscoveryMode.BY_YEAR) filter.startYear else null,
                                     endYear = if (filter.mode == TmdbDiscoveryMode.BY_YEAR) filter.endYear else null,
@@ -1206,20 +1721,22 @@ class SearchViewModel(
                                     originalLanguage = filter.originalLanguage,
                                     context = context
                                 ).getOrThrow()
+                                FilteredSearchOutcome(
+                                    items = list.map { mapTmdbToSearchResult(it, isMovie = true) },
+                                    lastPage = nextPage
+                                )
                             }
-                            list.map { mapTmdbToSearchResult(it, isMovie = true) }
                         }
                         filter is DiscoveryFilter.Tv -> {
-                            val list = if (query.length >= 2) {
-                                TmdbApiClient.searchTvMultiple(
-                                    title = query,
-                                    year = if (filter.mode == TmdbDiscoveryMode.BY_YEAR) filter.year else null,
-                                    adultMode = filter.adultMode,
-                                    page = nextPage,
+                            if (query.length >= 2) {
+                                fetchTmdbFilteredTextPage(
+                                    startPage = nextPage,
+                                    filter = filter,
+                                    query = query,
                                     context = context
-                                ).getOrThrow()
+                                )
                             } else {
-                                TmdbApiClient.discoverTvShows(
+                                val list = TmdbApiClient.discoverTvShows(
                                     year = if (filter.mode == TmdbDiscoveryMode.BY_YEAR) filter.year else null,
                                     startYear = if (filter.mode == TmdbDiscoveryMode.BY_YEAR) filter.startYear else null,
                                     endYear = if (filter.mode == TmdbDiscoveryMode.BY_YEAR) filter.endYear else null,
@@ -1232,8 +1749,11 @@ class SearchViewModel(
                                     originalLanguage = filter.originalLanguage,
                                     context = context
                                 ).getOrThrow()
+                                FilteredSearchOutcome(
+                                    items = list.map { mapTmdbToSearchResult(it, isMovie = false) },
+                                    lastPage = nextPage
+                                )
                             }
-                            list.map { mapTmdbToSearchResult(it, isMovie = false) }
                         }
                         filter is DiscoveryFilter.Manga -> {
                             val list = JikanApiClient.fetchMangaDiscovery(
@@ -1251,7 +1771,10 @@ class SearchViewModel(
                                 originalLanguage = filter.originalLanguage,
                                 page = nextPage
                             ).getOrThrow()
-                            list.mapIndexed { idx, d -> mapJikanToSearchResult(d, currentState.results.size + idx, MediaType.MANGA) }
+                            FilteredSearchOutcome(
+                                items = list.mapIndexed { idx, d -> mapJikanToSearchResult(d, currentState.results.size + idx, MediaType.MANGA) },
+                                lastPage = nextPage
+                            )
                         }
                         filter is DiscoveryFilter.Manhwa -> {
                             val list = JikanApiClient.fetchMangaDiscovery(
@@ -1269,7 +1792,10 @@ class SearchViewModel(
                                 originalLanguage = filter.originalLanguage,
                                 page = nextPage
                             ).getOrThrow()
-                            list.mapIndexed { idx, d -> mapJikanToSearchResult(d, currentState.results.size + idx, MediaType.MANHWA) }
+                            FilteredSearchOutcome(
+                                items = list.mapIndexed { idx, d -> mapJikanToSearchResult(d, currentState.results.size + idx, MediaType.MANHWA) },
+                                lastPage = nextPage
+                            )
                         }
                         filter is DiscoveryFilter.LightNovel -> {
                             val list = JikanApiClient.fetchMangaDiscovery(
@@ -1287,7 +1813,10 @@ class SearchViewModel(
                                 originalLanguage = filter.originalLanguage,
                                 page = nextPage
                             ).getOrThrow()
-                            list.mapIndexed { idx, d -> mapJikanToSearchResult(d, currentState.results.size + idx, MediaType.BOOK) }
+                            FilteredSearchOutcome(
+                                items = list.mapIndexed { idx, d -> mapJikanToSearchResult(d, currentState.results.size + idx, MediaType.BOOK) },
+                                lastPage = nextPage
+                            )
                         }
                         filter is DiscoveryFilter.Book -> {
                             val list = BookMetadataManager.discoverBooks(
@@ -1304,12 +1833,15 @@ class SearchViewModel(
                                 page = nextPage,
                                 context = context
                             ).getOrThrow()
-                            list.mapIndexed { idx, b -> mapBookToSearchResult(b, currentState.results.size + idx) }
+                            FilteredSearchOutcome(
+                                items = list.mapIndexed { idx, b -> mapBookToSearchResult(b, currentState.results.size + idx) },
+                                lastPage = nextPage
+                            )
                         }
                         filter is DiscoveryFilter.Game -> {
                             val appContext = context ?: com.lx.tracklist.LXApplication.instance
                             val list = if (query.isNotBlank()) {
-                                GameMetadataManager.searchGames(
+                                val raw = GameMetadataManager.searchGames(
                                     context = appContext,
                                     query = query,
                                     limit = 20,
@@ -1323,6 +1855,7 @@ class SearchViewModel(
                                     startYear = if (filter.mode == ContentDiscoveryMode.BY_YEAR) filter.startYear else null,
                                     endYear = if (filter.mode == ContentDiscoveryMode.BY_YEAR) filter.endYear else null
                                 ).getOrThrow()
+                                filterAndSortGameSearchResults(raw, filter)
                             } else {
                                 GameMetadataManager.discoverGames(
                                     context = appContext,
@@ -1339,10 +1872,13 @@ class SearchViewModel(
                                     excludedPlatforms = filter.excludedPlatforms
                                 ).getOrThrow()
                             }
-                            list.map { game -> mapGameToSearchResult(game) }
+                            FilteredSearchOutcome(
+                                items = list.map { game -> mapGameToSearchResult(game) },
+                                lastPage = nextPage
+                            )
                         }
                         filter is DiscoveryFilter.Music -> {
-                            emptyList()
+                            FilteredSearchOutcome(emptyList(), nextPage, canLoadMoreOverride = false)
                         }
                         currentState.selectedCategory == SearchCategory.MOVIES && query.length >= 2 -> {
                             val list = TmdbApiClient.searchMoviesMultiple(
@@ -1350,7 +1886,7 @@ class SearchViewModel(
                                 page = nextPage,
                                 context = context
                             ).getOrThrow()
-                            list.map { mapTmdbToSearchResult(it, isMovie = true) }
+                            FilteredSearchOutcome(list.map { mapTmdbToSearchResult(it, isMovie = true) }, nextPage)
                         }
                         currentState.selectedCategory == SearchCategory.TV_SHOWS && query.length >= 2 -> {
                             val list = TmdbApiClient.searchTvMultiple(
@@ -1358,45 +1894,59 @@ class SearchViewModel(
                                 page = nextPage,
                                 context = context
                             ).getOrThrow()
-                            list.map { mapTmdbToSearchResult(it, isMovie = false) }
+                            FilteredSearchOutcome(list.map { mapTmdbToSearchResult(it, isMovie = false) }, nextPage)
                         }
                         currentState.selectedCategory == SearchCategory.GAMES && query.length >= 2 -> {
                             val appContext = context ?: com.lx.tracklist.LXApplication.instance
                             val list = GameMetadataManager.searchGames(appContext, query, limit = 20, page = nextPage).getOrThrow()
-                            list.map { game -> mapGameToSearchResult(game) }
+                            FilteredSearchOutcome(list.map { game -> mapGameToSearchResult(game) }, nextPage)
                         }
                         currentState.selectedCategory == SearchCategory.ANIME && query.length >= 2 -> {
                             val list = JikanApiClient.searchJikanMultiple(query, isManga = false, limit = 20, page = nextPage).getOrThrow()
-                            list.mapIndexed { idx, d -> mapJikanToSearchResult(d, currentState.results.size + idx, MediaType.ANIME) }
+                            FilteredSearchOutcome(list.mapIndexed { idx, d -> mapJikanToSearchResult(d, currentState.results.size + idx, MediaType.ANIME) }, nextPage)
                         }
                         currentState.selectedCategory == SearchCategory.MANGA && query.length >= 2 -> {
                             val list = JikanApiClient.searchJikanMultiple(query, isManga = true, limit = 20, page = nextPage).getOrThrow()
-                            list.mapIndexed { idx, d -> mapJikanToSearchResult(d, currentState.results.size + idx, MediaType.MANGA) }
+                            FilteredSearchOutcome(list.mapIndexed { idx, d -> mapJikanToSearchResult(d, currentState.results.size + idx, MediaType.MANGA) }, nextPage)
                         }
                         currentState.selectedCategory == SearchCategory.MANHWA && query.length >= 2 -> {
                             val list = JikanApiClient.queryAniListMultiple(query, isManga = true, subType = "manhwa", limit = 20, page = nextPage).getOrThrow()
-                            list.mapIndexed { idx, d -> mapJikanToSearchResult(d, currentState.results.size + idx, MediaType.MANHWA) }
+                            FilteredSearchOutcome(list.mapIndexed { idx, d -> mapJikanToSearchResult(d, currentState.results.size + idx, MediaType.MANHWA) }, nextPage)
                         }
                         currentState.selectedCategory == SearchCategory.LIGHT_NOVELS && query.length >= 2 -> {
                             val list = BookMetadataManager.searchLightNovels(query, limit = 20, page = nextPage).getOrThrow()
-                            list.mapIndexed { idx, details ->
-                                mapLightNovelToSearchResult(details, idx, currentState.results.size + idx)
-                            }
+                            FilteredSearchOutcome(
+                                list.mapIndexed { idx, details ->
+                                    mapLightNovelToSearchResult(details, idx, currentState.results.size + idx)
+                                },
+                                nextPage
+                            )
                         }
                         currentState.selectedCategory == SearchCategory.BOOKS && query.length >= 2 -> {
                             val list = BookMetadataManager.searchBooks(query, context, limit = 20, page = nextPage).getOrThrow()
-                            list.mapIndexed { idx, b -> mapBookToSearchResult(b, currentState.results.size + idx) }
+                            FilteredSearchOutcome(list.mapIndexed { idx, b -> mapBookToSearchResult(b, currentState.results.size + idx) }, nextPage)
                         }
-                        else -> emptyList()
+                        else -> FilteredSearchOutcome(emptyList(), nextPage)
                     }
                 }
 
                 _uiState.update { state ->
-                    val combinedResults = (state.results + newItems).distinctBy { "${it.externalSource}_${it.externalId}" }
+                    val merged = (state.results + outcome.items).distinctBy { "${it.externalSource}_${it.externalId}" }
+                    val finalResults = if (state.activeDiscoveryFilter != null && state.query.trim().length >= 2) {
+                        sortFilteredSearchResultItems(merged, state.activeDiscoveryFilter)
+                    } else {
+                        merged
+                    }
+                    val hasMore = if (!supportsSearchPagination(state.selectedCategory, state.activeDiscoveryFilter)) {
+                        false
+                    } else {
+                        outcome.canLoadMoreOverride
+                            ?: (outcome.items.isNotEmpty() && merged.size > state.results.size)
+                    }
                     state.copy(
-                        results = combinedResults,
-                        currentPage = nextPage,
-                        canLoadMore = newItems.isNotEmpty() && combinedResults.size > state.results.size,
+                        results = finalResults,
+                        currentPage = outcome.lastPage,
+                        canLoadMore = hasMore,
                         isLoadingMore = false
                     )
                 }
@@ -1441,8 +1991,13 @@ class SearchViewModel(
             releaseYear = game.releaseYear,
             score = game.score,
             scoreSource = extSource,
-            statusText = if (game.releaseDateMillis != null && game.releaseDateMillis > System.currentTimeMillis()) "NYR" else "Game",
+            statusText = if (game.releaseDateMillis != null && game.releaseDateMillis > System.currentTimeMillis()) {
+                MediaType.GAME.unreleasedBadge()
+            } else {
+                MediaType.GAME.singularName
+            },
             synopsis = game.summary,
+            creator = game.developers.takeIf { it.isNotEmpty() }?.joinToString(", "),
             rawGameResult = game,
             gamePlatforms = game.platforms,
             gameGenres = game.genres,
@@ -1465,7 +2020,11 @@ class SearchViewModel(
             durationMinutes = music.durationSeconds,
             score = music.score,
             scoreSource = extSource,
-            statusText = "Track",
+            statusText = if (music.releaseDateMillis != null && music.releaseDateMillis > System.currentTimeMillis()) {
+                MediaType.MUSIC.unreleasedBadge()
+            } else {
+                MediaType.MUSIC.singularName
+            },
             synopsis = if (!music.albumName.isNullOrBlank()) "Album: ${music.albumName}" else null,
             creator = music.artist,
             albumName = music.albumName,
@@ -1494,18 +2053,12 @@ class SearchViewModel(
         val isNypOrNya = (details.airedStartDate != null && details.airedStartDate > System.currentTimeMillis()) ||
                 (details.nextAiringEpoch != null && details.nextAiringEpoch > System.currentTimeMillis() && (details.airedEpisodes ?: 0) == 0)
         val status = when {
-            isNypOrNya -> if (mediaType.isWatchType) "NYA" else "NYP"
-            mediaType == MediaType.ANIME -> if (details.isAiring == true) "Airing" else "Finished"
-            mediaType == MediaType.MANGA || mediaType == MediaType.MANHWA -> if (details.isAiring == true) "Publishing" else "Finished"
+            isNypOrNya -> mediaType.unreleasedBadge()
             mediaType == MediaType.BOOK -> "Light Novel"
-            else -> if (details.isAiring == true) "Ongoing" else "Finished"
+            details.isAiring == true -> mediaType.ongoingLabel() ?: "Ongoing"
+            else -> "Finished"
         }
-        val resolvedLang = details.originalLanguage ?: when (mediaType) {
-            MediaType.MANHWA -> "ko"
-            MediaType.ANIME, MediaType.MANGA -> "ja"
-            MediaType.BOOK -> if (status == "Light Novel") "ja" else null
-            else -> null
-        }
+        val resolvedLang = OriginalLanguageRegistry.normalizeToIso6391(details.originalLanguage)
         return SearchResultItem(
             externalId = extId,
             externalSource = extSource,
@@ -1548,7 +2101,7 @@ class SearchViewModel(
             alternateTitle = details.alternateTitle,
             posterUrl = details.posterUrl,
             releaseYear = details.airedStartDate?.let { extractYear(it) },
-            originalLanguage = details.originalLanguage ?: "ja",
+            originalLanguage = OriginalLanguageRegistry.normalizeToIso6391(details.originalLanguage),
             totalUnits = details.totalChapters,
             totalVolumes = details.totalVolumes,
             score = details.externalScore,
@@ -1578,7 +2131,7 @@ class SearchViewModel(
             alternateTitle = book.subtitle,
             posterUrl = book.coverUrl,
             releaseYear = book.publishedDate?.take(4),
-            originalLanguage = book.language,
+            originalLanguage = OriginalLanguageRegistry.normalizeToIso6391(book.language),
             totalUnits = book.pageCount,
             score = book.averageScore,
             scoreSource = scoreSrc,
@@ -1593,10 +2146,12 @@ class SearchViewModel(
     }
 
     private fun mapTmdbToSearchResult(tmdb: TmdbSearchResult, isMovie: Boolean): SearchResultItem {
+        val targetType = if (isMovie) MediaType.MOVIE else MediaType.SHOW
+        val isNya = tmdb.releaseDate != null && tmdb.releaseDate > System.currentTimeMillis()
         return SearchResultItem(
             externalId = tmdb.tmdbId.toString(),
             externalSource = ExternalSources.TMDB,
-            mediaType = if (isMovie) MediaType.MOVIE else MediaType.SHOW,
+            mediaType = targetType,
             title = tmdb.title,
             alternateTitle = tmdb.originalTitle,
             posterUrl = tmdb.posterUrl,
@@ -1604,7 +2159,7 @@ class SearchViewModel(
             originalLanguage = tmdb.originalLanguage,
             score = tmdb.voteAverage,
             scoreSource = ExternalSources.TMDB,
-            statusText = if (isMovie) "Movie" else "TV Show",
+            statusText = if (isNya) targetType.unreleasedBadge() else targetType.singularName,
             synopsis = tmdb.overview,
             rawTmdbResult = tmdb
         )
@@ -1638,8 +2193,8 @@ class SearchViewModel(
         _uiState.update { it.copy(isLoading = true, errorMessage = null, currentPage = 1, canLoadMore = false) }
 
         try {
-            val results = withContext(Dispatchers.IO) {
-                // If a discovery filter is active, perform scoped search on that specific season or year!
+            val outcome = withContext(Dispatchers.IO) {
+                // If a discovery filter is active, perform scoped search obeying every filter constraint!
                 if (activeFilter != null) {
                     when (activeFilter) {
                         is DiscoveryFilter.Anime -> {
@@ -1656,33 +2211,23 @@ class SearchViewModel(
                                 originalLanguage = activeFilter.originalLanguage,
                                 page = 1
                             ).getOrThrow()
-                            return@withContext list.mapIndexed { idx, d -> mapJikanToSearchResult(d, idx) }
+                            return@withContext FilteredSearchOutcome(list.mapIndexed { idx, d -> mapJikanToSearchResult(d, idx) })
                         }
                         is DiscoveryFilter.Movie -> {
-                            val rawList = TmdbApiClient.searchMoviesMultiple(
-                                title = query,
-                                year = if (activeFilter.mode == TmdbDiscoveryMode.BY_YEAR) activeFilter.year else null,
-                                adultMode = activeFilter.adultMode,
-                                page = 1,
+                            return@withContext fetchTmdbFilteredTextPage(
+                                startPage = 1,
+                                filter = activeFilter,
+                                query = query,
                                 context = context
-                            ).getOrThrow()
-                            val list = if (activeFilter.originalLanguages.isNotEmpty()) {
-                                rawList.filter { OriginalLanguageRegistry.matchesAny(activeFilter.originalLanguages, it.originalLanguage) }
-                            } else rawList
-                            return@withContext list.map { mapTmdbToSearchResult(it, isMovie = true) }
+                            )
                         }
                         is DiscoveryFilter.Tv -> {
-                            val rawList = TmdbApiClient.searchTvMultiple(
-                                title = query,
-                                year = if (activeFilter.mode == TmdbDiscoveryMode.BY_YEAR) activeFilter.year else null,
-                                adultMode = activeFilter.adultMode,
-                                page = 1,
+                            return@withContext fetchTmdbFilteredTextPage(
+                                startPage = 1,
+                                filter = activeFilter,
+                                query = query,
                                 context = context
-                            ).getOrThrow()
-                            val list = if (activeFilter.originalLanguages.isNotEmpty()) {
-                                rawList.filter { OriginalLanguageRegistry.matchesAny(activeFilter.originalLanguages, it.originalLanguage) }
-                            } else rawList
-                            return@withContext list.map { mapTmdbToSearchResult(it, isMovie = false) }
+                            )
                         }
                         is DiscoveryFilter.Manga -> {
                             val list = JikanApiClient.fetchMangaDiscovery(
@@ -1700,7 +2245,7 @@ class SearchViewModel(
                                 originalLanguage = activeFilter.originalLanguage,
                                 page = 1
                             ).getOrThrow()
-                            return@withContext list.mapIndexed { idx, d -> mapJikanToSearchResult(d, idx, MediaType.MANGA) }
+                            return@withContext FilteredSearchOutcome(list.mapIndexed { idx, d -> mapJikanToSearchResult(d, idx, MediaType.MANGA) })
                         }
                         is DiscoveryFilter.Manhwa -> {
                             val list = JikanApiClient.fetchMangaDiscovery(
@@ -1718,7 +2263,7 @@ class SearchViewModel(
                                 originalLanguage = activeFilter.originalLanguage,
                                 page = 1
                             ).getOrThrow()
-                            return@withContext list.mapIndexed { idx, d -> mapJikanToSearchResult(d, idx, MediaType.MANHWA) }
+                            return@withContext FilteredSearchOutcome(list.mapIndexed { idx, d -> mapJikanToSearchResult(d, idx, MediaType.MANHWA) })
                         }
                         is DiscoveryFilter.LightNovel -> {
                             val list = JikanApiClient.fetchMangaDiscovery(
@@ -1736,7 +2281,7 @@ class SearchViewModel(
                                 originalLanguage = activeFilter.originalLanguage,
                                 page = 1
                             ).getOrThrow()
-                            return@withContext list.mapIndexed { idx, d -> mapJikanToSearchResult(d, idx, MediaType.BOOK) }
+                            return@withContext FilteredSearchOutcome(list.mapIndexed { idx, d -> mapJikanToSearchResult(d, idx, MediaType.BOOK) })
                         }
                         is DiscoveryFilter.Book -> {
                             val list = BookMetadataManager.discoverBooks(
@@ -1753,11 +2298,11 @@ class SearchViewModel(
                                 page = 1,
                                 context = context
                             ).getOrThrow()
-                            return@withContext list.mapIndexed { idx, b -> mapBookToSearchResult(b, idx) }
+                            return@withContext FilteredSearchOutcome(list.mapIndexed { idx, b -> mapBookToSearchResult(b, idx) })
                         }
                         is DiscoveryFilter.Game -> {
                             val appContext = context ?: com.lx.tracklist.LXApplication.instance
-                            val list = if (query.isNotBlank()) {
+                            val rawList = if (query.isNotBlank()) {
                                 GameMetadataManager.searchGames(
                                     context = appContext,
                                     query = query,
@@ -1787,16 +2332,27 @@ class SearchViewModel(
                                     excludedPlatforms = activeFilter.excludedPlatforms
                                 ).getOrThrow()
                             }
-                            return@withContext list.map { game -> mapGameToSearchResult(game) }
+                            val constrained = if (query.isNotBlank()) {
+                                filterAndSortGameSearchResults(rawList, activeFilter)
+                            } else rawList
+                            return@withContext FilteredSearchOutcome(
+                                items = constrained.map { game -> mapGameToSearchResult(game) },
+                                lastPage = 1,
+                                canLoadMoreOverride = rawList.size >= 20 || constrained.size >= 15
+                            )
                         }
                         is DiscoveryFilter.Music -> {
                             val list = if (query.isNotBlank()) {
-                                MusicMetadataManager.searchMusic(
+                                val hasPostFilters = activeFilter.mode == MusicDiscoveryMode.BY_YEAR ||
+                                    activeFilter.selectedGenre != null ||
+                                    activeFilter.includedTags.isNotEmpty()
+                                val rawList = MusicMetadataManager.searchMusic(
                                     query = query,
-                                    limit = 20,
+                                    limit = if (hasPostFilters) 50 else 20,
                                     originalLanguages = activeFilter.originalLanguages,
                                     excludedTags = activeFilter.excludedTags
                                 ).getOrThrow()
+                                filterAndSortMusicSearchResults(rawList, activeFilter)
                             } else {
                                 MusicMetadataManager.discoverMusic(
                                     mode = activeFilter.mode,
@@ -1811,12 +2367,16 @@ class SearchViewModel(
                                     excludedTags = activeFilter.excludedTags
                                 ).getOrThrow()
                             }
-                            return@withContext list.map { music -> mapMusicToSearchResult(music) }
+                            return@withContext FilteredSearchOutcome(
+                                items = list.map { music -> mapMusicToSearchResult(music) },
+                                lastPage = 1,
+                                canLoadMoreOverride = false
+                            )
                         }
                     }
                 }
 
-                when (category) {
+                val plainItems = when (category) {
                     SearchCategory.ANIME -> {
                         supervisorScope {
                             val jikanDeferred = async {
@@ -2109,17 +2669,27 @@ class SearchViewModel(
                         res.getOrDefault(emptyList()).map { music -> mapMusicToSearchResult(music) }
                     }
                 }
+                FilteredSearchOutcome(
+                    items = plainItems,
+                    lastPage = 1,
+                    canLoadMoreOverride = if (category == SearchCategory.MUSIC) false else null
+                )
             }
 
             // Guard against stale results: only update UI if query and category still match current state
             if (_uiState.value.query.trim() == query && _uiState.value.selectedCategory == category) {
                 _uiState.update {
                     it.copy(
-                        results = results,
+                        results = outcome.items,
                         isLoading = false,
-                        currentPage = 1,
-                        canLoadMore = results.size >= 10,
-                        errorMessage = if (results.isEmpty()) "No results found for '$query'" else null
+                        currentPage = outcome.lastPage,
+                        canLoadMore = resolveCanLoadMoreForSearch(
+                            category = category,
+                            filter = activeFilter,
+                            resultCount = outcome.items.size,
+                            override = outcome.canLoadMoreOverride
+                        ),
+                        errorMessage = if (outcome.items.isEmpty()) "No results found for '$query'" else null
                     )
                 }
             }
@@ -2209,6 +2779,7 @@ class SearchViewModel(
                         val fullDetails = TmdbApiClient.fetchMovieDetails(tmdbId, context).getOrNull()
                         val movieAiredStartDate = fullDetails?.airedStartDate ?: item.rawTmdbResult?.releaseDate
                         val movieAiredEndDate = fullDetails?.airedEndDate ?: movieAiredStartDate
+                        val movieScore = fullDetails?.externalScore ?: item.score
                         MediaEntry(
                             userId = targetUserId,
                             title = fullDetails?.title ?: item.title,
@@ -2219,15 +2790,17 @@ class SearchViewModel(
                             customCategory = customCategory,
                             subCategory = subCategory,
                             externalId = item.externalId,
-                            externalSource = "TMDB",
-                            externalScore = fullDetails?.externalScore ?: item.score,
-                            externalScoreSource = "TMDB",
+                            externalSource = ExternalSources.TMDB,
+                            externalScore = movieScore,
+                            externalScoreSource = if (movieScore != null) ExternalSources.TMDB else null,
                             coverImageUri = fullDetails?.posterUrl ?: item.posterUrl,
                             durationMinutes = fullDetails?.durationMinutes ?: item.durationMinutes,
                             tags = fullDetails?.tags,
                             description = fullDetails?.buildDescriptionWithMetadata() ?: item.synopsis,
                             airedStartDate = movieAiredStartDate,
                             airedEndDate = movieAiredEndDate,
+                            movieSeriesName = fullDetails?.movieSeriesName,
+                            movieSeriesNumber = fullDetails?.movieSeriesNumber,
                             originalLanguage = fullDetails?.originalLanguage ?: item.originalLanguage ?: item.rawTmdbResult?.originalLanguage
                         )
                     } else {
@@ -2235,6 +2808,7 @@ class SearchViewModel(
                         val tvIsAiring = fullDetails?.isAiring ?: false
                         val tvAiredStartDate = fullDetails?.airedStartDate ?: item.rawTmdbResult?.releaseDate
                         val tvAiredEndDate = if (tvIsAiring) null else (fullDetails?.airedEndDate ?: fullDetails?.airedStartDate)
+                        val tvScore = fullDetails?.externalScore ?: item.score
                         MediaEntry(
                             userId = targetUserId,
                             title = fullDetails?.title ?: item.title,
@@ -2245,9 +2819,9 @@ class SearchViewModel(
                             customCategory = customCategory,
                             subCategory = subCategory,
                             externalId = item.externalId,
-                            externalSource = "TMDB",
-                            externalScore = fullDetails?.externalScore ?: item.score,
-                            externalScoreSource = "TMDB",
+                            externalSource = ExternalSources.TMDB,
+                            externalScore = tvScore,
+                            externalScoreSource = if (tvScore != null) ExternalSources.TMDB else null,
                             coverImageUri = fullDetails?.posterUrl ?: item.posterUrl,
                             totalEpisodes = fullDetails?.totalEpisodes ?: 0,
                             totalSeasons = fullDetails?.totalSeasons ?: 1,
@@ -2321,12 +2895,15 @@ class SearchViewModel(
                 }
                 repository.insert(entry)
                 withContext(Dispatchers.Main) {
-                    _uiState.update { it.copy(userAddedMessage = "Added '${entry.title}' to library!") }
+                    _uiState.update { it.copy(userAddedMessage = "Added '${entry.title}' to ${entry.mediaType.displayName}") }
                 }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Log.e("SearchViewModel", "Failed to add '${item.title}' to library", e)
+                withContext(Dispatchers.Main) {
+                    _uiState.update { it.copy(userAddedMessage = "Couldn't add: ${e.message ?: "Unknown error"}") }
+                }
             }
         }
     }

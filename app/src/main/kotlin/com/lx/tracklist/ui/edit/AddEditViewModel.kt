@@ -14,6 +14,7 @@ import com.lx.tracklist.data.model.Priority
 import com.lx.tracklist.data.model.SubCategory
 import com.lx.tracklist.data.model.TrackingUnit
 import com.lx.tracklist.data.remote.AniListNovelApiClient
+import com.lx.tracklist.data.remote.GameApiConfig
 import com.lx.tracklist.data.remote.GameMetadataManager
 import com.lx.tracklist.data.remote.GameSearchResult
 import com.lx.tracklist.data.remote.buildGameDescriptionWithMetadata
@@ -52,15 +53,15 @@ import java.util.Locale
 import kotlin.math.roundToInt
 
 enum class ExternalDbSource(val displayName: String, val shortName: String) {
-    MAL("MyAnimeList (MAL)", "MAL"),
+    MAL("MyAnimeList", "MAL"),
     MANGADEX("MangaDex", "MangaDex"),
     ANILIST("AniList", "AniList"),
     TMDB("The Movie Database (TMDB)", "TMDB"),
-    GOOGLE_BOOKS("Google Books", "Google Books"),
+    GOOGLE_BOOKS("Google Books + Open Library", "Google Books + Open Library"),
     OPEN_LIBRARY("Open Library", "Open Library"),
     IGDB("IGDB", "IGDB"),
     RAWG("RAWG", "RAWG"),
-    MUSICBRAINZ("MusicBrainz", "MusicBrainz"),
+    MUSICBRAINZ("Apple Music / MusicBrainz", "Apple Music / MusicBrainz"),
     @Deprecated("Use ANILIST instead")
     ANILIST_NOVEL("AniList", "AniList")
 }
@@ -145,10 +146,24 @@ data class AddEditUiState(
     val customUnitCurrent: Double = 0.0,
     val customUnitTotal: Double? = null,
 
+    val startDateClearedByUser: Boolean = false,
+    val isSaving: Boolean = false,
     val isSaved: Boolean = false,
     val errorMessage: String? = null
 ) {
+    internal fun normalizedForDirtyCheck(): AddEditUiState = copy(
+        startDateClearedByUser = false,
+        isSaving = false,
+        isSaved = false,
+        errorMessage = null
+    )
+
     val notes: String get() = description
+    val runtimeMinutes: Int? get() = if (mediaType == MediaType.MOVIE) durationMinutes else null
+    val trackDurationSeconds: Int? get() = if (mediaType == MediaType.MUSIC) durationMinutes else null
+    val avgCompletionMinutes: Int? get() = if (mediaType == MediaType.GAME) durationMinutes else null
+    val albumName: String get() = if (mediaType == MediaType.MUSIC) movieSeriesName else ""
+    val trackNumber: Int? get() = if (mediaType == MediaType.MUSIC) movieSeriesNumber else null
 }
 
 class AddEditViewModel(
@@ -186,6 +201,7 @@ class AddEditViewModel(
     val savedEvent = _savedEvent.receiveAsFlow()
 
     private var originalEntry: MediaEntry? = null
+    private var initialSnapshot: AddEditUiState = _uiState.value.normalizedForDirtyCheck()
 
     val customCategories = repository.customCategories
 
@@ -212,11 +228,6 @@ class AddEditViewModel(
                 if (entry != null) {
                     originalEntry = entry
                     val altTitles = entry.getAlternateTitles()
-                    val effectiveStartDate = if (entry.status == MediaStatus.WATCHING && entry.startDate == null) {
-                        todayStartTimestamp()
-                    } else {
-                        entry.startDate
-                    }
                     _uiState.update {
                         it.copy(
                             id = entry.id,
@@ -230,7 +241,7 @@ class AddEditViewModel(
                             subCategory = entry.subCategory,
                             originalLanguage = entry.originalLanguage,
                             status = entry.status,
-                            score = entry.score,
+                            score = entry.normalizedScore(),
                             externalScore = entry.externalScore,
                             externalScoreSource = entry.externalScoreSource ?: "",
                             priority = entry.priority,
@@ -244,7 +255,8 @@ class AddEditViewModel(
                             description = entry.description ?: entry.notes ?: "",
                             userComments = entry.userComments ?: "",
                             tags = entry.tags ?: "",
-                            startDate = effectiveStartDate,
+                            startDate = entry.startDate,
+                            startDateClearedByUser = false,
                             finishDate = entry.finishDate,
                             airedStartDate = entry.airedStartDate,
                             airedEndDate = entry.airedEndDate,
@@ -277,10 +289,12 @@ class AddEditViewModel(
                             customUnitLabel = entry.customUnitLabel ?: "",
                             customUnitCurrent = entry.customUnitCurrent,
                             customUnitTotal = entry.customUnitTotal.takeIf { it > 0.0 },
+                            isSaving = false,
                             isSaved = false,
                             errorMessage = null
                         )
                     }
+                    initialSnapshot = _uiState.value.normalizedForDirtyCheck()
                     val defaultSource = getDefaultSourceForType(entry.mediaType)
                     _syncState.update { it.copy(selectedSource = defaultSource) }
                 }
@@ -295,14 +309,19 @@ class AddEditViewModel(
                 subCategory = initialSubCategory,
                 status = status,
                 startDate = if (status == MediaStatus.WATCHING) todayStartTimestamp() else null,
+                isSaving = false,
                 isSaved = false,
                 errorMessage = null
             )
+            initialSnapshot = _uiState.value.normalizedForDirtyCheck()
         }
     }
 
+    fun hasUnsavedChanges(): Boolean =
+        !_uiState.value.isSaved && _uiState.value.normalizedForDirtyCheck() != initialSnapshot
+
     fun resetSavedState() {
-        _uiState.update { it.copy(isSaved = false) }
+        _uiState.update { it.copy(isSaving = false, isSaved = false) }
     }
 
     fun updateTitle(value: String) = _uiState.update { it.copy(title = value) }
@@ -337,41 +356,13 @@ class AddEditViewModel(
             }
         }
     }
-    fun updateMediaType(value: MediaType) {
-        val defaultSource = getDefaultSourceForType(value)
-        _syncState.update { it.copy(selectedSource = defaultSource) }
-        _uiState.update { current ->
-            val effectiveStartDate = if (current.status == MediaStatus.WATCHING && current.startDate == null) {
-                todayStartTimestamp()
-            } else {
-                current.startDate
-            }
-            current.copy(
-                mediaType = value,
-                customCategory = null,
-                subCategory = null,
-                trackingUnit = TrackingUnit.sanitizeForMediaType(current.trackingUnit, value),
-                startDate = effectiveStartDate
-            )
-        }
-    }
+    fun updateMediaType(value: MediaType) = selectCategory(value, customCategory = null)
     fun updateCustomCategory(name: String?) = _uiState.update { it.copy(customCategory = name, subCategory = null) }
-    fun selectCategory(mediaType: MediaType, customCategory: String? = null) {
-        val defaultSource = getDefaultSourceForType(mediaType)
+    fun selectCategory(mediaType: MediaType, customCategory: String? = null, context: Context? = null) {
+        val defaultSource = getDefaultSourceForType(mediaType, context)
         _syncState.update { it.copy(selectedSource = defaultSource) }
         _uiState.update { current ->
-            val effectiveStartDate = if (current.status == MediaStatus.WATCHING && current.startDate == null) {
-                todayStartTimestamp()
-            } else {
-                current.startDate
-            }
-            current.copy(
-                mediaType = mediaType,
-                customCategory = customCategory,
-                subCategory = null,
-                trackingUnit = TrackingUnit.sanitizeForMediaType(current.trackingUnit, mediaType),
-                startDate = effectiveStartDate
-            )
+            applyCategorySwitch(current, mediaType, customCategory)
         }
     }
 
@@ -391,19 +382,33 @@ class AddEditViewModel(
         }
     }
     fun updateStatus(value: MediaStatus) = _uiState.update { current ->
-        if (value == MediaStatus.WATCHING && current.startDate == null) {
+        val becameWatching = value == MediaStatus.WATCHING &&
+            current.status != MediaStatus.WATCHING &&
+            (originalEntry == null || originalEntry?.status != MediaStatus.WATCHING)
+        if (becameWatching && current.startDate == null && !current.startDateClearedByUser) {
             current.copy(status = value, startDate = todayStartTimestamp())
         } else {
             current.copy(status = value)
         }
     }
-    fun updateScore(value: Int?) = _uiState.update { it.copy(score = value) }
+    fun updateScore(value: Int?) = _uiState.update { it.copy(score = value?.takeIf { scoreVal -> scoreVal in 1..10 }) }
     fun updateExternalScore(value: Float?) = _uiState.update { it.copy(externalScore = value) }
     fun updateExternalScoreSource(value: String) = _uiState.update { it.copy(externalScoreSource = value) }
     fun updatePriority(value: Priority) = _uiState.update { it.copy(priority = value) }
     fun updateCoverUri(value: String) = _uiState.update { it.copy(coverImageUri = value) }
     fun updateIsFavorite(value: Boolean) = _uiState.update { it.copy(isFavorite = value) }
-    fun updateIsExternallyTracked(value: Boolean) = _uiState.update { it.copy(isExternallyTracked = value) }
+    fun updateIsExternallyTracked(value: Boolean) = _uiState.update { state ->
+        if (!value || com.lx.tracklist.data.remote.mal.MalSyncManager.canBeExternallyTracked(
+                state.mediaType,
+                state.externalSource,
+                state.externalId
+            )
+        ) {
+            state.copy(isExternallyTracked = value)
+        } else {
+            state
+        }
+    }
     fun updateRewatchCount(value: Int) = _uiState.update { it.copy(rewatchCount = value.coerceAtLeast(0)) }
     fun updateIsRewatching(value: Boolean) = _uiState.update { it.copy(isRewatching = value) }
     fun updateExternalId(value: String) = _uiState.update { it.copy(externalId = value) }
@@ -412,7 +417,12 @@ class AddEditViewModel(
     fun updateUserComments(value: String) = _uiState.update { it.copy(userComments = value) }
     fun updateNotes(value: String) = updateDescription(value)
     fun updateTags(value: String) = _uiState.update { it.copy(tags = value) }
-    fun updateStartDate(value: Long?) = _uiState.update { it.copy(startDate = value) }
+    fun updateStartDate(value: Long?) = _uiState.update {
+        it.copy(
+            startDate = value,
+            startDateClearedByUser = (value == null)
+        )
+    }
     fun updateFinishDate(value: Long?) = _uiState.update { it.copy(finishDate = value) }
     fun updateAiredStartDate(value: Long?) = _uiState.update { it.copy(airedStartDate = value) }
     fun updateAiredEndDate(value: Long?) = _uiState.update { it.copy(airedEndDate = value) }
@@ -455,14 +465,22 @@ class AddEditViewModel(
     fun updateGamePlatforms(value: String) = _uiState.update { it.copy(gamePlatforms = value) }
     fun toggleGamePlatform(platform: String) {
         _uiState.update { state ->
-            val currentList = MediaEntry.parseGamePlatforms(state.gamePlatforms).toMutableList()
-            val exists = currentList.any { it.equals(platform, ignoreCase = true) }
-            if (exists) {
+            val currentList = MediaEntry.splitRawGamePlatforms(state.gamePlatforms).toMutableList()
+            val hasExact = currentList.any { it.equals(platform, ignoreCase = true) }
+            val hasMatchingToken = currentList.any {
+                it.equals(platform, ignoreCase = true) ||
+                    MediaEntry.canonicalizeGamePlatform(it).equals(platform, ignoreCase = true)
+            }
+            if (hasExact) {
                 currentList.removeAll { it.equals(platform, ignoreCase = true) }
+            } else if (hasMatchingToken) {
+                currentList.removeAll {
+                    MediaEntry.canonicalizeGamePlatform(it).equals(platform, ignoreCase = true)
+                }
             } else {
                 currentList.add(platform)
             }
-            state.copy(gamePlatforms = MediaEntry.formatGamePlatforms(currentList) ?: "")
+            state.copy(gamePlatforms = currentList.joinToString(", "))
         }
     }
     fun updateGameProgressPercent(value: Int) = _uiState.update { it.copy(gameProgressPercent = value.coerceIn(0, 100)) }
@@ -472,26 +490,32 @@ class AddEditViewModel(
 
     fun saveEntry() {
         val s = _uiState.value
+        if (s.isSaving || s.isSaved) return
         if (s.title.isBlank()) {
             _uiState.update { it.copy(errorMessage = "Title cannot be empty") }
             return
         }
 
+        _uiState.update { it.copy(isSaving = true, errorMessage = null) }
         viewModelScope.launch {
-            val entry = applyEdits(
-                original = originalEntry,
-                s = s,
-                activeUserId = repository.activeUser.value.id
-            )
+            try {
+                val entry = applyEdits(
+                    original = originalEntry,
+                    s = s,
+                    activeUserId = repository.activeUser.value.id
+                )
 
-            if (entry.id == 0L) {
-                repository.insert(entry)
-            } else {
-                repository.update(entry)
+                if (entry.id == 0L) {
+                    repository.insert(entry)
+                } else {
+                    repository.update(entry)
+                }
+
+                _uiState.update { it.copy(isSaving = false, isSaved = true, startDate = entry.startDate) }
+                _savedEvent.send(Unit)
+            } catch (e: Exception) {
+                _uiState.update { it.copy(isSaving = false, errorMessage = e.message ?: "Failed to save entry") }
             }
-
-            _uiState.update { it.copy(isSaved = true, startDate = entry.startDate) }
-            _savedEvent.send(Unit)
         }
     }
 
@@ -534,7 +558,7 @@ class AddEditViewModel(
                                 gameResults = emptyList(),
                                 malResults = emptyList(),
                                 tmdbResults = emptyList(),
-                                errorMessage = if (list.isEmpty()) err ?: "No matches found on MusicBrainz for '$cleanQuery'" else null
+                                errorMessage = if (list.isEmpty()) err ?: "No matches found on ${source.displayName} for '$cleanQuery'" else null
                             )
                         }
                     }
@@ -562,18 +586,19 @@ class AddEditViewModel(
                                 musicResults = emptyList(),
                                 malResults = emptyList(),
                                 tmdbResults = emptyList(),
-                                errorMessage = if (list.isEmpty()) err ?: "No matches found on ${source.shortName} for '$cleanQuery'" else null
+                                errorMessage = if (list.isEmpty()) err ?: "No matches found on ${source.displayName} for '$cleanQuery'" else null
                             )
                         }
                     }
                     ExternalDbSource.MAL -> {
-                        val isManga = _uiState.value.mediaType == MediaType.MANGA ||
-                                _uiState.value.mediaType == MediaType.MANHWA ||
-                                _uiState.value.mediaType == MediaType.BOOK
-                        val subType = if (_uiState.value.mediaType == MediaType.MANHWA) "manhwa" else null
+                        val currentType = _uiState.value.mediaType
+                        val isManga = currentType == MediaType.MANGA ||
+                                currentType == MediaType.MANHWA ||
+                                currentType == MediaType.BOOK
+                        val subType = malSearchSubTypeFor(currentType)
                         val res = JikanApiClient.searchJikanMultiple(cleanQuery, isManga = isManga, subType = subType, limit = 20)
                         var items = res.getOrDefault(emptyList())
-                        if (items.isEmpty() && subType != null) {
+                        if (items.isEmpty() && subType == "manhwa") {
                             val fallback = JikanApiClient.searchJikanMultiple(cleanQuery, isManga = true, subType = null, limit = 20)
                             items = fallback.getOrDefault(emptyList())
                         }
@@ -584,7 +609,7 @@ class AddEditViewModel(
                                 musicResults = emptyList(),
                                 tmdbResults = emptyList(),
                                 gameResults = emptyList(),
-                                errorMessage = if (items.isEmpty()) "No matches found on MyAnimeList for '$cleanQuery'" else null
+                                errorMessage = if (items.isEmpty()) "No matches found on ${source.displayName} for '$cleanQuery'" else null
                             )
                         }
                     }
@@ -632,7 +657,7 @@ class AddEditViewModel(
                                     musicResults = emptyList(),
                                     malResults = emptyList(),
                                     gameResults = emptyList(),
-                                    errorMessage = "TMDB Read Access Token is not configured. Please add your token in Settings > TMDB Sync."
+                                    errorMessage = "TMDB Read Access Token is not configured. Please add your token in Settings → External Sync Jobs → API Keys."
                                 )
                             }
                             return@launch
@@ -862,7 +887,7 @@ class AddEditViewModel(
                 trackingUnit = resolvedUnit
             )
         }
-        val sourceLabel = item.sourceProvider
+        val sourceLabel = resolveAppliedSourceDisplayName(item.sourceProvider, _syncState.value.selectedSource)
         _syncState.update { it.copy(successMessage = "Applied '${item.title}' from $sourceLabel!") }
     }
 
@@ -975,7 +1000,8 @@ class AddEditViewModel(
                         gameSeriesEntries = emptyList()
                     )
                 }
-                _syncState.update { it.copy(successMessage = "Applied '${item.title}' from ${item.externalSource}!") }
+                val appliedLabel = resolveAppliedSourceDisplayName(item.externalSource, _syncState.value.selectedSource)
+                _syncState.update { it.copy(successMessage = "Applied '${item.title}' from $appliedLabel!") }
             }
         }
     }
@@ -1008,7 +1034,8 @@ class AddEditViewModel(
                 mediaType = MediaType.MUSIC
             )
         }
-        _syncState.update { it.copy(successMessage = "Applied '${item.title}' from ${item.externalSource}!") }
+        val appliedLabel = resolveAppliedSourceDisplayName(item.externalSource, _syncState.value.selectedSource)
+        _syncState.update { it.copy(successMessage = "Applied '${item.title}' from $appliedLabel!") }
     }
 
     fun clearSyncMessage() {
@@ -1016,23 +1043,90 @@ class AddEditViewModel(
     }
 
     companion object {
-        fun getDefaultSourceForType(mediaType: MediaType): ExternalDbSource = when {
+        fun malSearchSubTypeFor(mediaType: MediaType): String? = when (mediaType) {
+            MediaType.MANHWA -> "manhwa"
+            MediaType.BOOK -> "lightnovel"
+            else -> null
+        }
+
+        fun externalSyncSourcesFor(mediaType: MediaType): List<ExternalDbSource> = when {
+            mediaType == MediaType.MUSIC -> listOf(ExternalDbSource.MUSICBRAINZ)
+            mediaType == MediaType.GAME -> listOf(ExternalDbSource.IGDB, ExternalDbSource.RAWG)
+            mediaType == MediaType.MANHWA -> listOf(
+                ExternalDbSource.MANGADEX,
+                ExternalDbSource.ANILIST,
+                ExternalDbSource.MAL
+            )
+            mediaType == MediaType.MANGA -> listOf(
+                ExternalDbSource.MAL,
+                ExternalDbSource.MANGADEX,
+                ExternalDbSource.ANILIST
+            )
+            mediaType == MediaType.ANIME -> listOf(
+                ExternalDbSource.MAL,
+                ExternalDbSource.ANILIST,
+                ExternalDbSource.TMDB
+            )
+            mediaType == MediaType.MOVIE || mediaType == MediaType.SHOW -> listOf(
+                ExternalDbSource.TMDB
+            )
+            mediaType == MediaType.BOOK -> listOf(
+                ExternalDbSource.GOOGLE_BOOKS,
+                ExternalDbSource.OPEN_LIBRARY,
+                ExternalDbSource.ANILIST,
+                ExternalDbSource.MAL
+            )
+            mediaType.isReadType -> listOf(
+                ExternalDbSource.MANGADEX,
+                ExternalDbSource.ANILIST,
+                ExternalDbSource.MAL
+            )
+            else -> listOf(
+                ExternalDbSource.MAL,
+                ExternalDbSource.ANILIST,
+                ExternalDbSource.TMDB
+            )
+        }
+
+        fun resolveAppliedSourceDisplayName(
+            rawProvider: String?,
+            selectedSource: ExternalDbSource
+        ): String {
+            return when (ExternalSources.canonical(rawProvider)) {
+                ExternalSources.MAL -> ExternalDbSource.MAL.displayName
+                ExternalSources.ANILIST -> ExternalDbSource.ANILIST.displayName
+                ExternalSources.MANGADEX -> ExternalDbSource.MANGADEX.displayName
+                ExternalSources.TMDB -> ExternalDbSource.TMDB.shortName
+                ExternalSources.GOOGLE_BOOKS -> ExternalSources.GOOGLE_BOOKS
+                ExternalSources.OPEN_LIBRARY -> ExternalDbSource.OPEN_LIBRARY.displayName
+                ExternalSources.IGDB -> ExternalDbSource.IGDB.displayName
+                ExternalSources.RAWG -> ExternalDbSource.RAWG.displayName
+                ExternalSources.APPLE_MUSIC -> ExternalSources.APPLE_MUSIC
+                ExternalSources.MUSICBRAINZ -> ExternalSources.MUSICBRAINZ
+                ExternalSources.KITSU -> ExternalSources.KITSU
+                else -> rawProvider?.trim()?.takeIf { it.isNotBlank() } ?: selectedSource.displayName
+            }
+        }
+
+        fun getDefaultSourceForType(
+            mediaType: MediaType,
+            context: Context? = null,
+            isIgdbConfigured: Boolean = GameApiConfig.isIgdbConfigured(context),
+            isRawgConfigured: Boolean = GameApiConfig.isRawgConfigured(context)
+        ): ExternalDbSource = when {
             mediaType == MediaType.MUSIC -> ExternalDbSource.MUSICBRAINZ
-            mediaType == MediaType.GAME -> ExternalDbSource.IGDB
+            mediaType == MediaType.GAME -> if (!isIgdbConfigured && isRawgConfigured) {
+                ExternalDbSource.RAWG
+            } else {
+                ExternalDbSource.IGDB
+            }
             mediaType == MediaType.MANHWA -> ExternalDbSource.MANGADEX
             mediaType == MediaType.BOOK -> ExternalDbSource.GOOGLE_BOOKS
             mediaType == MediaType.MOVIE || mediaType == MediaType.SHOW -> ExternalDbSource.TMDB
             else -> ExternalDbSource.MAL
         }
 
-        fun todayStartTimestamp(): Long {
-            return Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
-        }
+        fun todayStartTimestamp(): Long = com.lx.tracklist.util.DateFormats.localTodayAsUtcDateMillis()
     }
 }
 
@@ -1209,6 +1303,119 @@ object AddEditInputParsers {
  * `nextAiringEpoch`, `relatedEntriesJson`, `isGameFranchise`, `gameSeriesEntriesJson`,
  * `lastMetadataSyncAt`) via `original.copy(...)`.
  */
+fun defaultTrackingUnitFor(mediaType: MediaType): TrackingUnit = when (mediaType) {
+    MediaType.GAME -> TrackingUnit.PERCENTAGE
+    else -> TrackingUnit.CHAPTERS
+}
+
+fun applyCategorySwitch(
+    current: AddEditUiState,
+    targetMediaType: MediaType,
+    targetCustomCategory: String? = null
+): AddEditUiState {
+    if (current.mediaType == targetMediaType) {
+        return current.copy(
+            customCategory = targetCustomCategory,
+            subCategory = null
+        )
+    }
+    val oldType = current.mediaType
+    val nextDurationMinutes = when {
+        oldType == MediaType.MOVIE && targetMediaType == MediaType.MUSIC ->
+            current.runtimeMinutes?.takeIf { it > 0 }?.let { it * 60 }
+        oldType == MediaType.MUSIC && targetMediaType == MediaType.MOVIE ->
+            current.trackDurationSeconds?.takeIf { it > 0 }?.let { (it / 60).takeIf { mins -> mins > 0 } }
+        else -> null
+    }
+    val keepWatchFields = targetMediaType == MediaType.ANIME || targetMediaType == MediaType.SHOW
+    val keepPlaybackTime = keepWatchFields || targetMediaType == MediaType.MOVIE
+    val isGameTarget = targetMediaType == MediaType.GAME
+    val isMusicTarget = targetMediaType == MediaType.MUSIC
+
+    return current.copy(
+        mediaType = targetMediaType,
+        customCategory = targetCustomCategory,
+        subCategory = null,
+        trackingUnit = defaultTrackingUnitFor(targetMediaType),
+        durationMinutes = nextDurationMinutes,
+        episodeLengthMinutes = if (keepWatchFields) current.episodeLengthMinutes else null,
+        currentTimeMinutes = if (keepPlaybackTime) current.currentTimeMinutes else null,
+        seasonNumber = if (targetMediaType == MediaType.SHOW) current.seasonNumber else 1,
+        currentSeasons = if (targetMediaType == MediaType.SHOW) current.currentSeasons else 1,
+        totalSeasons = if (targetMediaType == MediaType.SHOW) current.totalSeasons else 1,
+        seasonEpisodes = if (targetMediaType == MediaType.SHOW) current.seasonEpisodes else emptyList(),
+        movieSeriesName = "",
+        movieSeriesNumber = null,
+        musicAlbumId = if (isMusicTarget) current.musicAlbumId else null,
+        gamePlatforms = if (isGameTarget) current.gamePlatforms else "",
+        isGameFranchise = if (isGameTarget) current.isGameFranchise else false,
+        gameSeriesEntries = if (isGameTarget) current.gameSeriesEntries else emptyList(),
+        gameProgressPercent = if (isGameTarget) current.gameProgressPercent else 0,
+        customUnitLabel = if (isGameTarget) current.customUnitLabel else "",
+        customUnitCurrent = if (isGameTarget) current.customUnitCurrent else 0.0,
+        customUnitTotal = if (isGameTarget) current.customUnitTotal else null
+    )
+}
+
+fun describeCategorySwitchChanges(
+    current: AddEditUiState,
+    targetMediaType: MediaType
+): List<String> = buildList {
+    if (!current.subCategory.isNullOrBlank()) {
+        add("Subcategory (${current.subCategory}) will reset")
+    }
+    val oldType = current.mediaType
+    if (oldType == targetMediaType) return@buildList
+
+    val movieRuntime = current.runtimeMinutes?.takeIf { it > 0 }
+    val trackSeconds = current.trackDurationSeconds?.takeIf { it > 0 }
+    val avgCompletion = current.avgCompletionMinutes?.takeIf { it > 0 }
+
+    when {
+        oldType == MediaType.MOVIE && targetMediaType == MediaType.MUSIC && movieRuntime != null ->
+            add("Movie runtime ($movieRuntime min) converts to Track Duration (${AddEditInputParsers.formatMusicDurationSeconds(movieRuntime * 60)})")
+        oldType == MediaType.MUSIC && targetMediaType == MediaType.MOVIE && trackSeconds != null ->
+            add("Track duration (${AddEditInputParsers.formatMusicDurationSeconds(trackSeconds)}) converts to Movie Runtime (${trackSeconds / 60} min)")
+        movieRuntime != null ->
+            add("Movie runtime will clear")
+        trackSeconds != null ->
+            add("Track duration will clear")
+        avgCompletion != null ->
+            add("Avg completion time will clear")
+    }
+
+    if (oldType == MediaType.GAME) {
+        if (current.gamePlatforms.isNotBlank()) add("Platforms will clear")
+        if (current.trackingUnit != defaultTrackingUnitFor(targetMediaType) ||
+            current.gameProgressPercent > 0 ||
+            current.customUnitCurrent > 0.0 ||
+            current.customUnitLabel.isNotBlank()
+        ) {
+            add("Game tracking unit & progress will reset")
+        }
+        if (current.isGameFranchise || current.gameSeriesEntries.isNotEmpty()) {
+            add("Game franchise data will clear")
+        }
+    } else if (targetMediaType == MediaType.GAME && current.trackingUnit != TrackingUnit.PERCENTAGE) {
+        add("Tracking unit resets to Percentage")
+    } else if (oldType.isReadType && current.trackingUnit != defaultTrackingUnitFor(targetMediaType)) {
+        add("Tracking unit (${current.trackingUnit.displayName}) resets to ${defaultTrackingUnitFor(targetMediaType).displayName}")
+    }
+
+    if (oldType == MediaType.MUSIC && (current.albumName.isNotBlank() || current.trackNumber != null || !current.musicAlbumId.isNullOrBlank())) {
+        add("Album name, Track #, and Music album link will clear")
+    }
+    if (oldType == MediaType.MOVIE && (current.movieSeriesName.isNotBlank() || current.movieSeriesNumber != null)) {
+        add("Movie series name & # will clear")
+    }
+    if (oldType == MediaType.SHOW && (current.seasonEpisodes.isNotEmpty() || current.totalSeasons > 1 || current.currentSeasons > 1)) {
+        add("Season breakdown will reset")
+    }
+    if ((current.currentTimeMinutes ?: 0) > 0 && targetMediaType !in listOf(MediaType.ANIME, MediaType.SHOW, MediaType.MOVIE)) {
+        add("Playback position will clear")
+    }
+}
+
 fun applyEdits(
     original: MediaEntry?,
     s: AddEditUiState,
@@ -1220,7 +1427,10 @@ fun applyEdits(
         else if (s.alternateTitle.isNotBlank()) listOf(s.alternateTitle)
         else emptyList()
     )
-    val effectiveStartDate = if (s.status == MediaStatus.WATCHING && s.startDate == null) {
+    val statusChangedToWatching = original != null &&
+        original.status != MediaStatus.WATCHING &&
+        s.status == MediaStatus.WATCHING
+    val effectiveStartDate = if (statusChangedToWatching && s.startDate == null && !s.startDateClearedByUser) {
         AddEditViewModel.todayStartTimestamp()
     } else {
         s.startDate
@@ -1235,7 +1445,10 @@ fun applyEdits(
 
     val customCat = s.customCategory?.trim()?.ifBlank { null }
     val subCat = s.subCategory?.trim()?.ifBlank { null }
-    val origLang = if (s.mediaType != MediaType.GAME) s.originalLanguage?.trim()?.ifBlank { null } else null
+    val origLang = s.originalLanguage?.trim()?.ifBlank { null }
+    val isSingleReleaseDateType = s.mediaType == MediaType.MOVIE || s.mediaType == MediaType.GAME || s.mediaType == MediaType.MUSIC
+    val resolvedAiredEndDate = if (isSingleReleaseDateType) null else s.airedEndDate
+    val resolvedIsAiring = if (isSingleReleaseDateType) false else s.isAiring
     val extId = s.externalId.trim().ifBlank { null }
     val rawExtSrc = s.externalSource.trim().ifBlank { null }
     val extSrc = rawExtSrc?.let { ExternalSources.canonical(it, extId) ?: it }
@@ -1271,7 +1484,7 @@ fun applyEdits(
         subCategory = subCat,
         originalLanguage = origLang,
         status = s.status,
-        score = s.score,
+        score = s.score?.takeIf { it in 1..10 },
         externalScore = s.externalScore,
         externalScoreSource = extScoreSrc,
         priority = s.priority,
@@ -1288,7 +1501,7 @@ fun applyEdits(
         startDate = effectiveStartDate,
         finishDate = s.finishDate,
         airedStartDate = s.airedStartDate,
-        airedEndDate = s.airedEndDate,
+        airedEndDate = resolvedAiredEndDate,
         currentEpisodes = s.currentEpisodes,
         totalEpisodes = s.totalEpisodes,
         airedEpisodes = s.airedEpisodes,
@@ -1298,7 +1511,7 @@ fun applyEdits(
         seasonEpisodesJson = effectiveSeasonEpisodesJson,
         episodeLengthMinutes = s.episodeLengthMinutes,
         currentTimeMinutes = curTime,
-        isAiring = s.isAiring,
+        isAiring = resolvedIsAiring,
         trackingUnit = effectiveTrackingUnit,
         currentVolumes = s.currentVolumes,
         totalVolumes = s.totalVolumes,
@@ -1328,7 +1541,7 @@ fun applyEdits(
         subCategory = subCat,
         originalLanguage = origLang,
         status = s.status,
-        score = s.score,
+        score = s.score?.takeIf { it in 1..10 },
         externalScore = s.externalScore,
         externalScoreSource = extScoreSrc,
         priority = s.priority,
@@ -1345,7 +1558,7 @@ fun applyEdits(
         startDate = effectiveStartDate,
         finishDate = s.finishDate,
         airedStartDate = s.airedStartDate,
-        airedEndDate = s.airedEndDate,
+        airedEndDate = resolvedAiredEndDate,
         currentEpisodes = s.currentEpisodes,
         totalEpisodes = s.totalEpisodes,
         airedEpisodes = s.airedEpisodes,
@@ -1355,7 +1568,7 @@ fun applyEdits(
         seasonEpisodesJson = effectiveSeasonEpisodesJson,
         episodeLengthMinutes = s.episodeLengthMinutes,
         currentTimeMinutes = curTime,
-        isAiring = s.isAiring,
+        isAiring = resolvedIsAiring,
         trackingUnit = effectiveTrackingUnit,
         currentVolumes = s.currentVolumes,
         totalVolumes = s.totalVolumes,
@@ -1430,6 +1643,14 @@ internal fun applyTmdbSelection(
         if (fullDetails?.durationMinutes != null && fullDetails.durationMinutes > 0) fullDetails.durationMinutes else current.episodeLengthMinutes
     } else current.episodeLengthMinutes
 
+    val (pairedTmdbScore, pairedTmdbScoreSrc) = com.lx.tracklist.data.remote.SyncJobReadiness.resolveScorePair(
+        existingScore = current.externalScore,
+        existingScoreSource = current.externalScoreSource,
+        incomingScore = fullDetails?.externalScore ?: item.voteAverage,
+        incomingScoreSource = ExternalSources.TMDB,
+        forceRefresh = true
+    )
+
     return current.copy(
         title = targetTitle,
         alternateTitle = allAlts.joinToString("\n").takeIf { it.isNotBlank() } ?: current.alternateTitle,
@@ -1439,13 +1660,13 @@ internal fun applyTmdbSelection(
         coverImageUri = fullDetails?.posterUrl ?: item.posterUrl ?: item.backdropUrl ?: current.coverImageUri,
         externalId = item.tmdbId.toString(),
         externalSource = ExternalSources.TMDB,
-        externalScore = fullDetails?.externalScore ?: item.voteAverage ?: current.externalScore,
-        externalScoreSource = ExternalSources.TMDB,
+        externalScore = pairedTmdbScore,
+        externalScoreSource = pairedTmdbScoreSrc ?: "",
         description = baseDesc,
         tags = (if (current.tags.isBlank() && !fullDetails?.tags.isNullOrBlank()) fullDetails?.tags else current.tags) ?: "",
         airedStartDate = fullDetails?.airedStartDate ?: item.releaseDate ?: current.airedStartDate,
-        airedEndDate = fullDetails?.airedEndDate ?: current.airedEndDate,
-        isAiring = fullDetails?.isAiring ?: current.isAiring,
+        airedEndDate = if (targetMediaType == MediaType.MOVIE) null else (fullDetails?.airedEndDate ?: current.airedEndDate),
+        isAiring = if (targetMediaType == MediaType.MOVIE) false else (fullDetails?.isAiring ?: current.isAiring),
         durationMinutes = duration,
         episodeLengthMinutes = epLength,
         totalEpisodes = if (!isMovie && fullDetails?.totalEpisodes != null && fullDetails.totalEpisodes > 0 && (current.totalEpisodes == 0 || ((fullDetails.totalSeasons ?: 0) > 1 && current.totalEpisodes <= 1))) fullDetails.totalEpisodes else current.totalEpisodes,

@@ -21,6 +21,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
@@ -34,6 +37,8 @@ class SyncForegroundService : Service() {
     private val serviceScope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private var observerJob: Job? = null
     private var wakeLock: PowerManager.WakeLock? = null
+    @Volatile
+    private var isForegroundStarted: Boolean = false
 
     companion object {
         private const val TAG = "SyncForegroundService"
@@ -41,6 +46,16 @@ class SyncForegroundService : Service() {
         const val ACTION_START = "com.lx.tracklist.action.START_SYNC_SERVICE"
         const val ACTION_STOP = "com.lx.tracklist.action.STOP_SYNC_SERVICE"
         const val ACTION_CANCEL_ALL = "com.lx.tracklist.action.CANCEL_ALL_SYNCS"
+        const val EXTRA_PROFILE_NAME = "extra_profile_name"
+
+        @Volatile
+        private var activeInstance: SyncForegroundService? = null
+
+        @Volatile
+        private var lastRequestedProfileName: String? = null
+
+        private val _serviceStartFailure = MutableStateFlow<String?>(null)
+        val serviceStartFailure: StateFlow<String?> = _serviceStartFailure.asStateFlow()
 
         /**
          * Returns true if any metadata or external sync job is currently running.
@@ -56,29 +71,40 @@ class SyncForegroundService : Service() {
         }
 
         /**
-         * Starts the foreground service if not already active.
+         * Starts the foreground service if not already active, or directly renews the wake lock
+         * when the service is already running in the foreground.
          */
-        fun start(context: Context) {
+        fun start(context: Context, profileName: String? = null) {
+            if (!profileName.isNullOrBlank()) {
+                lastRequestedProfileName = profileName
+            }
+            val running = activeInstance
+            if (running != null && running.isForegroundStarted) {
+                running.acquireWakeLock()
+                return
+            }
             try {
                 val intent = Intent(context, SyncForegroundService::class.java).apply {
                     action = ACTION_START
+                    if (!profileName.isNullOrBlank()) {
+                        putExtra(EXTRA_PROFILE_NAME, profileName)
+                    }
                 }
                 ContextCompat.startForegroundService(context, intent)
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to start SyncForegroundService", e)
+                _serviceStartFailure.value = "Background sync notification could not start: ${e.message ?: "Foreground service blocked"}"
             }
         }
 
         /**
-         * Explicitly stops the foreground service.
+         * Explicitly stops the foreground service directly when it is running, without starting
+         * the service solely to stop it.
          */
         fun stop(context: Context? = null) {
+            val running = activeInstance ?: return
             try {
-                val ctx = context ?: LXApplication.instance
-                val intent = Intent(ctx, SyncForegroundService::class.java).apply {
-                    action = ACTION_STOP
-                }
-                ctx.startService(intent)
+                running.stopForegroundAndFinish()
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to stop SyncForegroundService", e)
             }
@@ -103,18 +129,32 @@ class SyncForegroundService : Service() {
         }
 
         /**
-         * Cancels all active syncs across all sync managers.
+         * Cancels only the sync jobs that are currently running across all sync managers.
          */
         fun cancelAllSyncs(context: Context? = null) {
             try {
-                val ctx = context ?: LXApplication.instance
-                JikanSyncManager.cancelSync(ctx)
-                TmdbSyncManager.cancelSync(ctx)
-                BookSyncManager.cancelSync(ctx)
-                GameSyncManager.cancelSync(ctx)
-                MusicSyncManager.cancelSync(ctx)
-                TachiyomiResolverManager.cancelResolution(ctx)
-                MalSyncManager.cancelSync()
+                val ctx = context ?: runCatching { LXApplication.instance }.getOrNull()
+                if (JikanSyncManager.syncState.value.isRunning) {
+                    JikanSyncManager.cancelSync(ctx)
+                }
+                if (TmdbSyncManager.syncState.value.isRunning) {
+                    TmdbSyncManager.cancelSync(ctx)
+                }
+                if (BookSyncManager.syncState.value.isRunning) {
+                    BookSyncManager.cancelSync(ctx)
+                }
+                if (GameSyncManager.syncState.value.isRunning) {
+                    GameSyncManager.cancelSync(ctx)
+                }
+                if (MusicSyncManager.syncState.value.isRunning) {
+                    MusicSyncManager.cancelSync(ctx)
+                }
+                if (TachiyomiResolverManager.resolveState.value.isRunning) {
+                    TachiyomiResolverManager.cancelResolution(ctx)
+                }
+                if (MalSyncManager.syncState.value.isRunning) {
+                    MalSyncManager.cancelSync(ctx)
+                }
                 stop(ctx)
             } catch (e: Exception) {
                 Log.e(TAG, "Error cancelling all syncs", e)
@@ -126,8 +166,17 @@ class SyncForegroundService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        activeInstance = this
         Log.d(TAG, "SyncForegroundService created")
         acquireWakeLock()
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        super.onTimeout(startId, fgsType)
+        Log.w(TAG, "SyncForegroundService dataSync timeout reached (startId=$startId, type=$fgsType); canceling active syncs")
+        _serviceStartFailure.value = "Background sync stopped after reaching the Android dataSync time limit."
+        cancelAllSyncs(this)
+        stopForegroundAndFinish()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -146,22 +195,32 @@ class SyncForegroundService : Service() {
             return START_NOT_STICKY
         }
 
-        // Show initial foreground notification immediately to satisfy Android's 5-second requirement
-        startForegroundNotification()
+        // Renew wake lock timeout on every job start
+        acquireWakeLock()
 
-        // Start observing all sync state flows
-        startObservingSyncStates()
+        val initialProfileName = intent?.getStringExtra(EXTRA_PROFILE_NAME) ?: lastRequestedProfileName
+        // Show initial foreground notification once on startup without clobbering active progress
+        if (!isForegroundStarted) {
+            startForegroundNotification(initialProfileName)
+        }
+
+        // Start observing sync states only when not already active
+        if (observerJob?.isActive != true) {
+            startObservingSyncStates()
+        }
 
         return START_NOT_STICKY
     }
 
-    private fun startForegroundNotification() {
+    private fun startForegroundNotification(profileName: String? = null) {
         NotificationHelper.initNotificationChannels(this)
+        val resolvedProfile = profileName?.takeIf { it.isNotBlank() } ?: resolveCurrentActiveProfileName()
         val initialNotification = NotificationHelper.buildSyncServiceNotification(
             context = this,
             title = "Syncing Library Data in Background",
             content = "Updating media entries and posters...",
-            indeterminate = true
+            indeterminate = true,
+            profileName = resolvedProfile
         )
 
         try {
@@ -175,9 +234,25 @@ class SyncForegroundService : Service() {
             } else {
                 startForeground(NotificationHelper.NOTIFICATION_ID_SYNC_SERVICE, initialNotification)
             }
+            isForegroundStarted = true
+            _serviceStartFailure.value = null
         } catch (e: Exception) {
             Log.e(TAG, "Failed to start foreground service notification", e)
+            isForegroundStarted = false
+            _serviceStartFailure.value = "Failed to start background sync notification: ${e.message ?: "Foreground service not permitted"}"
+            stopSelf()
         }
+    }
+
+    private fun resolveCurrentActiveProfileName(): String? {
+        return listOfNotNull(
+            if (JikanSyncManager.syncState.value.isRunning) JikanSyncManager.syncState.value.profileName else null,
+            if (TmdbSyncManager.syncState.value.isRunning) TmdbSyncManager.syncState.value.profileName else null,
+            if (BookSyncManager.syncState.value.isRunning) BookSyncManager.syncState.value.profileName else null,
+            if (GameSyncManager.syncState.value.isRunning) GameSyncManager.syncState.value.profileName else null,
+            if (MusicSyncManager.syncState.value.isRunning) MusicSyncManager.syncState.value.profileName else null,
+            if (TachiyomiResolverManager.resolveState.value.isRunning) TachiyomiResolverManager.resolveState.value.profileName else null
+        ).map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString(", ").takeIf { it.isNotBlank() }
     }
 
     private fun startObservingSyncStates() {
@@ -206,13 +281,13 @@ class SyncForegroundService : Service() {
 
     private fun updateNotification(combined: SyncCombinedState) {
         val runningList = mutableListOf<String>()
-        if (combined.jikan.isRunning) runningList.add("Anime")
-        if (combined.tmdb.isRunning) runningList.add("Movies & TV")
-        if (combined.book.isRunning) runningList.add("Books")
-        if (combined.game.isRunning) runningList.add("Games")
-        if (combined.music.isRunning) runningList.add("Music")
-        if (combined.tachi.isRunning) runningList.add("Tachiyomi IDs")
-        if (combined.mal.isRunning) runningList.add("MAL Account")
+        if (combined.jikan.isRunning) runningList.add(SyncJob.JIKAN.displayName)
+        if (combined.tmdb.isRunning) runningList.add(SyncJob.TMDB.displayName)
+        if (combined.book.isRunning) runningList.add(SyncJob.BOOKS.displayName)
+        if (combined.game.isRunning) runningList.add(SyncJob.GAMES.displayName)
+        if (combined.music.isRunning) runningList.add(SyncJob.MUSIC.displayName)
+        if (combined.tachi.isRunning) runningList.add(SyncJob.RESOLVE_IDS.displayName)
+        if (combined.mal.isRunning) runningList.add(SyncJob.MAL_ACCOUNT.displayName)
 
         val title: String
         val content: String
@@ -224,15 +299,15 @@ class SyncForegroundService : Service() {
             when {
                 combined.jikan.isRunning -> {
                     val j = combined.jikan
-                    title = "Syncing Anime Metadata (${j.completedCount}/${j.totalCount})"
-                    content = if (j.currentTitle.isNotBlank()) "Fetching: ${j.currentTitle}" else j.statusMessage ?: "Updating MAL entries..."
+                    title = "${SyncJob.JIKAN.displayName} (${j.completedCount}/${j.totalCount})"
+                    content = if (j.currentTitle.isNotBlank()) "Fetching: ${j.currentTitle}" else j.statusMessage ?: "Updating entries..."
                     progress = j.completedCount
                     maxProgress = j.totalCount
                     indeterminate = j.totalCount == 0
                 }
                 combined.tmdb.isRunning -> {
                     val t = combined.tmdb
-                    title = "Syncing Movies & TV Shows (${t.completedCount}/${t.totalCount})"
+                    title = "${SyncJob.TMDB.displayName} (${t.completedCount}/${t.totalCount})"
                     content = if (t.currentTitle.isNotBlank()) "Fetching: ${t.currentTitle}" else t.statusMessage ?: "Updating TMDB entries..."
                     progress = t.completedCount
                     maxProgress = t.totalCount
@@ -240,7 +315,7 @@ class SyncForegroundService : Service() {
                 }
                 combined.book.isRunning -> {
                     val b = combined.book
-                    title = "Syncing Books & Novels (${b.completedCount}/${b.totalCount})"
+                    title = "${SyncJob.BOOKS.displayName} (${b.completedCount}/${b.totalCount})"
                     content = if (b.currentTitle.isNotBlank()) "Fetching: ${b.currentTitle}" else b.statusMessage ?: "Updating book entries..."
                     progress = b.completedCount
                     maxProgress = b.totalCount
@@ -248,7 +323,7 @@ class SyncForegroundService : Service() {
                 }
                 combined.game.isRunning -> {
                     val g = combined.game
-                    title = "Syncing Video Games (${g.completedCount}/${g.totalCount})"
+                    title = "${SyncJob.GAMES.displayName} (${g.completedCount}/${g.totalCount})"
                     content = if (g.currentTitle.isNotBlank()) "Fetching: ${g.currentTitle}" else g.statusMessage ?: "Updating game entries..."
                     progress = g.completedCount
                     maxProgress = g.totalCount
@@ -256,7 +331,7 @@ class SyncForegroundService : Service() {
                 }
                 combined.music.isRunning -> {
                     val mu = combined.music
-                    title = "Syncing Music (${mu.completedCount}/${mu.totalCount})"
+                    title = "${SyncJob.MUSIC.displayName} (${mu.completedCount}/${mu.totalCount})"
                     content = if (mu.currentTitle.isNotBlank()) "Fetching: ${mu.currentTitle}" else mu.statusMessage ?: "Updating music entries..."
                     progress = mu.completedCount
                     maxProgress = mu.totalCount
@@ -264,7 +339,7 @@ class SyncForegroundService : Service() {
                 }
                 combined.tachi.isRunning -> {
                     val r = combined.tachi
-                    title = "Resolving IDs (${r.completedCount}/${r.totalCount})"
+                    title = "${SyncJob.RESOLVE_IDS.displayName} (${r.completedCount}/${r.totalCount})"
                     content = if (r.currentTitle.isNotBlank()) "Resolving: ${r.currentTitle}" else "Matching IDs across databases..."
                     progress = r.completedCount
                     maxProgress = r.totalCount
@@ -272,8 +347,8 @@ class SyncForegroundService : Service() {
                 }
                 else -> {
                     val m = combined.mal
-                    title = "Syncing External Tracking (${m.completedCount}/${m.totalCount})"
-                    content = "Updating MyAnimeList account..."
+                    title = "${SyncJob.MAL_ACCOUNT.displayName} (${m.completedCount}/${m.totalCount})"
+                    content = m.statusMessage ?: "Updating MyAnimeList account..."
                     progress = m.completedCount
                     maxProgress = m.totalCount
                     indeterminate = m.totalCount == 0
@@ -285,37 +360,37 @@ class SyncForegroundService : Service() {
             var totalComp = 0
             var totalMax = 0
             if (combined.jikan.isRunning) {
-                parts.add("MAL: ${combined.jikan.completedCount}/${combined.jikan.totalCount}")
+                parts.add("${SyncJob.JIKAN.displayName}: ${combined.jikan.completedCount}/${combined.jikan.totalCount}")
                 totalComp += combined.jikan.completedCount
                 totalMax += combined.jikan.totalCount
             }
             if (combined.tmdb.isRunning) {
-                parts.add("TMDB: ${combined.tmdb.completedCount}/${combined.tmdb.totalCount}")
+                parts.add("${SyncJob.TMDB.displayName}: ${combined.tmdb.completedCount}/${combined.tmdb.totalCount}")
                 totalComp += combined.tmdb.completedCount
                 totalMax += combined.tmdb.totalCount
             }
             if (combined.book.isRunning) {
-                parts.add("Books: ${combined.book.completedCount}/${combined.book.totalCount}")
+                parts.add("${SyncJob.BOOKS.displayName}: ${combined.book.completedCount}/${combined.book.totalCount}")
                 totalComp += combined.book.completedCount
                 totalMax += combined.book.totalCount
             }
             if (combined.game.isRunning) {
-                parts.add("Games: ${combined.game.completedCount}/${combined.game.totalCount}")
+                parts.add("${SyncJob.GAMES.displayName}: ${combined.game.completedCount}/${combined.game.totalCount}")
                 totalComp += combined.game.completedCount
                 totalMax += combined.game.totalCount
             }
             if (combined.music.isRunning) {
-                parts.add("Music: ${combined.music.completedCount}/${combined.music.totalCount}")
+                parts.add("${SyncJob.MUSIC.displayName}: ${combined.music.completedCount}/${combined.music.totalCount}")
                 totalComp += combined.music.completedCount
                 totalMax += combined.music.totalCount
             }
             if (combined.tachi.isRunning) {
-                parts.add("IDs: ${combined.tachi.completedCount}/${combined.tachi.totalCount}")
+                parts.add("${SyncJob.RESOLVE_IDS.displayName}: ${combined.tachi.completedCount}/${combined.tachi.totalCount}")
                 totalComp += combined.tachi.completedCount
                 totalMax += combined.tachi.totalCount
             }
             if (combined.mal.isRunning) {
-                parts.add("Account: ${combined.mal.completedCount}/${combined.mal.totalCount}")
+                parts.add("${SyncJob.MAL_ACCOUNT.displayName}: ${combined.mal.completedCount}/${combined.mal.totalCount}")
                 totalComp += combined.mal.completedCount
                 totalMax += combined.mal.totalCount
             }
@@ -325,6 +400,15 @@ class SyncForegroundService : Service() {
             indeterminate = totalMax == 0
         }
 
+        val activeProfileName = listOfNotNull(
+            if (combined.jikan.isRunning) combined.jikan.profileName else null,
+            if (combined.tmdb.isRunning) combined.tmdb.profileName else null,
+            if (combined.book.isRunning) combined.book.profileName else null,
+            if (combined.game.isRunning) combined.game.profileName else null,
+            if (combined.music.isRunning) combined.music.profileName else null,
+            if (combined.tachi.isRunning) combined.tachi.profileName else null
+        ).map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString(", ").takeIf { it.isNotBlank() }
+
         try {
             val updatedNotification = NotificationHelper.buildSyncServiceNotification(
                 context = this,
@@ -332,7 +416,8 @@ class SyncForegroundService : Service() {
                 content = content,
                 progress = progress,
                 maxProgress = maxProgress,
-                indeterminate = indeterminate
+                indeterminate = indeterminate,
+                profileName = activeProfileName
             )
             NotificationManagerCompat.from(this).notify(
                 NotificationHelper.NOTIFICATION_ID_SYNC_SERVICE,
@@ -351,10 +436,9 @@ class SyncForegroundService : Service() {
                     setReferenceCounted(false)
                 }
             }
-            if (wakeLock?.isHeld != true) {
-                wakeLock?.acquire(30 * 60 * 1000L) // 30-minute safety limit
-                Log.d(TAG, "Foreground service WakeLock acquired")
-            }
+            // Acquire / renew the 30-minute safety timeout whenever a job starts
+            wakeLock?.acquire(30 * 60 * 1000L)
+            Log.d(TAG, "Foreground service WakeLock acquired/renewed")
         } catch (e: Exception) {
             Log.e(TAG, "Failed to acquire wake lock in foreground service", e)
         }
@@ -373,8 +457,11 @@ class SyncForegroundService : Service() {
 
     private fun stopForegroundAndFinish() {
         try {
+            isForegroundStarted = false
+            lastRequestedProfileName = null
             releaseWakeLock()
             observerJob?.cancel()
+            observerJob = null
             ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
         } catch (e: Exception) {
@@ -384,6 +471,10 @@ class SyncForegroundService : Service() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (activeInstance === this) {
+            activeInstance = null
+        }
+        isForegroundStarted = false
         releaseWakeLock()
         serviceScope.cancel()
         Log.d(TAG, "SyncForegroundService destroyed")

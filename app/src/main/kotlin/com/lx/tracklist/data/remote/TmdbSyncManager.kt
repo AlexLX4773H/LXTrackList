@@ -21,13 +21,16 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.util.concurrent.atomic.AtomicBoolean
 
 private data class TmdbSyncItemResult(
     val hasChanges: Boolean,
@@ -57,13 +60,16 @@ data class TmdbSyncProgress(
 object TmdbSyncManager {
 
     private const val TAG = "TmdbSync"
-    private const val RATE_LIMIT_DELAY_MS = 250L
     private val gson = Gson()
 
     private val _syncState = MutableStateFlow(TmdbSyncProgress())
     val syncState: StateFlow<TmdbSyncProgress> = _syncState.asStateFlow()
 
+    private val _lastResult = MutableStateFlow<SyncResult?>(null)
+    val lastResult: StateFlow<SyncResult?> = _lastResult.asStateFlow()
+
     private var syncJob: Job? = null
+    private val cancelNotified = AtomicBoolean(false)
     private val scope = CoroutineScope(Dispatchers.IO)
 
     fun isEligibleMediaForTmdb(mediaType: MediaType): Boolean {
@@ -74,47 +80,30 @@ object TmdbSyncManager {
         return SyncRouter.jobFor(entry) == SyncJob.TMDB
     }
 
-    private fun needsSync(entry: MediaEntry, forceRefresh: Boolean): Boolean {
-        if (forceRefresh) return true
-
+    internal fun needsSync(
+        entry: MediaEntry,
+        forceRefresh: Boolean,
+        now: Long = System.currentTimeMillis()
+    ): Boolean {
         val tmdbId = (entry.externalId ?: entry.foreignDatabaseId)?.trim()?.toLongOrNull()
-        if (tmdbId == null) return true
-
-        val missingCover = entry.coverImageUri.isNullOrBlank() ||
-                           entry.coverImageUri.startsWith("file:") ||
-                           FailedCoverTracker.isEntryCoverBroken(entry)
         val isMovie = entry.mediaType == MediaType.MOVIE
-        val missingRuntime = if (isMovie) {
-            entry.durationMinutes == null || entry.durationMinutes == 0
-        } else {
-            entry.episodeLengthMinutes == null || entry.episodeLengthMinutes == 0
-        }
-
-        val missingEpisodes = !isMovie && (entry.totalEpisodes == 0 || (entry.mediaType == MediaType.SHOW && entry.totalSeasons > 1 && entry.totalEpisodes <= 1))
-        val missingSeasons = !isMovie && entry.totalSeasons <= 1
-        val missingSeasonEpisodes = entry.mediaType == MediaType.SHOW && !entry.hasSeasonEpisodeTracking()
-        val missingAiredDates = entry.airedStartDate == null
-        val missingAltTitles = entry.alternateTitle.isNullOrBlank()
-        val missingTags = entry.tags.isNullOrBlank()
+        val missingCover = entry.coverImageUri.isNullOrBlank()
         val missingDescription = (entry.description ?: entry.notes).isNullOrBlank()
-        val missingExternalScore = entry.externalScore == null
-        val missingRelated = entry.relatedEntriesJson.isNullOrBlank()
-        val missingCreator = entry.creator.isNullOrBlank()
-        val isAiring = entry.isAiring
-
-        return missingCover ||
-                missingRuntime ||
-                missingEpisodes ||
-                missingSeasons ||
-                missingSeasonEpisodes ||
-                missingAiredDates ||
-                missingAltTitles ||
-                missingTags ||
-                missingDescription ||
-                missingExternalScore ||
-                missingRelated ||
-                missingCreator ||
-                isAiring
+        val missingTotalUnit = if (isMovie) {
+            entry.durationMinutes == null || entry.durationMinutes <= 0
+        } else {
+            entry.totalEpisodes <= 0 ||
+                entry.episodeLengthMinutes == null ||
+                entry.episodeLengthMinutes <= 0 ||
+                (entry.mediaType == MediaType.SHOW && !entry.hasSeasonEpisodeTracking())
+        }
+        return SyncJobReadiness.evaluateNeedsSync(
+            entry = entry,
+            forceRefresh = forceRefresh,
+            hasValidId = tmdbId != null,
+            missingEssentialField = missingCover || missingDescription || missingTotalUnit,
+            now = now
+        )
     }
 
     fun startSync(
@@ -123,7 +112,8 @@ object TmdbSyncManager {
         forceRefresh: Boolean = false,
         targetEntryIds: Set<Long>? = null,
         targetProfileId: Long? = null,
-        targetProfileName: String? = null
+        targetProfileName: String? = null,
+        replaceCustomCovers: Boolean = false
     ) {
         val profileId = targetProfileId ?: repository.activeUser.value.id
         val profileName = targetProfileName ?: repository.activeUser.value.name
@@ -147,6 +137,9 @@ object TmdbSyncManager {
                     isCompleted = true
                 )
             }
+            _lastResult.value = SyncJobReadiness.buildSyncResult(
+                lastError = "TMDB API credentials are missing. Add an API key in Settings → External Sync Jobs → API Keys."
+            )
             NotificationHelper.showTmdbSyncComplete(
                 context = context,
                 completed = 0,
@@ -160,6 +153,7 @@ object TmdbSyncManager {
             return
         }
 
+        cancelNotified.set(false)
         _syncState.update {
             it.copy(
                 isRunning = true,
@@ -178,8 +172,9 @@ object TmdbSyncManager {
         }
 
         syncJob = scope.launch {
-            SyncForegroundService.start(context)
+            SyncForegroundService.start(context, profileName)
             NotificationHelper.initNotificationChannels(context)
+            try {
 
             val allEntries = repository.getAllEntriesForUserSync(profileId)
             val entriesPool = if (targetEntryIds != null) {
@@ -236,6 +231,7 @@ object TmdbSyncManager {
                         isCompleted = true
                     )
                 }
+                _lastResult.value = SyncJobReadiness.buildSyncResult(emptyOrInfoMessage = msg)
                 NotificationHelper.showTmdbSyncComplete(
                     context = context,
                     completed = 0,
@@ -285,7 +281,8 @@ object TmdbSyncManager {
             val mutex = Mutex()
 
             var index = 0
-            while (index < eligible.size && syncJob?.isCancelled != true) {
+            while (index < eligible.size) {
+                coroutineContext.ensureActive()
                 val batchSize = currentBatchSize.coerceIn(minBatchSize, maxBatchSize)
                 val chunk = eligible.subList(index, minOf(index + batchSize, eligible.size))
 
@@ -304,14 +301,15 @@ object TmdbSyncManager {
                 coroutineScope {
                     chunk.map { entry ->
                         async {
-                            if (syncJob?.isCancelled == true) return@async
+                            coroutineContext.ensureActive()
                             try {
                                 val outcome = syncSingleEntry(
                                     context = context,
                                     repository = repository,
                                     entry = entry,
                                     profileId = profileId,
-                                    forceRefresh = forceRefresh
+                                    forceRefresh = forceRefresh,
+                                    replaceCustomCovers = replaceCustomCovers
                                 )
                                 mutex.withLock {
                                     completed++
@@ -334,7 +332,6 @@ object TmdbSyncManager {
                                             statusMessage = "Synced $completed / $total ($updated updated${if (failed > 0) ", $failed failed" else ""})"
                                         )
                                     }
-                                    NotificationHelper.showTmdbSyncProgress(context, completed, total, entry.title, profileName = profileName)
                                 }
                             } catch (e: CancellationException) {
                                 throw e
@@ -385,6 +382,7 @@ object TmdbSyncManager {
 
 
 
+            val isCancelled = !coroutineContext.isActive
             _syncState.update {
                 it.copy(
                     isRunning = false,
@@ -396,17 +394,62 @@ object TmdbSyncManager {
                 )
             }
 
-            NotificationHelper.showTmdbSyncComplete(
-                context = context,
-                completed = completed,
-                total = total,
+            _lastResult.value = SyncJobReadiness.buildSyncResult(
                 updated = updated,
                 failed = failed,
+                total = total,
                 lastError = lastError,
-                isCancelled = (syncJob?.isCancelled == true),
-                profileName = profileName
+                isCancelled = isCancelled
             )
-            SyncForegroundService.checkAndStop(context)
+            if (!isCancelled || cancelNotified.compareAndSet(false, true)) {
+                NotificationHelper.showTmdbSyncComplete(
+                    context = context,
+                    completed = completed,
+                    total = total,
+                    updated = updated,
+                    failed = failed,
+                    lastError = lastError,
+                    isCancelled = isCancelled,
+                    profileName = profileName
+                )
+            }
+            } catch (e: CancellationException) {
+                val wasRunning = _syncState.value.isRunning
+                val snap = _syncState.value
+                _syncState.update {
+                    it.copy(
+                        isRunning = false,
+                        profileId = null,
+                        profileName = null,
+                        currentTitle = "",
+                        statusMessage = null,
+                        isCompleted = false
+                    )
+                }
+                if (wasRunning) {
+                    _lastResult.value = SyncJobReadiness.buildSyncResult(
+                        updated = snap.updatedCount,
+                        failed = snap.failedCount,
+                        total = snap.totalCount,
+                        isCancelled = true
+                    )
+                    if (cancelNotified.compareAndSet(false, true)) {
+                        NotificationHelper.showTmdbSyncComplete(
+                            context = context,
+                            completed = snap.completedCount,
+                            total = snap.totalCount,
+                            updated = snap.updatedCount,
+                            failed = snap.failedCount,
+                            lastError = null,
+                            isCancelled = true,
+                            profileName = profileName
+                        )
+                    }
+                }
+                throw e
+            } finally {
+                SyncForegroundService.checkAndStop(context)
+            }
         }
     }
 
@@ -415,7 +458,8 @@ object TmdbSyncManager {
         repository: MediaRepository,
         entry: MediaEntry,
         profileId: Long,
-        forceRefresh: Boolean
+        forceRefresh: Boolean,
+        replaceCustomCovers: Boolean = false
     ): TmdbSyncItemResult {
         val isTvContaminatedMovie = entry.mediaType == MediaType.MOVIE && (
             entry.alternateTitle?.contains("Dr. Hudson", ignoreCase = true) == true ||
@@ -433,10 +477,11 @@ object TmdbSyncManager {
             else -> false
         }
 
+        val expectedYear = entry.airedStartDate?.let { MediaEntry.extractYearFromMillis(it)?.toIntOrNull() }
         var detailsResult = if (tmdbId != null) {
             TmdbApiClient.fetchMediaDetails(tmdbId = tmdbId, isTv = isTv, context = context)
         } else {
-            TmdbApiClient.searchMediaDetailsByTitle(title = entry.title, isTv = isTv, context = context)
+            TmdbApiClient.searchMediaDetailsByTitle(title = entry.title, isTv = isTv, context = context, expectedYear = expectedYear)
         }
 
         if (entry.mediaType == MediaType.ANIME && tmdbId != null &&
@@ -451,7 +496,7 @@ object TmdbSyncManager {
             detailsResult = if (tmdbId != null) {
                 TmdbApiClient.fetchMediaDetails(tmdbId = tmdbId, isTv = isTv, context = context)
             } else {
-                TmdbApiClient.searchMediaDetailsByTitle(title = entry.title, isTv = isTv, context = context)
+                TmdbApiClient.searchMediaDetailsByTitle(title = entry.title, isTv = isTv, context = context, expectedYear = expectedYear)
             }
         }
 
@@ -495,25 +540,24 @@ object TmdbSyncManager {
                     tmdbIdWasMissing = latestTmdbIdMissing,
                     isCoverBroken = isCoverBroken,
                     fetchedRelatedJson = fetchedRelatedJson,
-                    forceRefresh = forceRefresh
+                    forceRefresh = forceRefresh,
+                    replaceCustomCovers = replaceCustomCovers
                 )
 
-                if (hasChanges) {
-                    if (updatedEntry.coverImageUri != latest.coverImageUri && !updatedEntry.coverImageUri.isNullOrBlank()) {
-                        FailedCoverTracker.markSuccess(latest.id, updatedEntry.coverImageUri)
-                        try {
-                            val imageLoader = Coil.imageLoader(context)
-                            val request = ImageRequest.Builder(context)
-                                .data(updatedEntry.coverImageUri)
-                                .memoryCachePolicy(CachePolicy.ENABLED)
-                                .diskCachePolicy(CachePolicy.ENABLED)
-                                .build()
-                            imageLoader.enqueue(request)
-                        } catch (_: Exception) {}
-                    }
-                    val effectiveUserId = if (updatedEntry.userId == 0L) profileId else updatedEntry.userId
-                    repository.updateMetadataOnly(updatedEntry.copy(userId = effectiveUserId))
+                if (hasChanges && updatedEntry.coverImageUri != latest.coverImageUri && !updatedEntry.coverImageUri.isNullOrBlank()) {
+                    FailedCoverTracker.markSuccess(latest.id, updatedEntry.coverImageUri)
+                    try {
+                        val imageLoader = Coil.imageLoader(context)
+                        val request = ImageRequest.Builder(context)
+                            .data(updatedEntry.coverImageUri)
+                            .memoryCachePolicy(CachePolicy.ENABLED)
+                            .diskCachePolicy(CachePolicy.ENABLED)
+                            .build()
+                        imageLoader.enqueue(request)
+                    } catch (_: Exception) {}
                 }
+                val effectiveUserId = if (updatedEntry.userId == 0L) profileId else updatedEntry.userId
+                repository.updateMetadataOnly(updatedEntry.copy(userId = effectiveUserId))
                 return TmdbSyncItemResult(hasChanges = hasChanges, isSuccess = true)
             }
         }
@@ -532,7 +576,8 @@ object TmdbSyncManager {
         isCoverBroken: Boolean = false,
         fetchedRelatedJson: String? = null,
         forceRefresh: Boolean = false,
-        now: Long = System.currentTimeMillis()
+        now: Long = System.currentTimeMillis(),
+        replaceCustomCovers: Boolean = false
     ): Pair<MediaEntry, Boolean> {
         var hasChanges = false
         var finalCoverUri: String? = latest.coverImageUri
@@ -559,13 +604,15 @@ object TmdbSyncManager {
             hasChanges = true
         }
 
-        val needsPoster = latest.coverImageUri.isNullOrBlank() ||
-            latest.coverImageUri.startsWith("file:") ||
-            isCoverBroken ||
-            isTvContaminatedMovie ||
-            forceRefresh
-        if (!details.posterUrl.isNullOrBlank() && needsPoster && details.posterUrl != latest.coverImageUri) {
-            finalCoverUri = details.posterUrl
+        val resolvedPoster = SyncJobReadiness.resolveSyncedCoverUri(
+            existingUri = latest.coverImageUri,
+            incomingUri = details.posterUrl,
+            isCoverBroken = isCoverBroken,
+            forceRefresh = forceRefresh || isTvContaminatedMovie,
+            replaceCustomCovers = replaceCustomCovers
+        )
+        if (resolvedPoster != latest.coverImageUri && !resolvedPoster.isNullOrBlank()) {
+            finalCoverUri = resolvedPoster
             hasChanges = true
         }
 
@@ -724,24 +771,15 @@ object TmdbSyncManager {
             latest.airedEpisodes
         }
 
-        val newExternalScore = if (details.externalScore != null &&
-            (latest.externalScore == null || forceRefresh) &&
-            details.externalScore != latest.externalScore
-        ) {
+        val (newExternalScore, newExternalScoreSource) = SyncJobReadiness.resolveScorePair(
+            existingScore = latest.externalScore,
+            existingScoreSource = latest.externalScoreSource,
+            incomingScore = details.externalScore,
+            incomingScoreSource = details.externalScoreSource,
+            forceRefresh = forceRefresh
+        )
+        if (newExternalScore != latest.externalScore || newExternalScoreSource != latest.externalScoreSource) {
             hasChanges = true
-            details.externalScore
-        } else {
-            latest.externalScore
-        }
-
-        val newExternalScoreSource = if (details.externalScore != null &&
-            (latest.externalScore == null || forceRefresh) &&
-            details.externalScoreSource != latest.externalScoreSource
-        ) {
-            hasChanges = true
-            details.externalScoreSource
-        } else {
-            latest.externalScoreSource
         }
 
         val candidateRelatedJson = when {
@@ -759,9 +797,10 @@ object TmdbSyncManager {
             latest.relatedEntriesJson
         }
 
-        val newOriginalLanguage = if (latest.originalLanguage.isNullOrBlank() && !details.originalLanguage.isNullOrBlank()) {
+        val normalizedLang = com.lx.tracklist.ui.search.OriginalLanguageRegistry.normalizeToIso6391(details.originalLanguage)
+        val newOriginalLanguage = if (latest.originalLanguage.isNullOrBlank() && !normalizedLang.isNullOrBlank()) {
             hasChanges = true
-            details.originalLanguage
+            normalizedLang
         } else {
             latest.originalLanguage
         }
@@ -785,6 +824,29 @@ object TmdbSyncManager {
             latest.movieSeriesName
         }
 
+        val newMovieSeriesNumber = if (isMovieLike &&
+            details.movieSeriesNumber != null &&
+            details.movieSeriesNumber > 0 &&
+            (latest.movieSeriesNumber == null || latest.movieSeriesNumber <= 0 || forceRefresh) &&
+            details.movieSeriesNumber != latest.movieSeriesNumber
+        ) {
+            hasChanges = true
+            details.movieSeriesNumber
+        } else {
+            latest.movieSeriesNumber
+        }
+
+        val candidateNextAiring = if (newIsAiring) details.nextAiringEpoch else null
+        val newNextAiringEpoch = if (isShowLike &&
+            candidateNextAiring != latest.nextAiringEpoch &&
+            (candidateNextAiring != null || !newIsAiring)
+        ) {
+            hasChanges = true
+            candidateNextAiring
+        } else {
+            latest.nextAiringEpoch
+        }
+
         val updatedEntry = latest.copy(
             coverImageUri = finalCoverUri ?: latest.coverImageUri,
             creator = newCreator,
@@ -792,6 +854,7 @@ object TmdbSyncManager {
             episodeLengthMinutes = newEpisodeLength,
             totalEpisodes = newTotalEpisodes,
             airedEpisodes = newAiredEpisodes,
+            nextAiringEpoch = newNextAiringEpoch,
             totalSeasons = newTotalSeasons,
             seasonEpisodesJson = newSeasonEpisodesJson,
             airedStartDate = newAiredStartDate,
@@ -806,6 +869,7 @@ object TmdbSyncManager {
             externalSource = finalExternalSource ?: latest.externalSource,
             relatedEntriesJson = newRelatedJson,
             movieSeriesName = newMovieSeriesName,
+            movieSeriesNumber = newMovieSeriesNumber,
             originalLanguage = newOriginalLanguage,
             lastMetadataSyncAt = now,
             updatedAt = now
@@ -833,18 +897,28 @@ object TmdbSyncManager {
             )
         }
         if (wasRunning) {
-            val ctx = context ?: LXApplication.instance
-            NotificationHelper.showTmdbSyncComplete(
-                context = ctx,
-                completed = completed,
-                total = total,
+            _lastResult.value = SyncJobReadiness.buildSyncResult(
                 updated = updated,
                 failed = failed,
-                lastError = null,
-                isCancelled = true,
-                profileName = profileName
+                total = total,
+                isCancelled = true
             )
-            SyncForegroundService.checkAndStop(ctx)
+            val ctx = context ?: runCatching { LXApplication.instance }.getOrNull()
+            if (ctx != null) {
+                if (cancelNotified.compareAndSet(false, true)) {
+                    NotificationHelper.showTmdbSyncComplete(
+                        context = ctx,
+                        completed = completed,
+                        total = total,
+                        updated = updated,
+                        failed = failed,
+                        lastError = null,
+                        isCancelled = true,
+                        profileName = profileName
+                    )
+                }
+                SyncForegroundService.checkAndStop(ctx)
+            }
         }
     }
 }

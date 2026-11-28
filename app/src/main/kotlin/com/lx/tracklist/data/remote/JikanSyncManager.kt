@@ -21,15 +21,18 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 
 private data class JikanSyncItemResult(
     val hasChanges: Boolean,
@@ -59,13 +62,16 @@ data class JikanSyncProgress(
 object JikanSyncManager {
 
     private const val TAG = "JikanSync"
-    private const val RATE_LIMIT_DELAY_MS = 600L
     private val gson = Gson()
 
     private val _syncState = MutableStateFlow(JikanSyncProgress())
     val syncState: StateFlow<JikanSyncProgress> = _syncState.asStateFlow()
 
+    private val _lastResult = MutableStateFlow<SyncResult?>(null)
+    val lastResult: StateFlow<SyncResult?> = _lastResult.asStateFlow()
+
     private var syncJob: Job? = null
+    private val cancelNotified = AtomicBoolean(false)
     private val scope = CoroutineScope(Dispatchers.IO)
 
     fun isEligibleMediaForMal(mediaType: MediaType): Boolean {
@@ -155,55 +161,27 @@ object JikanSyncManager {
         return mediaType == MediaType.MANGA || mediaType == MediaType.MANHWA || mediaType == MediaType.BOOK
     }
 
-    private fun needsSync(entry: MediaEntry, forceRefresh: Boolean): Boolean {
-        if (forceRefresh) return true
+    internal fun needsSync(
+        entry: MediaEntry,
+        forceRefresh: Boolean,
+        now: Long = System.currentTimeMillis()
+    ): Boolean {
         if (isTachiyomiSource(entry)) return false
-
-        val malId = (entry.externalId ?: entry.foreignDatabaseId)?.trim()?.toLongOrNull()
-        // If it doesn't have a MAL ID yet, it needs sync to fetch the ID and details based on title!
-        if (malId == null) return true
-
-        // Missing cover, leftover "file:" path, or broken image URL
-        val missingCover = entry.coverImageUri.isNullOrBlank() ||
-                           entry.coverImageUri.startsWith("file:") ||
-                           FailedCoverTracker.isEntryCoverBroken(entry)
-
         val isVideo = entry.mediaType == MediaType.ANIME || entry.mediaType == MediaType.MOVIE || entry.mediaType == MediaType.SHOW
-        val missingRuntime = if (isVideo) {
-            if (entry.mediaType == MediaType.MOVIE) {
-                entry.durationMinutes == null || entry.durationMinutes == 0
-            } else {
-                entry.episodeLengthMinutes == null || entry.episodeLengthMinutes == 0
-            }
-        } else {
-            false
-        }
-
-        val missingEpisodes = isVideo && entry.mediaType != MediaType.MOVIE && entry.totalEpisodes == 0
-        val missingChapters = !isVideo && entry.totalChapters == 0
-        val missingVolumes = !isVideo && entry.totalVolumes == 0
-        val missingAiredDates = entry.airedStartDate == null
-        val missingAltTitles = entry.alternateTitle.isNullOrBlank()
-        val missingTags = entry.tags.isNullOrBlank()
+        val missingCover = entry.coverImageUri.isNullOrBlank()
         val missingDescription = (entry.description ?: entry.notes).isNullOrBlank()
-        val missingExternalScore = entry.externalScore == null
-        val missingRelated = entry.relatedEntriesJson.isNullOrBlank()
-        val missingCreator = entry.creator.isNullOrBlank()
-        val isAiring = entry.isAiring
-
-        return missingCover ||
-               missingRuntime ||
-               missingEpisodes ||
-               missingChapters ||
-               missingVolumes ||
-               missingAiredDates ||
-               missingAltTitles ||
-               missingTags ||
-               missingDescription ||
-               missingExternalScore ||
-               missingRelated ||
-               missingCreator ||
-               isAiring
+        val missingTotalUnit = when {
+            entry.mediaType == MediaType.MOVIE -> entry.durationMinutes == null || entry.durationMinutes <= 0
+            isVideo -> entry.totalEpisodes <= 0 || entry.episodeLengthMinutes == null || entry.episodeLengthMinutes <= 0
+            else -> entry.totalChapters <= 0
+        }
+        return SyncJobReadiness.evaluateNeedsSync(
+            entry = entry,
+            forceRefresh = forceRefresh,
+            hasValidId = hasValidExternalId(entry),
+            missingEssentialField = missingCover || missingDescription || missingTotalUnit,
+            now = now
+        )
     }
 
     fun startSync(
@@ -212,7 +190,8 @@ object JikanSyncManager {
         forceRefresh: Boolean = false,
         targetEntryIds: Set<Long>? = null,
         targetProfileId: Long? = null,
-        targetProfileName: String? = null
+        targetProfileName: String? = null,
+        replaceCustomCovers: Boolean = false
     ) {
         val profileId = targetProfileId ?: repository.activeUser.value.id
         val profileName = targetProfileName ?: repository.activeUser.value.name
@@ -225,6 +204,7 @@ object JikanSyncManager {
             }
         }
 
+        cancelNotified.set(false)
         _syncState.update {
             it.copy(
                 isRunning = true,
@@ -243,8 +223,9 @@ object JikanSyncManager {
         }
 
         syncJob = scope.launch {
-            SyncForegroundService.start(context)
+            SyncForegroundService.start(context, profileName)
             NotificationHelper.initNotificationChannels(context)
+            try {
 
             // Find eligible entries strictly for this profile
             val allEntries = repository.getAllEntriesForUserSync(profileId)
@@ -302,6 +283,7 @@ object JikanSyncManager {
                         isCompleted = true
                     )
                 }
+                _lastResult.value = SyncJobReadiness.buildSyncResult(emptyOrInfoMessage = msg)
                 NotificationHelper.showJikanSyncComplete(
                     context = context,
                     completed = 0,
@@ -352,7 +334,8 @@ object JikanSyncManager {
             val activeTitles = ConcurrentHashMap.newKeySet<String>()
 
             var index = 0
-            while (index < eligible.size && syncJob?.isCancelled != true) {
+            while (index < eligible.size) {
+                coroutineContext.ensureActive()
                 val batchSize = currentBatchSize.coerceIn(minBatchSize, maxBatchSize)
                 val chunk = eligible.subList(index, minOf(index + batchSize, eligible.size))
 
@@ -371,7 +354,7 @@ object JikanSyncManager {
                 coroutineScope {
                     chunk.mapIndexed { chunkIdx, entry ->
                         async {
-                            if (syncJob?.isCancelled == true) return@async
+                            coroutineContext.ensureActive()
                             if (chunkIdx > 0) delay(chunkIdx * 250L)
                             activeTitles.add(entry.title)
                             try {
@@ -380,7 +363,8 @@ object JikanSyncManager {
                                     repository = repository,
                                     entry = entry,
                                     profileId = profileId,
-                                    forceRefresh = forceRefresh
+                                    forceRefresh = forceRefresh,
+                                    replaceCustomCovers = replaceCustomCovers
                                 )
                                 activeTitles.remove(entry.title)
                                 val currentFetching = activeTitles.firstOrNull() ?: entry.title
@@ -405,7 +389,6 @@ object JikanSyncManager {
                                             statusMessage = "Synced $completed / $total ($updated updated${if (failed > 0) ", $failed failed" else ""})"
                                         )
                                     }
-                                    NotificationHelper.showJikanSyncProgress(context, completed, total, currentFetching, profileName = profileName)
                                 }
                             } catch (e: CancellationException) {
                                 activeTitles.remove(entry.title)
@@ -430,7 +413,6 @@ object JikanSyncManager {
                                             currentTitle = currentFetching
                                         )
                                     }
-                                    NotificationHelper.showJikanSyncProgress(context, completed, total, currentFetching, profileName = profileName)
                                 }
                             }
                         }
@@ -458,6 +440,7 @@ object JikanSyncManager {
                 }
             }
 
+            val isCancelled = !coroutineContext.isActive
             _syncState.update {
                 it.copy(
                     isRunning = false,
@@ -469,17 +452,62 @@ object JikanSyncManager {
                 )
             }
 
-            NotificationHelper.showJikanSyncComplete(
-                context = context,
-                completed = completed,
-                total = total,
+            _lastResult.value = SyncJobReadiness.buildSyncResult(
                 updated = updated,
                 failed = failed,
+                total = total,
                 lastError = lastError,
-                isCancelled = (syncJob?.isCancelled == true),
-                profileName = profileName
+                isCancelled = isCancelled
             )
-            SyncForegroundService.checkAndStop(context)
+            if (!isCancelled || cancelNotified.compareAndSet(false, true)) {
+                NotificationHelper.showJikanSyncComplete(
+                    context = context,
+                    completed = completed,
+                    total = total,
+                    updated = updated,
+                    failed = failed,
+                    lastError = lastError,
+                    isCancelled = isCancelled,
+                    profileName = profileName
+                )
+            }
+            } catch (e: CancellationException) {
+                val wasRunning = _syncState.value.isRunning
+                val snap = _syncState.value
+                _syncState.update {
+                    it.copy(
+                        isRunning = false,
+                        profileId = null,
+                        profileName = null,
+                        currentTitle = "",
+                        statusMessage = null,
+                        isCompleted = false
+                    )
+                }
+                if (wasRunning) {
+                    _lastResult.value = SyncJobReadiness.buildSyncResult(
+                        updated = snap.updatedCount,
+                        failed = snap.failedCount,
+                        total = snap.totalCount,
+                        isCancelled = true
+                    )
+                    if (cancelNotified.compareAndSet(false, true)) {
+                        NotificationHelper.showJikanSyncComplete(
+                            context = context,
+                            completed = snap.completedCount,
+                            total = snap.totalCount,
+                            updated = snap.updatedCount,
+                            failed = snap.failedCount,
+                            lastError = null,
+                            isCancelled = true,
+                            profileName = profileName
+                        )
+                    }
+                }
+                throw e
+            } finally {
+                SyncForegroundService.checkAndStop(context)
+            }
         }
     }
 
@@ -532,7 +560,8 @@ object JikanSyncManager {
         repository: MediaRepository,
         entry: MediaEntry,
         profileId: Long,
-        forceRefresh: Boolean
+        forceRefresh: Boolean,
+        replaceCustomCovers: Boolean = false
     ): JikanSyncItemResult {
         val isManga = isMangaType(entry.mediaType)
         val isManhwa = entry.mediaType == MediaType.MANHWA
@@ -662,25 +691,24 @@ object JikanSyncManager {
                     usedFallbackResolution = usedFallbackResolution,
                     isCoverBroken = isCoverBroken,
                     fetchedRelatedJson = fetchedRelatedJson,
-                    forceRefresh = forceRefresh
+                    forceRefresh = forceRefresh,
+                    replaceCustomCovers = replaceCustomCovers
                 )
 
-                if (hasChanges) {
-                    if (updatedEntry.coverImageUri != latest.coverImageUri && !updatedEntry.coverImageUri.isNullOrBlank()) {
-                        FailedCoverTracker.markSuccess(latest.id, updatedEntry.coverImageUri)
-                        try {
-                            val imageLoader = Coil.imageLoader(context)
-                            val request = ImageRequest.Builder(context)
-                                .data(updatedEntry.coverImageUri)
-                                .memoryCachePolicy(CachePolicy.ENABLED)
-                                .diskCachePolicy(CachePolicy.ENABLED)
-                                .build()
-                            imageLoader.enqueue(request)
-                        } catch (_: Exception) {}
-                    }
-                    val effectiveUserId = if (updatedEntry.userId == 0L) profileId else updatedEntry.userId
-                    repository.updateMetadataOnly(updatedEntry.copy(userId = effectiveUserId))
+                if (hasChanges && updatedEntry.coverImageUri != latest.coverImageUri && !updatedEntry.coverImageUri.isNullOrBlank()) {
+                    FailedCoverTracker.markSuccess(latest.id, updatedEntry.coverImageUri)
+                    try {
+                        val imageLoader = Coil.imageLoader(context)
+                        val request = ImageRequest.Builder(context)
+                            .data(updatedEntry.coverImageUri)
+                            .memoryCachePolicy(CachePolicy.ENABLED)
+                            .diskCachePolicy(CachePolicy.ENABLED)
+                            .build()
+                        imageLoader.enqueue(request)
+                    } catch (_: Exception) {}
                 }
+                val effectiveUserId = if (updatedEntry.userId == 0L) profileId else updatedEntry.userId
+                repository.updateMetadataOnly(updatedEntry.copy(userId = effectiveUserId))
                 return JikanSyncItemResult(hasChanges = hasChanges, isSuccess = true)
             }
         }
@@ -700,7 +728,8 @@ object JikanSyncManager {
         isCoverBroken: Boolean = false,
         fetchedRelatedJson: String? = null,
         forceRefresh: Boolean = false,
-        now: Long = System.currentTimeMillis()
+        now: Long = System.currentTimeMillis(),
+        replaceCustomCovers: Boolean = false
     ): Pair<MediaEntry, Boolean> {
         var hasChanges = false
         var finalCoverUri: String? = latest.coverImageUri
@@ -734,12 +763,15 @@ object JikanSyncManager {
             }
         }
 
-        val needsPoster = latest.coverImageUri.isNullOrBlank() ||
-            latest.coverImageUri.startsWith("file:") ||
-            isCoverBroken ||
-            forceRefresh
-        if (!details.posterUrl.isNullOrBlank() && needsPoster && details.posterUrl != latest.coverImageUri) {
-            finalCoverUri = details.posterUrl
+        val resolvedPoster = SyncJobReadiness.resolveSyncedCoverUri(
+            existingUri = latest.coverImageUri,
+            incomingUri = details.posterUrl,
+            isCoverBroken = isCoverBroken,
+            forceRefresh = forceRefresh,
+            replaceCustomCovers = replaceCustomCovers
+        )
+        if (resolvedPoster != latest.coverImageUri && !resolvedPoster.isNullOrBlank()) {
+            finalCoverUri = resolvedPoster
             hasChanges = true
         }
 
@@ -885,26 +917,17 @@ object JikanSyncManager {
             latest.isAiring
         }
 
-        val newExternalScore = if (details.externalScore != null &&
-            (latest.externalScore == null || forceRefresh) &&
-            details.externalScore != latest.externalScore
-        ) {
-            hasChanges = true
-            details.externalScore
-        } else {
-            latest.externalScore
-        }
-
-        val canonicalCandidateScoreSource = details.externalScoreSource?.let { ExternalSources.canonical(it) ?: it }
+        val candidateScoreSource = details.externalScoreSource?.let { ExternalSources.canonical(it) ?: it }
             ?: ExternalSources.MAL
-        val newExternalScoreSource = if (details.externalScore != null &&
-            (latest.externalScore == null || forceRefresh) &&
-            canonicalCandidateScoreSource != latest.externalScoreSource
-        ) {
+        val (newExternalScore, newExternalScoreSource) = SyncJobReadiness.resolveScorePair(
+            existingScore = latest.externalScore,
+            existingScoreSource = latest.externalScoreSource,
+            incomingScore = details.externalScore,
+            incomingScoreSource = candidateScoreSource,
+            forceRefresh = forceRefresh
+        )
+        if (newExternalScore != latest.externalScore || newExternalScoreSource != latest.externalScoreSource) {
             hasChanges = true
-            canonicalCandidateScoreSource
-        } else {
-            latest.externalScoreSource
         }
 
         val candidateRelatedJson = when {
@@ -947,9 +970,10 @@ object JikanSyncManager {
             details.nextAiringEpoch
         } else latest.nextAiringEpoch
 
-        val newOriginalLanguage = if (latest.originalLanguage.isNullOrBlank() && !details.originalLanguage.isNullOrBlank()) {
+        val normalizedLang = com.lx.tracklist.ui.search.OriginalLanguageRegistry.normalizeToIso6391(details.originalLanguage)
+        val newOriginalLanguage = if (latest.originalLanguage.isNullOrBlank() && !normalizedLang.isNullOrBlank()) {
             hasChanges = true
-            details.originalLanguage
+            normalizedLang
         } else latest.originalLanguage
 
         val newCreator = if (!details.authors.isNullOrBlank() && (latest.creator.isNullOrBlank() || forceRefresh) && details.authors != latest.creator) {
@@ -1007,18 +1031,28 @@ object JikanSyncManager {
             )
         }
         if (wasRunning) {
-            val ctx = context ?: LXApplication.instance
-            NotificationHelper.showJikanSyncComplete(
-                context = ctx,
-                completed = completed,
-                total = total,
+            _lastResult.value = SyncJobReadiness.buildSyncResult(
                 updated = updated,
                 failed = failed,
-                lastError = null,
-                isCancelled = true,
-                profileName = profileName
+                total = total,
+                isCancelled = true
             )
-            SyncForegroundService.checkAndStop(ctx)
+            val ctx = context ?: runCatching { LXApplication.instance }.getOrNull()
+            if (ctx != null) {
+                if (cancelNotified.compareAndSet(false, true)) {
+                    NotificationHelper.showJikanSyncComplete(
+                        context = ctx,
+                        completed = completed,
+                        total = total,
+                        updated = updated,
+                        failed = failed,
+                        lastError = null,
+                        isCancelled = true,
+                        profileName = profileName
+                    )
+                }
+                SyncForegroundService.checkAndStop(ctx)
+            }
         }
     }
 }

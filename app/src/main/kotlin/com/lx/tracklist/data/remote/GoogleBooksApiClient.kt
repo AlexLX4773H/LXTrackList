@@ -18,16 +18,15 @@ object GoogleBooksApiClient {
 
     private const val TAG = "GoogleBooksApiClient"
     private const val BASE_URL = "https://www.googleapis.com/books/v1/volumes"
-    private const val USER_AGENT = "LXTrackList/1.0 (Android; Books Tracker)"
+    private val USER_AGENT: String get() = TmdbDnsHelper.USER_AGENT
     private const val FIELDS_PROJECTION = "&fields=items(id,volumeInfo(title,subtitle,authors,publisher,publishedDate,description,pageCount,printedPageCount,categories,imageLinks,industryIdentifiers,averageRating,language,infoLink))"
     private const val SINGLE_VOLUME_FIELDS_PROJECTION = "id,volumeInfo(title,subtitle,authors,publisher,publishedDate,description,pageCount,printedPageCount,categories,imageLinks,industryIdentifiers,averageRating,language,infoLink)"
     private val gson = Gson()
 
-    private val okHttpClient = OkHttpClient.Builder()
+    private val okHttpClient = TmdbDnsHelper.newClientBuilder()
+        .addInterceptor(HostRateLimitInterceptor())
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
-        .followRedirects(true)
-        .followSslRedirects(true)
         .build()
 
     fun discoverBooks(
@@ -39,6 +38,7 @@ object GoogleBooksApiClient {
         startIndex: Int = 0,
         limit: Int = 20,
         originalLanguage: String? = null,
+        adultMode: com.lx.tracklist.ui.search.AdultMode = com.lx.tracklist.ui.search.AdultMode.OFF,
         context: Context? = null
     ): Result<List<BookDetails>> {
         val queryParts = mutableListOf<String>()
@@ -62,7 +62,8 @@ object GoogleBooksApiClient {
         val apiKey = GoogleBooksConfig.getApiKey(context)
         val keyParam = if (apiKey.isNotBlank()) "&key=$apiKey" else ""
         val langParam = if (!originalLanguage.isNullOrBlank()) "&langRestrict=${originalLanguage.lowercase(java.util.Locale.ROOT)}" else ""
-        val endpoint = "$BASE_URL?q=$encodedQuery&orderBy=$orderBy&startIndex=$startIndex&maxResults=$clampedLimit$keyParam$langParam$FIELDS_PROJECTION"
+        val maturityParam = if (adultMode == com.lx.tracklist.ui.search.AdultMode.OFF) "&maxAllowedMaturityRating=not-mature" else ""
+        val endpoint = "$BASE_URL?q=$encodedQuery&orderBy=$orderBy&startIndex=$startIndex&maxResults=$clampedLimit$keyParam$langParam$maturityParam$FIELDS_PROJECTION"
 
         return try {
             val request = Request.Builder()
@@ -76,6 +77,10 @@ object GoogleBooksApiClient {
             val code = response.code
             val bodyString = response.body?.string().orEmpty()
 
+            if (code == 429) {
+                Log.w(TAG, "Google Books discover rate limited HTTP 429: ${bodyString.take(150)}")
+                return Result.failure(RateLimitException("Google Books HTTP 429: ${bodyString.take(150)}"))
+            }
             if (!response.isSuccessful) {
                 Log.w(TAG, "Google Books discover failed HTTP $code: ${bodyString.take(150)}")
                 return Result.failure(Exception("Google Books HTTP $code: ${bodyString.take(150)}"))
@@ -134,6 +139,10 @@ object GoogleBooksApiClient {
             val code = response.code
             val bodyString = response.body?.string().orEmpty()
 
+            if (code == 429) {
+                Log.w(TAG, "Google Books search rate limited HTTP 429: ${bodyString.take(150)}")
+                return Result.failure(RateLimitException("Google Books HTTP 429: ${bodyString.take(150)}"))
+            }
             if (!response.isSuccessful) {
                 Log.w(TAG, "Google Books search failed HTTP $code: ${bodyString.take(150)}")
                 return Result.failure(Exception("Google Books HTTP $code: ${bodyString.take(150)}"))
@@ -196,6 +205,9 @@ object GoogleBooksApiClient {
             val response = okHttpClient.newCall(request).execute()
             val bodyString = response.body?.string().orEmpty()
 
+            if (response.code == 429) {
+                return Result.failure(RateLimitException("Google Books volume HTTP 429: ${bodyString.take(150)}"))
+            }
             if (!response.isSuccessful) {
                 return Result.failure(Exception("Google Books volume HTTP ${response.code}: ${bodyString.take(150)}"))
             }

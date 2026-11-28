@@ -1,6 +1,7 @@
 package com.lx.tracklist.ui.stats
 
 import com.lx.tracklist.util.DurationFormatter
+import com.lx.tracklist.util.formatCount
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -9,6 +10,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -31,7 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
@@ -81,7 +84,9 @@ import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaStatus
 import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.data.model.UserProfile
+import com.lx.tracklist.ui.components.LXChip
 import com.lx.tracklist.ui.components.UserAvatarButton
+import com.lx.tracklist.ui.theme.badge
 import com.lx.tracklist.ui.theme.LXBackgroundBlack
 import com.lx.tracklist.ui.theme.LXBorder
 import com.lx.tracklist.ui.theme.LXPrimaryGreen
@@ -130,6 +135,7 @@ fun StatsScreen(
         CategoryDistributionSheet(
             entries = state.allEntries,
             customCategories = state.customCategories,
+            precomputedSummaries = state.categorySummaries,
             initialCategoryKey = selectedCategoryForSheet,
             onDismiss = { showCategoryDistributionSheet = false },
             onOpenScoreDistribution = { catKey ->
@@ -188,52 +194,54 @@ fun StatsScreen(
                             .height(IntrinsicSize.Min),
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        StatCard("Total Entries", "${state.totalEntries}", Icons.Default.PlayCircleOutline, modifier = Modifier.weight(1f).fillMaxHeight())
-                        StatCard("Completed", "${state.completedCount}", Icons.Default.CheckCircle, valueColor = LXPrimaryGreen, modifier = Modifier.weight(1f).fillMaxHeight())
+                        StatCard("Total Entries", formatCount(state.totalEntries), Icons.Default.PlayCircleOutline, modifier = Modifier.weight(1f).fillMaxHeight())
+                        StatCard("Completed", formatCount(state.completedCount), Icons.Default.CheckCircle, valueColor = LXPrimaryGreen, modifier = Modifier.weight(1f).fillMaxHeight())
                         StatCard(
-                            title = "Average Score",
-                            value = if (state.averageScore > 0) String.format(Locale.US, "%.1f", state.averageScore) else "-",
+                            title = "Mean Score",
+                            value = formatMeanScore(state.averageScore),
                             icon = Icons.Default.Star,
                             valueColor = LXScoreGold,
                             onClick = {
-                                scoreDistributionCategory = null
+                                scoreDistributionCategory = "ALL"
                                 showScoreDistributionSheet = true
                             },
                             subtitle = "Tap for graph",
                             modifier = Modifier.weight(1f).fillMaxHeight()
                         )
-                        StatCard("Favorites", "${state.totalFavorites}", Icons.Default.Favorite, valueColor = LXPrimaryGreen, modifier = Modifier.weight(1f).fillMaxHeight())
+                        StatCard("Favorites", formatCount(state.totalFavorites), Icons.Default.Favorite, valueColor = LXPrimaryGreen, modifier = Modifier.weight(1f).fillMaxHeight())
                     }
                 } else {
-                    // 2x2 on phone with uniform heights
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        StatCard("Total Entries", "${state.totalEntries}", Icons.Default.PlayCircleOutline, modifier = Modifier.weight(1f).fillMaxHeight())
-                        StatCard("Completed", "${state.completedCount}", Icons.Default.CheckCircle, valueColor = LXPrimaryGreen, modifier = Modifier.weight(1f).fillMaxHeight())
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(IntrinsicSize.Min),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        StatCard(
-                            title = "Average Score",
-                            value = if (state.averageScore > 0) String.format(Locale.US, "%.1f", state.averageScore) else "-",
-                            icon = Icons.Default.Star,
-                            valueColor = LXScoreGold,
-                            onClick = {
-                                scoreDistributionCategory = null
-                                showScoreDistributionSheet = true
-                            },
-                            subtitle = "Tap for graph",
-                            modifier = Modifier.weight(1f).fillMaxHeight()
-                        )
-                        StatCard("Favorites", "${state.totalFavorites}", Icons.Default.Favorite, valueColor = LXPrimaryGreen, modifier = Modifier.weight(1f).fillMaxHeight())
+                    // 2x2 on phone with uniform heights and equal 12dp grid gaps
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            StatCard("Total Entries", formatCount(state.totalEntries), Icons.Default.PlayCircleOutline, modifier = Modifier.weight(1f).fillMaxHeight())
+                            StatCard("Completed", formatCount(state.completedCount), Icons.Default.CheckCircle, valueColor = LXPrimaryGreen, modifier = Modifier.weight(1f).fillMaxHeight())
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(IntrinsicSize.Min),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            StatCard(
+                                title = "Mean Score",
+                                value = formatMeanScore(state.averageScore),
+                                icon = Icons.Default.Star,
+                                valueColor = LXScoreGold,
+                                onClick = {
+                                    scoreDistributionCategory = "ALL"
+                                    showScoreDistributionSheet = true
+                                },
+                                subtitle = "Tap for graph",
+                                modifier = Modifier.weight(1f).fillMaxHeight()
+                            )
+                            StatCard("Favorites", formatCount(state.totalFavorites), Icons.Default.Favorite, valueColor = LXPrimaryGreen, modifier = Modifier.weight(1f).fillMaxHeight())
+                        }
                     }
                 }
 
@@ -251,13 +259,28 @@ fun StatsScreen(
                             color = LXPrimaryGreen
                         )
                         Spacer(modifier = Modifier.height(12.dp))
-                        Row(
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceAround
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                            maxItemsInEachRow = 3
                         ) {
-                            MetricColumn(label = "Episodes", value = "${state.totalEpisodesWatched}")
-                            MetricColumn(label = "Chapters", value = "${state.totalChaptersRead}")
-                            MetricColumn(label = "Volumes", value = "${state.totalVolumesRead}")
+                            MetricColumn(label = "Episodes", value = formatCount(state.totalEpisodesWatched))
+                            MetricColumn(label = "Chapters", value = formatCount(state.totalChaptersRead))
+                            MetricColumn(label = "Volumes", value = formatCount(state.totalVolumesRead))
+                            if (state.totalPagesRead > 0) {
+                                MetricColumn(label = "Pages", value = formatCount(state.totalPagesRead))
+                            }
+                            if (state.totalMoviesWatched > 0) {
+                                MetricColumn(label = "Movies Watched", value = formatCount(state.totalMoviesWatched))
+                            }
+                            if (state.totalHoursPlayed > 0.0) {
+                                MetricColumn(label = "Hours Played", value = DurationFormatter.formatHours(state.totalHoursPlayed))
+                            }
+                            if (state.totalListeningHours > 0.0) {
+                                MetricColumn(label = "Listening Time", value = DurationFormatter.formatHours(state.totalListeningHours))
+                            }
                         }
                     }
                 }
@@ -317,7 +340,13 @@ fun StatsScreen(
                             },
                             contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp)
                         ) {
-                            Text("Full Breakdown →", color = LXPrimaryGreen, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = "View Full Breakdown",
+                                color = LXPrimaryGreen,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 
@@ -327,49 +356,32 @@ fun StatsScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         item {
-                            FilterChip(
+                            LXChip(
                                 selected = inlineMalCategoryKey == "ALL",
-                                onClick = { inlineMalCategoryKey = "ALL" },
-                                label = { Text("All", fontSize = 12.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = LXPrimaryGreen,
-                                    selectedLabelColor = LXBackgroundBlack,
-                                    containerColor = LXSurfaceElevated,
-                                    labelColor = LXTextSecondary
-                                )
+                                label = "All Categories",
+                                onClick = { inlineMalCategoryKey = "ALL" }
                             )
                         }
                         items(MediaType.entries) { cat ->
-                            FilterChip(
+                            LXChip(
                                 selected = inlineMalCategoryKey == cat.name,
-                                onClick = { inlineMalCategoryKey = cat.name },
-                                label = { Text(cat.displayName, fontSize = 12.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = LXPrimaryGreen,
-                                    selectedLabelColor = LXBackgroundBlack,
-                                    containerColor = LXSurfaceElevated,
-                                    labelColor = LXTextSecondary
-                                )
+                                label = cat.displayName,
+                                onClick = { inlineMalCategoryKey = cat.name }
                             )
                         }
                         items(state.customCategories) { customCat ->
                             val customKey = customStatsKey(customCat.name)
-                            FilterChip(
+                            LXChip(
                                 selected = inlineMalCategoryKey.equals(customKey, ignoreCase = true),
-                                onClick = { inlineMalCategoryKey = customKey },
-                                label = { Text(customCat.name, fontSize = 12.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = LXPrimaryGreen,
-                                    selectedLabelColor = LXBackgroundBlack,
-                                    containerColor = LXSurfaceElevated,
-                                    labelColor = LXTextSecondary
-                                )
+                                label = customCat.name,
+                                onClick = { inlineMalCategoryKey = customKey }
                             )
                         }
                     }
 
-                    val inlineSummary = remember(state.allEntries, inlineMalCategoryKey, state.customCategories) {
-                        calculateCategoryStatSummary(state.allEntries, inlineMalCategoryKey, state.customCategories)
+                    val inlineSummary = remember(state.categorySummaries, state.allEntries, inlineMalCategoryKey, state.customCategories) {
+                        state.categorySummaries[inlineMalCategoryKey]
+                            ?: calculateCategoryStatSummary(state.allEntries, inlineMalCategoryKey, state.customCategories)
                     }
 
                     MalCategoryStatsCard(
@@ -421,15 +433,15 @@ private fun CategoryBreakdownCard(
                         )
                         Text(
                             text = "Tap for MAL breakdown",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            style = MaterialTheme.typography.badge,
                             color = LXPrimaryGreen.copy(alpha = 0.8f)
                         )
                     }
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                         contentDescription = "View Details",
                         tint = LXPrimaryGreen.copy(alpha = 0.85f),
-                        modifier = Modifier.size(13.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                 }
 
@@ -437,6 +449,7 @@ private fun CategoryBreakdownCard(
                     val count = state.categoryCounts[cat] ?: 0
                     val fraction = if (state.totalEntries > 0) count.toFloat() / state.totalEntries else 0f
 
+                    val catColor = categoryAccentColor(cat.name, state.customCategories)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -464,7 +477,7 @@ private fun CategoryBreakdownCard(
                                     .fillMaxHeight()
                                     .fillMaxWidth(fraction)
                                     .clip(RoundedCornerShape(3.dp))
-                                    .background(LXPrimaryGreen)
+                                    .background(catColor)
                             )
                         }
                     }
@@ -537,13 +550,7 @@ private fun StatusBreakdownCard(state: StatsUiState, modifier: Modifier = Modifi
                 MediaStatus.entries.forEach { st ->
                     val count = state.statusCounts[st] ?: 0
                     val fraction = if (state.totalEntries > 0) count.toFloat() / state.totalEntries else 0f
-                    val statusColor = when (st) {
-                        MediaStatus.WATCHING -> Color(0xFF2ECC71)
-                        MediaStatus.PLAN_TO_WATCH -> Color(0xFF7F8C8D)
-                        MediaStatus.COMPLETED -> Color(0xFF2980B9)
-                        MediaStatus.ON_HOLD -> Color(0xFFF1C40F)
-                        MediaStatus.DROPPED -> Color(0xFFE74C3C)
-                    }
+                    val statusColor = com.lx.tracklist.ui.theme.statusColor(st)
 
                     Column {
                         Row(
@@ -615,10 +622,10 @@ private fun StatCard(
                     Icon(icon, contentDescription = null, tint = valueColor, modifier = Modifier.size(18.dp))
                     if (onClick != null) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                             contentDescription = "View Details",
                             tint = LXScoreGold.copy(alpha = 0.8f),
-                            modifier = Modifier.size(11.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
@@ -626,12 +633,12 @@ private fun StatCard(
             Text(
                 text = value,
                 color = valueColor,
-                style = MaterialTheme.typography.titleLarge.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
             )
             if (subtitle != null) {
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    style = MaterialTheme.typography.badge,
                     color = LXScoreGold.copy(alpha = 0.85f)
                 )
             } else {
@@ -657,16 +664,19 @@ fun MalCategoryStatsCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Header: "$displayName Stats" and "All $displayName Stats" / link
+            // Header: "$displayName Stats" and "View Full Breakdown" link
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "${summary.displayName} Stats",
                     style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = LXTextPrimary
+                    color = LXTextPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
                 if (onDetailsClick != null) {
                     Row(
@@ -677,22 +687,24 @@ fun MalCategoryStatsCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "All ${summary.displayName} Stats",
+                            text = "View Full Breakdown",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
-                            color = LXPrimaryGreen
+                            color = LXPrimaryGreen,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.width(4.dp))
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                            imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                             contentDescription = null,
                             tint = LXPrimaryGreen,
-                            modifier = Modifier.size(10.dp)
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
             }
 
-            // Days & Mean Score Header Row (Days Spent and Mean Score)
+            // Time Spent & Mean Score Header Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -700,13 +712,13 @@ fun MalCategoryStatsCard(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
-                        text = "Days: ",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                        text = "Time Spent: ",
+                        style = MaterialTheme.typography.bodyMedium,
                         color = LXTextSecondary
                     )
                     Text(
-                        text = String.format(Locale.US, "%.1f", summary.daysSpent),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontSize = 14.sp),
+                        text = DurationFormatter.formatHours(summary.daysSpent * 24.0),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                         color = LXTextPrimary
                     )
                 }
@@ -714,12 +726,12 @@ fun MalCategoryStatsCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = "Mean Score: ",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 13.sp),
+                        style = MaterialTheme.typography.bodyMedium,
                         color = LXTextSecondary
                     )
                     Text(
-                        text = if (summary.meanScore > 0) String.format(Locale.US, "%.2f", summary.meanScore) else "0.00",
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold, fontSize = 14.sp),
+                        text = formatMeanScore(summary.meanScore),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                         color = if (summary.meanScore > 0) LXScoreGold else LXTextPrimary
                     )
                 }
@@ -755,7 +767,7 @@ fun MalCategoryStatsCard(
                             modifier = Modifier
                                 .weight(watchingCount.toFloat())
                                 .fillMaxHeight()
-                                .background(Color(0xFF2ECC71)) // MAL Watching green
+                                .background(com.lx.tracklist.ui.theme.statusColor(MediaStatus.WATCHING))
                         )
                     }
                     if (planToCount > 0) {
@@ -763,7 +775,7 @@ fun MalCategoryStatsCard(
                             modifier = Modifier
                                 .weight(planToCount.toFloat())
                                 .fillMaxHeight()
-                                .background(Color(0xFF7F8C8D)) // MAL Plan to watch/read grey
+                                .background(com.lx.tracklist.ui.theme.statusColor(MediaStatus.PLAN_TO_WATCH))
                         )
                     }
                     if (completedCount > 0) {
@@ -771,7 +783,7 @@ fun MalCategoryStatsCard(
                             modifier = Modifier
                                 .weight(completedCount.toFloat())
                                 .fillMaxHeight()
-                                .background(Color(0xFF2980B9)) // MAL Completed blue
+                                .background(com.lx.tracklist.ui.theme.statusColor(MediaStatus.COMPLETED))
                         )
                     }
                     if (onHoldCount > 0) {
@@ -779,7 +791,7 @@ fun MalCategoryStatsCard(
                             modifier = Modifier
                                 .weight(onHoldCount.toFloat())
                                 .fillMaxHeight()
-                                .background(Color(0xFFF1C40F)) // MAL On-Hold amber/yellow
+                                .background(com.lx.tracklist.ui.theme.statusColor(MediaStatus.ON_HOLD))
                         )
                     }
                     if (droppedCount > 0) {
@@ -787,7 +799,7 @@ fun MalCategoryStatsCard(
                             modifier = Modifier
                                 .weight(droppedCount.toFloat())
                                 .fillMaxHeight()
-                                .background(Color(0xFFE74C3C)) // MAL Dropped red
+                                .background(com.lx.tracklist.ui.theme.statusColor(MediaStatus.DROPPED))
                         )
                     }
                 }
@@ -800,80 +812,61 @@ fun MalCategoryStatsCard(
             ) {
                 // Left Column: Status counts with colored dots
                 Column(
-                    modifier = Modifier.weight(1.1f),
+                    modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     MalStatusRow(
-                        color = Color(0xFF2ECC71),
+                        color = com.lx.tracklist.ui.theme.statusColor(MediaStatus.WATCHING),
                         label = summary.getStatusLabel(MediaStatus.WATCHING),
                         count = watchingCount
                     )
                     MalStatusRow(
-                        color = Color(0xFF7F8C8D),
+                        color = com.lx.tracklist.ui.theme.statusColor(MediaStatus.PLAN_TO_WATCH),
                         label = summary.getStatusLabel(MediaStatus.PLAN_TO_WATCH),
                         count = planToCount
                     )
                     MalStatusRow(
-                        color = Color(0xFF2980B9),
+                        color = com.lx.tracklist.ui.theme.statusColor(MediaStatus.COMPLETED),
                         label = summary.getStatusLabel(MediaStatus.COMPLETED),
                         count = completedCount
                     )
                     MalStatusRow(
-                        color = Color(0xFFF1C40F),
+                        color = com.lx.tracklist.ui.theme.statusColor(MediaStatus.ON_HOLD),
                         label = summary.getStatusLabel(MediaStatus.ON_HOLD),
                         count = onHoldCount
                     )
                     MalStatusRow(
-                        color = Color(0xFFE74C3C),
+                        color = com.lx.tracklist.ui.theme.statusColor(MediaStatus.DROPPED),
                         label = summary.getStatusLabel(MediaStatus.DROPPED),
                         count = droppedCount
                     )
                 }
 
-                Spacer(modifier = Modifier.width(16.dp))
+                Spacer(modifier = Modifier.width(12.dp))
 
                 // Right Column: Summary metrics (Total Entries, Rewatched/Reread/Replayed, Episodes/Chapters/Volumes)
                 Column(
-                    modifier = Modifier.weight(0.9f),
+                    modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     MalMetricRow(label = "Total Entries", value = summary.totalEntries.formatCommas())
                     val rewatchStatLabel = when {
-                        summary.isMusic -> "Relistened"
-                        summary.isGame -> "Replayed"
-                        summary.isVideo -> "Rewatched"
-                        else -> "Reread"
+                        summary.categoryKey.equals("ALL", ignoreCase = true) -> "Repeated"
+                        summary.isMusic -> MediaType.MUSIC.repeatedLabel()
+                        summary.isGame -> MediaType.GAME.repeatedLabel()
+                        summary.isVideo -> MediaType.ANIME.repeatedLabel()
+                        else -> MediaType.MANGA.repeatedLabel()
                     }
                     MalMetricRow(
                         label = rewatchStatLabel,
                         value = summary.rewatchedCount.formatCommas()
                     )
-                    if (summary.isMusic) {
-                        val hours = summary.daysSpent * 24.0
-                        if (hours > 0) {
-                            MalMetricRow(
-                                label = "Listening Time",
-                                value = DurationFormatter.formatHours(hours),
-                                valueColor = LXPrimaryGreen
-                            )
-                        }
-                        MalMetricRow(label = "Tracks", value = summary.totalEntries.formatCommas())
-                    } else if (summary.isGame) {
-                        val hours = summary.daysSpent * 24.0
-                        if (hours > 0) {
-                            MalMetricRow(
-                                label = "Playtime",
-                                value = DurationFormatter.formatHours(hours),
-                                valueColor = LXPrimaryGreen
-                            )
-                        }
-                    } else if (summary.isVideo) {
-                        MalMetricRow(label = "Episodes", value = summary.episodesCount.formatCommas())
-                    } else {
-                        MalMetricRow(label = "Chapters", value = summary.chaptersCount.formatCommas())
-                        if (summary.volumesCount > 0) {
-                            MalMetricRow(label = "Volumes", value = summary.volumesCount.formatCommas())
-                        }
+                    resolveMalUnitRows(summary).forEach { (metricLabel, metricValue, isHighlight) ->
+                        MalMetricRow(
+                            label = metricLabel,
+                            value = metricValue,
+                            valueColor = if (isHighlight) LXPrimaryGreen else LXTextPrimary
+                        )
                     }
                     if (summary.daysRemaining > 0) {
                         val toCompleteValue = DurationFormatter.formatHours(summary.daysRemaining * 24.0)
@@ -910,7 +903,7 @@ private fun MalStatusRow(color: Color, label: String, count: Int) {
             Text(
                 text = label,
                 color = LXTextPrimary,
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
+                style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -918,7 +911,7 @@ private fun MalStatusRow(color: Color, label: String, count: Int) {
         Text(
             text = count.formatCommas(),
             color = LXTextPrimary,
-            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold, fontSize = 12.5.sp),
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
             maxLines = 1
         )
     }
@@ -933,21 +926,21 @@ private fun MalMetricRow(
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
+        verticalAlignment = Alignment.Top
     ) {
         Text(
             text = label,
             color = LXTextSecondary,
-            style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.5.sp),
-            maxLines = 1,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f, fill = false)
+            modifier = Modifier.weight(1f)
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
             text = value,
             color = valueColor,
-            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold, fontSize = 12.5.sp),
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
             maxLines = 1
         )
     }
@@ -958,6 +951,7 @@ private fun MalMetricRow(
 private fun CategoryDistributionSheet(
     entries: List<MediaEntry>,
     customCategories: List<CustomCategory>,
+    precomputedSummaries: Map<String, CategoryStatSummary> = emptyMap(),
     initialCategoryKey: String = "ALL",
     onDismiss: () -> Unit,
     onOpenScoreDistribution: (String) -> Unit
@@ -975,8 +969,9 @@ private fun CategoryDistributionSheet(
         }
     }
 
-    val activeSummary = remember(entries, selectedCategoryKey, customCategories) {
-        calculateCategoryStatSummary(entries, selectedCategoryKey, customCategories)
+    val activeSummary = remember(precomputedSummaries, entries, selectedCategoryKey, customCategories) {
+        precomputedSummaries[selectedCategoryKey]
+            ?: calculateCategoryStatSummary(entries, selectedCategoryKey, customCategories)
     }
 
     ModalBottomSheet(
@@ -1014,19 +1009,26 @@ private fun CategoryDistributionSheet(
             // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Text(
                         text = "Category Distribution Breakdown",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = LXTextPrimary
+                        color = LXTextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = "Detailed counts, status distribution & metrics",
                         style = MaterialTheme.typography.bodySmall,
-                        color = LXTextSecondary
+                        color = LXTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 IconButton(onClick = onDismiss) {
@@ -1048,45 +1050,27 @@ private fun CategoryDistributionSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     item {
-                        FilterChip(
+                        LXChip(
                             selected = selectedCategoryKey == "ALL",
-                            onClick = { selectedCategoryKey = "ALL" },
-                            label = { Text("All Categories") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = LXPrimaryGreen,
-                                selectedLabelColor = LXBackgroundBlack,
-                                containerColor = LXSurfaceElevated,
-                                labelColor = LXTextSecondary
-                            )
+                            label = "All Categories",
+                            onClick = { selectedCategoryKey = "ALL" }
                         )
                     }
 
                     items(MediaType.entries) { cat ->
-                        FilterChip(
+                        LXChip(
                             selected = selectedCategoryKey == cat.name,
-                            onClick = { selectedCategoryKey = cat.name },
-                            label = { Text(cat.displayName) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = LXPrimaryGreen,
-                                selectedLabelColor = LXBackgroundBlack,
-                                containerColor = LXSurfaceElevated,
-                                labelColor = LXTextSecondary
-                            )
+                            label = cat.displayName,
+                            onClick = { selectedCategoryKey = cat.name }
                         )
                     }
 
                     items(customCategories) { customCat ->
                         val customKey = customStatsKey(customCat.name)
-                        FilterChip(
+                        LXChip(
                             selected = selectedCategoryKey.equals(customKey, ignoreCase = true),
-                            onClick = { selectedCategoryKey = customKey },
-                            label = { Text(customCat.name) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = LXPrimaryGreen,
-                                selectedLabelColor = LXBackgroundBlack,
-                                containerColor = LXSurfaceElevated,
-                                labelColor = LXTextSecondary
-                            )
+                            label = customCat.name,
+                            onClick = { selectedCategoryKey = customKey }
                         )
                     }
                 }
@@ -1101,7 +1085,7 @@ private fun CategoryDistributionSheet(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = LXSurfaceElevated),
                     border = BorderStroke(1.dp, LXBorder),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(12.dp)
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -1117,13 +1101,7 @@ private fun CategoryDistributionSheet(
                         MediaStatus.entries.forEach { status ->
                             val count = activeSummary.statusCounts[status] ?: 0
                             val pct = if (activeSummary.totalEntries > 0) (count * 100f / activeSummary.totalEntries) else 0f
-                            val statusColor = when (status) {
-                                MediaStatus.WATCHING -> Color(0xFF2ECC71)
-                                MediaStatus.PLAN_TO_WATCH -> Color(0xFF7F8C8D)
-                                MediaStatus.COMPLETED -> Color(0xFF2980B9)
-                                MediaStatus.ON_HOLD -> Color(0xFFF1C40F)
-                                MediaStatus.DROPPED -> Color(0xFFE74C3C)
-                            }
+                            val statusColor = com.lx.tracklist.ui.theme.statusColor(status)
                             val label = activeSummary.getStatusLabel(status)
 
                             Column {
@@ -1131,29 +1109,40 @@ private fun CategoryDistributionSheet(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.weight(1f)
+                                    ) {
                                         Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(statusColor))
-                                        Text(label, color = LXTextPrimary, fontSize = 12.sp)
+                                        Text(
+                                            text = label,
+                                            color = LXTextPrimary,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                     Text(
-                                        text = "$count (${String.format(Locale.US, "%.1f", pct)}%)",
+                                        text = "${formatCount(count)} (${String.format(Locale.US, "%.1f", pct)}%)",
                                         color = LXTextSecondary,
-                                        fontSize = 12.sp
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1
                                     )
                                 }
                                 Spacer(modifier = Modifier.height(3.dp))
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(4.dp)
-                                        .clip(RoundedCornerShape(2.dp))
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(3.dp))
                                         .background(LXProgressTrack)
                                 ) {
                                     Box(
                                         modifier = Modifier
                                             .fillMaxHeight()
                                             .fillMaxWidth(pct / 100f)
-                                            .clip(RoundedCornerShape(2.dp))
+                                            .clip(RoundedCornerShape(3.dp))
                                             .background(statusColor)
                                     )
                                 }
@@ -1169,12 +1158,20 @@ private fun CategoryDistributionSheet(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Icon(Icons.Default.Favorite, contentDescription = null, tint = LXPrimaryGreen, modifier = Modifier.size(15.dp))
-                                Text("Favorites: ${activeSummary.favoritesCount}", color = LXTextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Text(
+                                    text = "Favorites: ${formatCount(activeSummary.favoritesCount)}",
+                                    color = LXTextPrimary,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
+                                )
                             }
 
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Icon(Icons.Default.Star, contentDescription = null, tint = LXScoreGold, modifier = Modifier.size(15.dp))
-                                Text("Scored: ${activeSummary.scoredCount}/${activeSummary.totalEntries}", color = LXTextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                Text(
+                                    text = "Scored: ${formatCount(activeSummary.scoredCount)}/${formatCount(activeSummary.totalEntries)}",
+                                    color = LXTextPrimary,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
+                                )
                             }
                         }
 
@@ -1198,13 +1195,17 @@ private fun CategoryDistributionSheet(
                             ) {
                                 Icon(Icons.Default.Star, contentDescription = null, tint = LXScoreGold, modifier = Modifier.size(14.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Score Distribution Graph", color = LXScoreGold, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    text = "Score Distribution Graph",
+                                    color = LXScoreGold,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold)
+                                )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Icon(
-                                    Icons.AutoMirrored.Filled.ArrowForwardIos,
+                                    Icons.AutoMirrored.Filled.ArrowForward,
                                     contentDescription = null,
                                     tint = LXScoreGold,
-                                    modifier = Modifier.size(11.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
@@ -1214,14 +1215,24 @@ private fun CategoryDistributionSheet(
 
             // If ALL is selected, list other individual categories that have entries!
             if (selectedCategoryKey == "ALL") {
-                val categoriesWithEntries = MediaType.entries.filter { cat ->
-                    entries.any { it.mediaType == cat && it.customCategory == null }
-                }
-                val customCatsWithEntries = customCategories.filter { customCat ->
-                    entries.any { it.customCategory.equals(customCat.name, ignoreCase = true) }
+                val individualSummaries = remember(precomputedSummaries, entries, customCategories) {
+                    val builtIn = MediaType.entries
+                        .filter { cat -> entries.any { it.mediaType == cat && it.customCategory == null } }
+                        .map { cat ->
+                            precomputedSummaries[cat.name]
+                                ?: calculateCategoryStatSummary(entries, cat.name, customCategories)
+                        }
+                    val custom = customCategories
+                        .filter { customCat -> entries.any { it.customCategory.equals(customCat.name, ignoreCase = true) } }
+                        .map { customCat ->
+                            val key = customStatsKey(customCat.name)
+                            precomputedSummaries[key]
+                                ?: calculateCategoryStatSummary(entries, key, customCategories)
+                        }
+                    builtIn + custom
                 }
 
-                if (categoriesWithEntries.isNotEmpty() || customCatsWithEntries.isNotEmpty()) {
+                if (individualSummaries.isNotEmpty()) {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "Individual Categories Breakdown",
@@ -1229,13 +1240,7 @@ private fun CategoryDistributionSheet(
                         color = LXPrimaryGreen
                     )
 
-                    categoriesWithEntries.forEach { cat ->
-                        val subSummary = calculateCategoryStatSummary(entries, cat.name, customCategories)
-                        MalCategoryStatsCard(summary = subSummary)
-                    }
-
-                    customCatsWithEntries.forEach { customCat ->
-                        val subSummary = calculateCategoryStatSummary(entries, customStatsKey(customCat.name), customCategories)
+                    individualSummaries.forEach { subSummary ->
                         MalCategoryStatsCard(summary = subSummary)
                     }
                 }
@@ -1247,7 +1252,7 @@ private fun CategoryDistributionSheet(
 }
 }
 
-private fun Int.formatCommas(): String = NumberFormat.getNumberInstance(Locale.US).format(this)
+private fun Int.formatCommas(): String = formatCount(this)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -1275,7 +1280,7 @@ private fun ScoreDistributionSheet(
 
     val selectedCategoryDisplayName = remember(selectedCategoryKey, customCategories) {
         when {
-            selectedCategoryKey == "ALL" -> "All"
+            selectedCategoryKey == "ALL" -> "All Categories"
             selectedCategoryKey.startsWith(STATS_CUSTOM_KEY_PREFIX) -> {
                 val customName = selectedCategoryKey.removePrefix(STATS_CUSTOM_KEY_PREFIX)
                 customCategories.firstOrNull { it.name.equals(customName, ignoreCase = true) }?.name ?: customName
@@ -1331,14 +1336,19 @@ private fun ScoreDistributionSheet(
             // Header Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Text(
                         text = "$selectedCategoryDisplayName Statistics: Overview",
                         style = MaterialTheme.typography.bodySmall,
-                        color = LXTextSecondary
+                        color = LXTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -1353,29 +1363,25 @@ private fun ScoreDistributionSheet(
                         Text(
                             text = if (completedOnly) "Completed Score Distribution" else "Score Distribution",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = LXTextPrimary
+                            color = LXTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
                         )
-                        // Colored category badge (Image 1 Anime = red, Image 2 Manga = gold/orange)
+                        val badgeBg = categoryAccentColor(selectedCategoryKey, customCategories)
                         Box(
                             modifier = Modifier
+                                .widthIn(max = 120.dp)
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(
-                                    when (selectedCategoryKey) {
-                                        "ANIME" -> Color(0xFFE54D4D)
-                                        "MANGA" -> Color(0xFFF0932B)
-                                        "MANHWA" -> Color(0xFF6C5CE7)
-                                        "MOVIE" -> Color(0xFF00CEC9)
-                                        "SHOW" -> Color(0xFF0984E3)
-                                        "BOOK" -> Color(0xFFE84393)
-                                        else -> LXPrimaryGreen.copy(alpha = 0.85f)
-                                    }
-                                )
+                                .background(badgeBg)
                                 .padding(horizontal = 7.dp, vertical = 2.dp)
                         ) {
                             Text(
                                 text = selectedCategoryDisplayName,
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold, fontSize = 10.sp),
-                                color = Color.White
+                                style = MaterialTheme.typography.badge,
+                                color = com.lx.tracklist.ui.theme.contrastTextOn(badgeBg),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -1400,56 +1406,38 @@ private fun ScoreDistributionSheet(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     item {
-                        FilterChip(
+                        LXChip(
                             selected = selectedCategoryKey == "ALL",
+                            label = "All Categories",
                             onClick = {
                                 selectedCategoryKey = "ALL"
                                 inspectedScore = null
-                            },
-                            label = { Text("All Categories") },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = LXPrimaryGreen,
-                                selectedLabelColor = LXBackgroundBlack,
-                                containerColor = LXSurfaceElevated,
-                                labelColor = LXTextSecondary
-                            )
+                            }
                         )
                     }
 
                     items(MediaType.entries) { cat ->
                         val isSelected = selectedCategoryKey == cat.name
-                        FilterChip(
+                        LXChip(
                             selected = isSelected,
+                            label = cat.displayName,
                             onClick = {
                                 selectedCategoryKey = cat.name
                                 inspectedScore = null
-                            },
-                            label = { Text(cat.displayName) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = LXPrimaryGreen,
-                                selectedLabelColor = LXBackgroundBlack,
-                                containerColor = LXSurfaceElevated,
-                                labelColor = LXTextSecondary
-                            )
+                            }
                         )
                     }
 
                     items(customCategories) { customCat ->
                         val customKey = customStatsKey(customCat.name)
                         val isSelected = selectedCategoryKey.equals(customKey, ignoreCase = true)
-                        FilterChip(
+                        LXChip(
                             selected = isSelected,
+                            label = customCat.name,
                             onClick = {
                                 selectedCategoryKey = customKey
                                 inspectedScore = null
-                            },
-                            label = { Text(customCat.name) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = LXPrimaryGreen,
-                                selectedLabelColor = LXBackgroundBlack,
-                                containerColor = LXSurfaceElevated,
-                                labelColor = LXTextSecondary
-                            )
+                            }
                         )
                     }
                 }
@@ -1483,9 +1471,12 @@ private fun ScoreDistributionSheet(
                 ) {
                     Text(
                         text = "All Statuses",
-                        fontSize = 12.sp,
-                        fontWeight = if (!completedOnly) FontWeight.Bold else FontWeight.Normal,
-                        color = if (!completedOnly) LXPrimaryGreen else LXTextSecondary
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = if (!completedOnly) FontWeight.Bold else FontWeight.Normal
+                        ),
+                        color = if (!completedOnly) LXPrimaryGreen else LXTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -1508,9 +1499,12 @@ private fun ScoreDistributionSheet(
                 ) {
                     Text(
                         text = "Completed Only",
-                        fontSize = 12.sp,
-                        fontWeight = if (completedOnly) FontWeight.Bold else FontWeight.Normal,
-                        color = if (completedOnly) LXScoreGold else LXTextSecondary
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = if (completedOnly) FontWeight.Bold else FontWeight.Normal
+                        ),
+                        color = if (completedOnly) LXScoreGold else LXTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -1522,7 +1516,7 @@ private fun ScoreDistributionSheet(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = LXSurfaceElevated),
                     border = BorderStroke(1.dp, LXBorder),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(12.dp)
                 ) {
                     Column(
                         modifier = Modifier
@@ -1546,7 +1540,7 @@ private fun ScoreDistributionSheet(
                         if (data.totalCategoryEntries > 0) {
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = "Found ${data.totalCategoryEntries} entries, but none have been scored 1-10 yet.",
+                                text = formatScoreEmptyStateSubtitle(completedOnly, data.totalCategoryEntries),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = LXTextDisabled
                             )
@@ -1559,7 +1553,7 @@ private fun ScoreDistributionSheet(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = LXSurfaceElevated),
                     border = BorderStroke(1.dp, LXBorder),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(12.dp)
                 ) {
                     Column(
                         modifier = Modifier
@@ -1598,19 +1592,19 @@ private fun ScoreDistributionSheet(
                                         horizontalAlignment = Alignment.CenterHorizontally,
                                         verticalArrangement = Arrangement.Bottom
                                     ) {
-                                        // Count text above bar
-                                        if (count > 0) {
-                                            Text(
-                                                text = "$count",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontSize = if (count > 99) 8.sp else 9.sp,
-                                                    fontWeight = if (isCurrentInspected) FontWeight.Bold else FontWeight.Medium
-                                                ),
-                                                color = if (isCurrentInspected) LXScoreGold else LXTextSecondary
-                                            )
-                                        } else {
-                                            Spacer(modifier = Modifier.height(12.dp))
-                                        }
+                                        // Count text above bar (always rendered so 0-count bars keep identical height)
+                                        Text(
+                                            text = if (count > 0) "$count" else "0",
+                                            style = MaterialTheme.typography.badge.copy(
+                                                fontWeight = if (isCurrentInspected) FontWeight.Bold else FontWeight.Medium
+                                            ),
+                                            color = when {
+                                                count <= 0 -> Color.Transparent
+                                                isCurrentInspected -> LXScoreGold
+                                                else -> LXTextSecondary
+                                            },
+                                            maxLines = 1
+                                        )
 
                                         Spacer(modifier = Modifier.height(2.dp))
 
@@ -1657,9 +1651,8 @@ private fun ScoreDistributionSheet(
                                         ) {
                                             Text(
                                                 text = "$score",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontWeight = if (isCurrentInspected) FontWeight.Bold else FontWeight.Medium,
-                                                    fontSize = 11.sp
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = if (isCurrentInspected) FontWeight.Bold else FontWeight.Medium
                                                 ),
                                                 color = if (isCurrentInspected) LXBackgroundBlack else LXTextPrimary
                                             )
@@ -1670,7 +1663,7 @@ private fun ScoreDistributionSheet(
                         }
 
                         // Inspected Score Tooltip / Card (or peak score by default)
-                        val activeInspect = inspectedScore ?: data.distribution.maxByOrNull { it.value }?.key ?: 10
+                        val activeInspect = inspectedScore ?: data.distribution.maxBy { it.value }.key
                         val inspectCount = data.distribution[activeInspect] ?: 0
                         val inspectPercent = if (data.scoredCount > 0) (inspectCount * 100f / data.scoredCount) else 0f
 
@@ -1691,8 +1684,8 @@ private fun ScoreDistributionSheet(
                                     color = LXScoreGold
                                 )
                                 Text(
-                                    text = "$inspectCount entries (${String.format(Locale.US, "%.1f", inspectPercent)}% of scored)",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                    text = "${formatCount(inspectCount)} entries (${String.format(Locale.US, "%.1f", inspectPercent)}% of scored)",
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = LXTextSecondary
                                 )
                             }
@@ -1722,7 +1715,7 @@ private fun ScoreDistributionSheet(
                             color = LXTextSecondary
                         )
                         Text(
-                            text = "${data.scoredCount}",
+                            text = formatCount(data.scoredCount),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = LXPrimaryGreen
                         )
@@ -1735,7 +1728,7 @@ private fun ScoreDistributionSheet(
                             color = LXTextSecondary
                         )
                         Text(
-                            text = if (data.meanScore > 0) String.format(Locale.US, "%.2f", data.meanScore) else "-",
+                            text = formatMeanScore(data.meanScore),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = LXScoreGold
                         )
@@ -1748,7 +1741,7 @@ private fun ScoreDistributionSheet(
                             color = LXTextSecondary
                         )
                         Text(
-                            text = "${data.totalCategoryEntries}",
+                            text = formatCount(data.totalCategoryEntries),
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = LXTextPrimary
                         )
@@ -1775,5 +1768,122 @@ private fun MetricColumn(label: String, value: String) {
             color = LXTextSecondary,
             style = MaterialTheme.typography.bodySmall
         )
+    }
+}
+
+/** Formats mean score to 2 decimal places, returning "—" when no scored entries exist. */
+internal fun formatMeanScore(score: Double): String =
+    if (score > 0.0) String.format(Locale.US, "%.2f", score) else "\u2014"
+
+/** Formats the empty-state subtitle for [ScoreDistributionSheet], respecting the Completed Only filter (STA-10). */
+internal fun formatScoreEmptyStateSubtitle(completedOnly: Boolean, filteredCount: Int): String =
+    if (completedOnly) {
+        "No completed entries are scored yet."
+    } else {
+        "Found ${com.lx.tracklist.util.plural(filteredCount, "entry", "entries")}, but none have been scored 1–10 yet."
+    }
+
+/**
+ * Resolves the primary consumed-unit row for [CategoryStatSummary] per WRD-23:
+ * Music uses "Tracks Listened" (completed + relistens), Movies use "Movies Watched" (completed + rewatches),
+ * Anime/TV use "Episodes", print uses "Chapters", and Games omit it.
+ */
+internal fun resolveMalPrimaryCountMetric(summary: CategoryStatSummary): Pair<String, Int>? {
+    val completedWithRepeats = (summary.statusCounts[MediaStatus.COMPLETED] ?: 0) + summary.rewatchedCount
+    return when {
+        summary.isMusic -> "Tracks Listened" to completedWithRepeats
+        summary.isGame -> null
+        summary.isMovie -> "Movies Watched" to completedWithRepeats
+        summary.isVideo -> "Episodes" to summary.episodesCount
+        else -> "Chapters" to summary.chaptersCount
+    }
+}
+
+/**
+ * Shared category accent color map across all 8 [MediaType]s plus custom category `colorHex` (STA-06).
+ */
+internal fun categoryAccentColor(
+    categoryKey: String?,
+    customCategories: List<CustomCategory>
+): Color {
+    val explicitCustom = parseCustomStatsName(categoryKey)
+    val customCat = (explicitCustom ?: categoryKey)?.let { lookup ->
+        customCategories.firstOrNull { it.name.equals(lookup.trim(), ignoreCase = true) }
+    }
+    if (customCat != null) {
+        return parseHexColor(customCat.colorHex, fallback = LXPrimaryGreen)
+    }
+    return when (categoryKey?.uppercase(Locale.US)) {
+        "ANIME" -> Color(0xFFE54D4D)
+        "MANGA" -> Color(0xFFF0932B)
+        "MANHWA" -> Color(0xFF6C5CE7)
+        "MOVIE" -> Color(0xFF00CEC9)
+        "SHOW" -> Color(0xFF0984E3)
+        "BOOK" -> Color(0xFFE84393)
+        "GAME" -> Color(0xFF10B981)
+        "MUSIC" -> Color(0xFFEC4899)
+        else -> LXPrimaryGreen
+    }
+}
+
+internal data class MalUnitRow(
+    val label: String,
+    val value: String,
+    val isHighlight: Boolean = false
+)
+
+/**
+ * Resolves the unit rows shown in the right column of [MalCategoryStatsCard] per STA-06:
+ * - "All Categories": every non-zero consumed unit row
+ * - Anime / TV Shows: Episodes (+ Seasons for TV Shows)
+ * - Movies: Movies Watched
+ * - Games: Hours Played (when > 0) and Completed
+ * - Music: Listening Time (when > 0) and Tracks Listened
+ * - Manga / Manhwa / Books: Chapters, Volumes (when > 0), and Pages (when > 0)
+ */
+internal fun resolveMalUnitRows(summary: CategoryStatSummary): List<MalUnitRow> {
+    if (summary.isAll) {
+        return buildList {
+            if (summary.episodesCount > 0) add(MalUnitRow("Episodes", summary.episodesCount.formatCommas()))
+            if (summary.chaptersCount > 0) add(MalUnitRow("Chapters", summary.chaptersCount.formatCommas()))
+            if (summary.volumesCount > 0) add(MalUnitRow("Volumes", summary.volumesCount.formatCommas()))
+            if (summary.pagesCount > 0) add(MalUnitRow("Pages", summary.pagesCount.formatCommas()))
+            if (summary.moviesWatchedCount > 0) add(MalUnitRow("Movies Watched", summary.moviesWatchedCount.formatCommas()))
+            if (summary.tracksListenedCount > 0) add(MalUnitRow("Tracks Listened", summary.tracksListenedCount.formatCommas()))
+            if (summary.hoursPlayed > 0.0) add(MalUnitRow("Hours Played", DurationFormatter.formatHours(summary.hoursPlayed), isHighlight = true))
+            if (summary.listeningHours > 0.0) add(MalUnitRow("Listening Time", DurationFormatter.formatHours(summary.listeningHours), isHighlight = true))
+        }
+    }
+    return when {
+        summary.isMusic -> buildList {
+            val hours = summary.listeningHours.takeIf { it > 0.0 } ?: (summary.daysSpent * 24.0)
+            if (hours > 0.0) {
+                add(MalUnitRow("Listening Time", DurationFormatter.formatHours(hours), isHighlight = true))
+            }
+            resolveMalPrimaryCountMetric(summary)?.let { (label, count) ->
+                add(MalUnitRow(label, count.formatCommas()))
+            }
+        }
+        summary.isGame -> buildList {
+            val hours = summary.hoursPlayed.takeIf { it > 0.0 } ?: (summary.daysSpent * 24.0)
+            if (hours > 0.0) {
+                add(MalUnitRow("Hours Played", DurationFormatter.formatHours(hours), isHighlight = true))
+            }
+            add(MalUnitRow("Completed", (summary.statusCounts[MediaStatus.COMPLETED] ?: 0).formatCommas()))
+        }
+        summary.isMovie -> listOfNotNull(
+            resolveMalPrimaryCountMetric(summary)?.let { (label, count) -> MalUnitRow(label, count.formatCommas()) }
+        )
+        summary.isVideo -> buildList {
+            add(MalUnitRow("Episodes", summary.episodesCount.formatCommas()))
+            if (summary.isShow && summary.seasonsCount > 0) {
+                add(MalUnitRow("Seasons", summary.seasonsCount.formatCommas()))
+            }
+        }
+        else -> buildList {
+            add(MalUnitRow("Chapters", summary.chaptersCount.formatCommas()))
+            if (summary.volumesCount > 0) add(MalUnitRow("Volumes", summary.volumesCount.formatCommas()))
+            if (summary.pagesCount > 0) add(MalUnitRow("Pages", summary.pagesCount.formatCommas()))
+        }
     }
 }

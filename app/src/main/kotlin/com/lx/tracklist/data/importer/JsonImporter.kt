@@ -5,20 +5,39 @@ import com.google.gson.JsonArray
 import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import com.google.gson.annotations.SerializedName
+import com.lx.tracklist.data.model.CustomCategory
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaStatus
 import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.data.model.Priority
+import com.lx.tracklist.data.model.SubCategory
 import com.lx.tracklist.data.model.TrackingUnit
+import com.lx.tracklist.data.model.isValidScore
 import java.io.InputStream
 import java.io.InputStreamReader
 
+data class CustomCategoryBackupDto(
+    val name: String? = null,
+    val mediaType: String? = null,
+    val isWatchType: Boolean? = null,
+    val trackingUnit: String? = null,
+    val colorHex: String? = null
+)
+
+data class SubCategoryBackupDto(
+    val categoryKey: String? = null,
+    val name: String? = null,
+    val colorHex: String? = null
+)
+
 data class BackupWrapper(
     val app: String? = null,
-    val version: Int? = null,
+    val version: Int? = 2,
     val exportedAt: Long? = null,
     val totalCount: Int? = null,
+    val customCategories: List<CustomCategoryBackupDto> = emptyList(),
+    val subCategories: List<SubCategoryBackupDto> = emptyList(),
     val entries: List<MediaEntry>? = null
 )
 
@@ -27,6 +46,8 @@ private data class BackupWrapperImportDto(
     val version: Int? = null,
     val exportedAt: Long? = null,
     val totalCount: Int? = null,
+    val customCategories: List<CustomCategoryBackupDto>? = null,
+    val subCategories: List<SubCategoryBackupDto>? = null,
     val entries: JsonArray? = null
 )
 
@@ -111,15 +132,20 @@ data class MediaEntryImportDto(
         val isLightNovelImport = MediaEntry.isLightNovelTypeToken(rawMediaType)
         val resolvedType = when {
             isLightNovelImport -> MediaType.BOOK
-            rawMediaType != null -> MediaType.fromString(rawMediaType)
+            rawMediaType != null -> MediaType.fromStringOrNull(rawMediaType)
+                ?: throw IllegalArgumentException("Unknown mediaType '$rawMediaType'")
             else -> MediaType.ANIME
         }
         val resolvedSubCategory = subCategory?.trim()?.takeIf { it.isNotEmpty() }
             ?: if (isLightNovelImport) "Light Novel" else null
 
-        val resolvedStatus = status?.trim()?.takeIf { it.isNotEmpty() }
-            ?.let { MediaStatus.fromString(it) }
-            ?: MediaStatus.WATCHING
+        val rawStatus = status?.trim()?.takeIf { it.isNotEmpty() }
+        val resolvedStatus = if (rawStatus != null) {
+            MediaStatus.fromStringOrNull(rawStatus)
+                ?: throw IllegalArgumentException("Unknown status '$rawStatus'")
+        } else {
+            MediaStatus.WATCHING
+        }
 
         val resolvedPriority = priority?.trim()?.takeIf { it.isNotEmpty() }
             ?.let { Priority.fromString(it) }
@@ -141,7 +167,7 @@ data class MediaEntryImportDto(
             alternateTitle = alternateTitle?.takeIf { it.isNotBlank() },
             mediaType = resolvedType,
             status = resolvedStatus,
-            score = score?.takeIf { it in 0..10 },
+            score = score?.takeIf { it.isValidScore() },
             externalScore = externalScore,
             externalScoreSource = externalScoreSource?.takeIf { it.isNotBlank() },
             startDate = startDate,
@@ -202,6 +228,8 @@ data class MediaEntryImportDto(
 
 data class JsonImportResult(
     val entries: List<MediaEntry> = emptyList(),
+    val customCategories: List<CustomCategory> = emptyList(),
+    val subCategories: List<SubCategory> = emptyList(),
     val errors: List<String> = emptyList()
 )
 
@@ -232,10 +260,33 @@ object JsonImporter {
             return JsonImportResult(errors = listOf("Invalid JSON: ${e.message ?: "Malformed syntax"}"))
         }
 
+        var importedCustomCategories = emptyList<CustomCategory>()
+        var importedSubCategories = emptyList<SubCategory>()
         val entriesArray: JsonArray = try {
             when {
                 rootElement.isJsonObject -> {
                     val wrapper = gson.fromJson(rootElement, BackupWrapperImportDto::class.java)
+                    importedCustomCategories = wrapper?.customCategories.orEmpty().mapNotNull { dto ->
+                        val name = dto.name?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                        val parsedType = dto.mediaType?.trim()?.takeIf { it.isNotBlank() }?.let(MediaType::fromStringOrNull)
+                        CustomCategory(
+                            name = name,
+                            mediaType = parsedType,
+                            isWatchType = dto.isWatchType ?: (parsedType?.isWatchType == true),
+                            trackingUnit = dto.trackingUnit?.trim()?.takeIf { it.isNotBlank() }?.let(TrackingUnit::fromString)
+                                ?: TrackingUnit.CHAPTERS,
+                            colorHex = dto.colorHex?.trim()?.takeIf { it.isNotBlank() } ?: "#A7EF60"
+                        )
+                    }
+                    importedSubCategories = wrapper?.subCategories.orEmpty().mapNotNull { dto ->
+                        val categoryKey = dto.categoryKey?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                        val name = dto.name?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                        SubCategory(
+                            categoryKey = categoryKey,
+                            name = name,
+                            colorHex = dto.colorHex?.trim()?.takeIf { it.isNotBlank() } ?: "#A7EF60"
+                        )
+                    }
                     wrapper?.entries ?: return JsonImportResult(errors = listOf("JSON object has no 'entries' array"))
                 }
                 rootElement.isJsonArray -> rootElement.asJsonArray
@@ -261,6 +312,11 @@ object JsonImporter {
             }
         }
 
-        return JsonImportResult(entries = entries, errors = errors)
+        return JsonImportResult(
+            entries = entries,
+            customCategories = importedCustomCategories,
+            subCategories = importedSubCategories,
+            errors = errors
+        )
     }
 }

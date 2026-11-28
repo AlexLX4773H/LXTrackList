@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.lx.tracklist.ui.theme.LXTrackListTheme
 import com.lx.tracklist.ui.theme.LocalLXColors
 import com.lx.tracklist.ui.theme.badge
@@ -201,6 +202,40 @@ fun LXChip(
 }
 
 /**
+ * Shared modal dialog wrapper enforcing consistent 16dp rounded corners, elevated container surface,
+ * and theme-aware icon/title/body colors across every screen.
+ */
+@Composable
+fun LXDialog(
+    onDismissRequest: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: (@Composable () -> Unit)? = null,
+    title: (@Composable () -> Unit)? = null,
+    text: (@Composable () -> Unit)? = null,
+    confirmButton: @Composable () -> Unit,
+    dismissButton: (@Composable () -> Unit)? = null,
+    properties: DialogProperties = DialogProperties()
+) {
+    val colors = LocalLXColors.current
+
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        modifier = modifier,
+        icon = icon,
+        title = title,
+        text = text,
+        confirmButton = confirmButton,
+        dismissButton = dismissButton,
+        shape = RoundedCornerShape(16.dp),
+        containerColor = colors.surfaceElevated,
+        iconContentColor = colors.primary,
+        titleContentColor = colors.textPrimary,
+        textContentColor = colors.textSecondary,
+        properties = properties
+    )
+}
+
+/**
  * Shared confirmation dialog using 16dp corners, elevated surface, scrollable message,
  * Cancel text button on the left, and primary/destructive action button on the right.
  */
@@ -211,16 +246,15 @@ fun LXConfirmDialog(
     confirmText: String,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
-    destructive: Boolean = false
+    destructive: Boolean = false,
+    extraContent: (@Composable ColumnScope.() -> Unit)? = null
 ) {
     val colors = LocalLXColors.current
     val confirmContainer = if (destructive) colors.error else colors.primary
-    val confirmContent = if (destructive) Color.White else colors.onAccent
+    val confirmContent = if (destructive) com.lx.tracklist.ui.theme.contrastTextOn(colors.error) else colors.onAccent
 
-    AlertDialog(
+    LXDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(16.dp),
-        containerColor = colors.surfaceElevated,
         title = {
             Text(
                 text = title,
@@ -235,6 +269,10 @@ fun LXConfirmDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.textSecondary
                 )
+                if (extraContent != null) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    extraContent()
+                }
             }
         },
         dismissButton = {

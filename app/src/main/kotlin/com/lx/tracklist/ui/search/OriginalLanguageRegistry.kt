@@ -51,7 +51,7 @@ object OriginalLanguageRegistry {
         LanguageOption("ms", "Malay", "Bahasa Melayu", "🇲🇾", listOf("may", "msa"), listOf("MY"))
     )
 
-    fun getTopLanguagesForCategory(category: SearchCategory): List<LanguageOption> {
+    fun getTopLanguagesForCategory(category: SearchCategory?): List<LanguageOption> {
         val codes = when (category) {
             SearchCategory.ANIME -> listOf("ja", "zh", "ko", "en")
             SearchCategory.MANGA -> listOf("ja", "ko", "zh", "en")
@@ -62,16 +62,17 @@ object OriginalLanguageRegistry {
             SearchCategory.BOOKS -> listOf("en", "ja", "fr", "es", "de", "zh", "it", "ru")
             SearchCategory.GAMES,
             SearchCategory.MUSIC -> listOf("en", "ja", "ko", "zh", "fr", "de", "es")
+            null -> listOf("en", "ja", "ko", "zh", "fr", "es", "de", "it", "pt", "hi", "th")
         }
         return codes.mapNotNull { findByCode(it) }
     }
 
     /**
      * Returns all available languages for the given search category.
-     * Indian languages (Malayalam, Tamil, Telugu) are available for Movies, TV Shows, and Books,
-     * but excluded for Anime, Manga, Manhwa, and Light Novels.
+     * Indian languages (Malayalam, Tamil, Telugu) are available for Movies, TV Shows, Books, Games, Music,
+     * and the neutral All-library view, but excluded for Anime, Manga, Manhwa, and Light Novels.
      */
-    fun getAllLanguagesForCategory(category: SearchCategory): List<LanguageOption> {
+    fun getAllLanguagesForCategory(category: SearchCategory?): List<LanguageOption> {
         return when (category) {
             SearchCategory.ANIME,
             SearchCategory.MANGA,
@@ -83,7 +84,8 @@ object OriginalLanguageRegistry {
             SearchCategory.TV_SHOWS,
             SearchCategory.BOOKS,
             SearchCategory.GAMES,
-            SearchCategory.MUSIC -> {
+            SearchCategory.MUSIC,
+            null -> {
                 ALL_LANGUAGES
             }
         }
@@ -92,7 +94,7 @@ object OriginalLanguageRegistry {
     /**
      * Returns other (non-top) languages available for the given category.
      */
-    fun getOtherLanguagesForCategory(category: SearchCategory): List<LanguageOption> {
+    fun getOtherLanguagesForCategory(category: SearchCategory?): List<LanguageOption> {
         val topCodes = getTopLanguagesForCategory(category).map { it.code }.toSet()
         return getAllLanguagesForCategory(category).filter { it.code !in topCodes }
     }
@@ -153,6 +155,59 @@ object OriginalLanguageRegistry {
     fun toIso6392(code: String?): String? {
         val opt = findByCode(code) ?: return null
         return opt.iso6392Codes.firstOrNull() ?: opt.code
+    }
+
+    /**
+     * Normalizes any raw language code (ISO 639-1, ISO 639-2/3 like "eng"/"jpn",
+     * BCP-47 tags like "en-US", or display names like "Japanese") into a lowercase
+     * ISO 639-1 code (e.g. "en", "ja"), or returns `null` for blanks/unknowns.
+     */
+    fun normalizeToIso6391(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        val trimmed = raw.trim()
+        val lower = trimmed.lowercase(Locale.ROOT)
+        if (lower in setOf("und", "zxx", "mis", "mul", "unknown", "none", "null")) {
+            return null
+        }
+
+        val primarySubtag = lower.substringBefore('-').substringBefore('_')
+        val directMatch = ALL_LANGUAGES.firstOrNull { opt ->
+            opt.code.equals(lower, ignoreCase = true) ||
+                opt.code.equals(primarySubtag, ignoreCase = true) ||
+                opt.iso6392Codes.any { it.equals(lower, ignoreCase = true) || it.equals(primarySubtag, ignoreCase = true) } ||
+                opt.displayName.equals(lower, ignoreCase = true) ||
+                opt.nativeName.equals(lower, ignoreCase = true)
+        }
+        if (directMatch != null) return directMatch.code
+
+        val candidate = if (primarySubtag.length in 2..3 && primarySubtag.all { it in 'a'..'z' }) {
+            primarySubtag
+        } else {
+            lower
+        }
+        if (candidate.length == 2 && candidate in Locale.getISOLanguages()) {
+            return candidate
+        }
+        if (candidate.length == 3) {
+            val mapped = Locale.getISOLanguages().firstOrNull { iso1 ->
+                try {
+                    Locale(iso1).isO3Language.equals(candidate, ignoreCase = true)
+                } catch (_: Exception) {
+                    false
+                }
+            }
+            if (mapped != null) return mapped
+        }
+        return findByCode(trimmed)?.code?.takeIf { it.length == 2 }
+    }
+
+    /**
+     * Preserves any non-blank user/existing [existing] value; only when blank,
+     * fills from [candidate] normalized to ISO 639-1.
+     */
+    fun resolveFillIfBlank(existing: String?, candidate: String?): String? {
+        if (!existing.isNullOrBlank()) return existing
+        return normalizeToIso6391(candidate)
     }
 
     fun isSameLanguage(codeA: String?, codeB: String?): Boolean {

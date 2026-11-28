@@ -22,15 +22,18 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.text.SimpleDateFormat
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
 
 private data class BookSyncItemResult(
     val hasChanges: Boolean,
@@ -60,13 +63,16 @@ data class BookSyncProgress(
 object BookSyncManager {
 
     private const val TAG = "BookSync"
-    private const val RATE_LIMIT_DELAY_MS = 250L
     private val gson = Gson()
 
     private val _syncState = MutableStateFlow(BookSyncProgress())
     val syncState: StateFlow<BookSyncProgress> = _syncState.asStateFlow()
 
+    private val _lastResult = MutableStateFlow<SyncResult?>(null)
+    val lastResult: StateFlow<SyncResult?> = _lastResult.asStateFlow()
+
     private var syncJob: Job? = null
+    private val cancelNotified = AtomicBoolean(false)
     private val scope = CoroutineScope(Dispatchers.IO)
 
     fun isEligibleMediaForBook(mediaType: MediaType): Boolean {
@@ -77,32 +83,23 @@ object BookSyncManager {
         return SyncRouter.jobFor(entry) == SyncJob.BOOKS
     }
 
-    private fun needsSync(entry: MediaEntry, forceRefresh: Boolean): Boolean {
-        if (forceRefresh) return true
-
+    internal fun needsSync(
+        entry: MediaEntry,
+        forceRefresh: Boolean,
+        now: Long = System.currentTimeMillis()
+    ): Boolean {
         val extId = (entry.externalId ?: entry.foreignDatabaseId)?.trim()
-        if (extId.isNullOrBlank()) return true
-
-        val missingCover = entry.coverImageUri.isNullOrBlank() ||
-                           entry.coverImageUri.startsWith("file:") ||
-                           FailedCoverTracker.isEntryCoverBroken(entry)
-
-        val missingPages = entry.totalPages == 0 && entry.totalVolumes == 0 && entry.totalChapters == 0
-        val missingDates = entry.airedStartDate == null
-        val missingAltTitles = entry.alternateTitle.isNullOrBlank()
-        val missingTags = entry.tags.isNullOrBlank()
+        val missingCover = entry.coverImageUri.isNullOrBlank()
         val missingDescription = (entry.description ?: entry.notes).isNullOrBlank()
-        val missingExternalScore = entry.externalScore == null
-        val missingRelated = entry.relatedEntriesJson.isNullOrBlank()
-
-        return missingCover ||
-               missingPages ||
-               missingDates ||
-               missingAltTitles ||
-               missingTags ||
-               missingDescription ||
-               missingExternalScore ||
-               missingRelated
+        val missingTotalUnit = entry.totalPages <= 0 && entry.totalVolumes <= 0 && entry.totalChapters <= 0
+        val missingCreator = entry.creator.isNullOrBlank()
+        return SyncJobReadiness.evaluateNeedsSync(
+            entry = entry,
+            forceRefresh = forceRefresh,
+            hasValidId = !extId.isNullOrBlank(),
+            missingEssentialField = missingCover || missingDescription || missingTotalUnit || missingCreator,
+            now = now
+        )
     }
 
     fun startSync(
@@ -111,7 +108,8 @@ object BookSyncManager {
         forceRefresh: Boolean = false,
         targetEntryIds: Set<Long>? = null,
         targetProfileId: Long? = null,
-        targetProfileName: String? = null
+        targetProfileName: String? = null,
+        replaceCustomCovers: Boolean = false
     ) {
         val profileId = targetProfileId ?: repository.activeUser.value.id
         val profileName = targetProfileName ?: repository.activeUser.value.name
@@ -124,6 +122,7 @@ object BookSyncManager {
             }
         }
 
+        cancelNotified.set(false)
         _syncState.update {
             it.copy(
                 isRunning = true,
@@ -142,8 +141,9 @@ object BookSyncManager {
         }
 
         syncJob = scope.launch {
-            SyncForegroundService.start(context)
+            SyncForegroundService.start(context, profileName)
             NotificationHelper.initNotificationChannels(context)
+            try {
 
             val allEntries = repository.getAllEntriesForUserSync(profileId)
             val entriesPool = if (targetEntryIds != null) {
@@ -202,6 +202,7 @@ object BookSyncManager {
                     )
                 }
 
+                _lastResult.value = SyncJobReadiness.buildSyncResult(emptyOrInfoMessage = msg)
                 NotificationHelper.showBookSyncComplete(
                     context = context,
                     completed = 0,
@@ -252,7 +253,8 @@ object BookSyncManager {
             val mutex = Mutex()
 
             var index = 0
-            while (index < eligible.size && syncJob?.isCancelled != true) {
+            while (index < eligible.size) {
+                coroutineContext.ensureActive()
                 val batchSize = currentBatchSize.coerceIn(minBatchSize, maxBatchSize)
                 val chunk = eligible.subList(index, minOf(index + batchSize, eligible.size))
 
@@ -271,14 +273,15 @@ object BookSyncManager {
                 coroutineScope {
                     chunk.map { entry ->
                         async {
-                            if (syncJob?.isCancelled == true) return@async
+                            coroutineContext.ensureActive()
                             try {
                                 val outcome = syncSingleEntry(
                                     context = context,
                                     repository = repository,
                                     entry = entry,
                                     profileId = profileId,
-                                    forceRefresh = forceRefresh
+                                    forceRefresh = forceRefresh,
+                                    replaceCustomCovers = replaceCustomCovers
                                 )
                                 mutex.withLock {
                                     completed++
@@ -301,7 +304,6 @@ object BookSyncManager {
                                             statusMessage = "Synced $completed / $total ($updated updated${if (failed > 0) ", $failed failed" else ""})"
                                         )
                                     }
-                                    NotificationHelper.showBookSyncProgress(context, completed, total, entry.title, profileName = profileName)
                                 }
                             } catch (e: CancellationException) {
                                 throw e
@@ -352,30 +354,72 @@ object BookSyncManager {
 
 
 
-            val isCancelled = syncJob?.isCancelled == true
+            val isCancelled = !coroutineContext.isActive
             _syncState.update {
                 it.copy(
                     isRunning = false,
                     isCompleted = true,
                     statusMessage = when {
-                        isCancelled -> "Sync cancelled ($completed/$total processed, $updated updated)"
+                        isCancelled -> "Sync canceled ($completed/$total processed, $updated updated)"
                         failed == 0 -> "Sync complete! Updated $updated book entries."
                         else -> "Sync complete with $failed skipped/failed ($updated updated)."
                     }
                 )
             }
 
-            NotificationHelper.showBookSyncComplete(
-                context = context,
-                completed = completed,
-                total = total,
+            _lastResult.value = SyncJobReadiness.buildSyncResult(
                 updated = updated,
                 failed = failed,
+                total = total,
                 lastError = lastError,
-                isCancelled = isCancelled,
-                profileName = profileName
+                isCancelled = isCancelled
             )
-            SyncForegroundService.checkAndStop(context)
+            if (!isCancelled || cancelNotified.compareAndSet(false, true)) {
+                NotificationHelper.showBookSyncComplete(
+                    context = context,
+                    completed = completed,
+                    total = total,
+                    updated = updated,
+                    failed = failed,
+                    lastError = lastError,
+                    isCancelled = isCancelled,
+                    profileName = profileName
+                )
+            }
+            } catch (e: CancellationException) {
+                val wasRunning = _syncState.value.isRunning
+                val snap = _syncState.value
+                _syncState.update {
+                    it.copy(
+                        isRunning = false,
+                        isCompleted = true,
+                        statusMessage = "Sync canceled by user"
+                    )
+                }
+                if (wasRunning) {
+                    _lastResult.value = SyncJobReadiness.buildSyncResult(
+                        updated = snap.updatedCount,
+                        failed = snap.failedCount,
+                        total = snap.totalCount,
+                        isCancelled = true
+                    )
+                    if (cancelNotified.compareAndSet(false, true)) {
+                        NotificationHelper.showBookSyncComplete(
+                            context = context,
+                            completed = snap.completedCount,
+                            total = snap.totalCount,
+                            updated = snap.updatedCount,
+                            failed = snap.failedCount,
+                            lastError = "Canceled by user",
+                            isCancelled = true,
+                            profileName = profileName
+                        )
+                    }
+                }
+                throw e
+            } finally {
+                SyncForegroundService.checkAndStop(context)
+            }
         }
     }
 
@@ -434,7 +478,8 @@ object BookSyncManager {
         repository: MediaRepository,
         entry: MediaEntry,
         profileId: Long,
-        forceRefresh: Boolean
+        forceRefresh: Boolean,
+        replaceCustomCovers: Boolean = false
     ): BookSyncItemResult {
         val extId = (entry.externalId ?: entry.foreignDatabaseId)?.trim()
         val canonSrc = ExternalSources.canonical(entry.externalSource ?: entry.foreignDatabaseSource, extId)
@@ -442,6 +487,17 @@ object BookSyncManager {
 
         var bookDetails: BookDetails? = null
         var needsExternalRefRepair = false
+        var rateLimitFailure: Throwable? = null
+
+        fun <T> unwrapOrTrackRateLimit(res: Result<T>): T? {
+            if (res.isFailure) {
+                val ex = res.exceptionOrNull()
+                if (SyncJobReadiness.isRateLimitError(ex) && rateLimitFailure == null) {
+                    rateLimitFailure = ex
+                }
+            }
+            return res.getOrNull()
+        }
 
         if (isLightNovel) {
             val existingAniNum = if (canonSrc == ExternalSources.ANILIST) extId?.toLongOrNull()?.takeIf { it > 0 } else null
@@ -449,7 +505,9 @@ object BookSyncManager {
 
             var directLnItem: JikanMediaDetails? = null
             if (existingMalNum != null) {
-                directLnItem = JikanApiClient.fetchMediaDetails(malId = existingMalNum, isManga = true, title = entry.title).getOrNull()
+                directLnItem = unwrapOrTrackRateLimit(
+                    JikanApiClient.fetchMediaDetails(malId = existingMalNum, isManga = true, title = entry.title)
+                )
             } else if (existingAniNum != null) {
                 val aniCheck = JikanApiClient.queryAniListById(aniListId = existingAniNum, isManga = true)
                 if (aniCheck.isSuccess) {
@@ -460,7 +518,11 @@ object BookSyncManager {
                         directLnItem = aniById
                     }
                 } else {
-                    val msg = aniCheck.exceptionOrNull()?.message.orEmpty()
+                    val ex = aniCheck.exceptionOrNull()
+                    if (SyncJobReadiness.isRateLimitError(ex) && rateLimitFailure == null) {
+                        rateLimitFailure = ex
+                    }
+                    val msg = ex?.message.orEmpty()
                     if (msg.contains("404") || msg.contains("Not Found", ignoreCase = true)) {
                         needsExternalRefRepair = true
                     }
@@ -469,7 +531,7 @@ object BookSyncManager {
 
             val lnItem = directLnItem ?: if (needsExternalRefRepair || shouldAttemptBookTitleFallback(entry)) {
                 val lnResult = BookMetadataManager.searchLightNovels(entry.title, limit = 5)
-                val candidates = lnResult.getOrNull().orEmpty()
+                val candidates = unwrapOrTrackRateLimit(lnResult).orEmpty()
                 val confidentLn = selectConfidentLightNovelMatch(entry, candidates)
                 if (needsExternalRefRepair) confidentLn else (confidentLn ?: candidates.firstOrNull())
             } else {
@@ -484,7 +546,7 @@ object BookSyncManager {
                     subtitle = lnItem.alternateTitle,
                     authors = lnItem.authors?.split(",")?.map { it.trim() } ?: emptyList(),
                     publishedDate = lnItem.airedStartDate?.let {
-                        SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date(it))
+                        com.lx.tracklist.util.DateFormats.formatIsoDateOnly(it)
                     },
                     description = lnItem.synopsis,
                     pageCount = lnItem.totalPages,
@@ -494,6 +556,7 @@ object BookSyncManager {
                     categories = lnItem.tags?.split(",")?.map { it.trim() } ?: emptyList(),
                     averageScore = lnItem.externalScore,
                     sourceProvider = ref?.first ?: (ExternalSources.canonical(lnItem.sourceProvider) ?: ExternalSources.ANILIST),
+                    language = com.lx.tracklist.ui.search.OriginalLanguageRegistry.normalizeToIso6391(lnItem.originalLanguage),
                     scoreSource = lnItem.externalScoreSource ?: ExternalSources.ANILIST
                 )
             }
@@ -504,15 +567,15 @@ object BookSyncManager {
 
             // 1. Direct ID lookup strictly scoped to the canonical source
             if (canonSrc == ExternalSources.GOOGLE_BOOKS && !cleanExtId.isNullOrBlank()) {
-                bookDetails = GoogleBooksApiClient.fetchVolumeDetails(cleanExtId, context).getOrNull()
+                bookDetails = unwrapOrTrackRateLimit(GoogleBooksApiClient.fetchVolumeDetails(cleanExtId, context))
             } else if (canonSrc == ExternalSources.OPEN_LIBRARY && !cleanExtId.isNullOrBlank()) {
-                bookDetails = OpenLibraryApiClient.fetchWorkDetails(cleanExtId).getOrNull()
+                bookDetails = unwrapOrTrackRateLimit(OpenLibraryApiClient.fetchWorkDetails(cleanExtId))
             }
 
             // 2. Direct ID fallback only if source was unassigned
             if (bookDetails == null && canonSrc == null && !cleanExtId.isNullOrBlank()) {
-                bookDetails = GoogleBooksApiClient.fetchVolumeDetails(cleanExtId, context).getOrNull()
-                    ?: OpenLibraryApiClient.fetchWorkDetails(cleanExtId).getOrNull()
+                bookDetails = unwrapOrTrackRateLimit(GoogleBooksApiClient.fetchVolumeDetails(cleanExtId, context))
+                    ?: unwrapOrTrackRateLimit(OpenLibraryApiClient.fetchWorkDetails(cleanExtId))
             }
 
             // 3. Fallback to ISBN / title ONLY when entry has no valid ID
@@ -523,14 +586,15 @@ object BookSyncManager {
                 }
                 if (!isbn.isNullOrBlank()) {
                     coroutineScope {
-                        val googleAsync = async { GoogleBooksApiClient.searchByIsbn(isbn, context).getOrNull() }
-                        val openLibAsync = async { OpenLibraryApiClient.searchByIsbn(isbn).getOrNull() }
+                        val googleAsync = async { unwrapOrTrackRateLimit(GoogleBooksApiClient.searchByIsbn(isbn, context)) }
+                        val openLibAsync = async { unwrapOrTrackRateLimit(OpenLibraryApiClient.searchByIsbn(isbn)) }
                         bookDetails = googleAsync.await() ?: openLibAsync.await()
                     }
                 }
 
                 if (bookDetails == null && entry.title.isNotBlank()) {
-                    bookDetails = BookMetadataManager.searchBooks(entry.title, context, limit = 1).getOrNull()?.firstOrNull()
+                    bookDetails = unwrapOrTrackRateLimit(BookMetadataManager.searchBooks(entry.title, context, limit = 1))
+                        ?.firstOrNull()
                 }
             }
         }
@@ -557,25 +621,33 @@ object BookSyncManager {
                 needsExternalRefRepair = needsExternalRefRepair,
                 isCoverBroken = isCoverBroken,
                 fetchedRelatedJson = fetchedRelatedJson,
-                forceRefresh = forceRefresh
+                forceRefresh = forceRefresh,
+                replaceCustomCovers = replaceCustomCovers
             )
 
-            if (hasChanges) {
-                if (updatedEntry.coverImageUri != latest.coverImageUri && !updatedEntry.coverImageUri.isNullOrBlank()) {
-                    FailedCoverTracker.markSuccess(latest.id, updatedEntry.coverImageUri)
-                    try {
-                        val imageLoader = Coil.imageLoader(context)
-                        val request = ImageRequest.Builder(context)
-                            .data(updatedEntry.coverImageUri)
-                            .memoryCachePolicy(CachePolicy.ENABLED)
-                            .diskCachePolicy(CachePolicy.ENABLED)
-                            .build()
-                        imageLoader.enqueue(request)
-                    } catch (_: Exception) {}
-                }
-                repository.updateMetadataOnly(updatedEntry)
+            if (hasChanges && updatedEntry.coverImageUri != latest.coverImageUri && !updatedEntry.coverImageUri.isNullOrBlank()) {
+                FailedCoverTracker.markSuccess(latest.id, updatedEntry.coverImageUri)
+                try {
+                    val imageLoader = Coil.imageLoader(context)
+                    val request = ImageRequest.Builder(context)
+                        .data(updatedEntry.coverImageUri)
+                        .memoryCachePolicy(CachePolicy.ENABLED)
+                        .diskCachePolicy(CachePolicy.ENABLED)
+                        .build()
+                    imageLoader.enqueue(request)
+                } catch (_: Exception) {}
             }
+            repository.updateMetadataOnly(updatedEntry)
             return BookSyncItemResult(hasChanges = hasChanges, isSuccess = true)
+        }
+
+        if (rateLimitFailure != null) {
+            return BookSyncItemResult(
+                hasChanges = false,
+                isSuccess = false,
+                errorMessage = rateLimitFailure!!.message ?: "Rate limited (HTTP 429)",
+                isRateLimit = true
+            )
         }
 
         return BookSyncItemResult(
@@ -592,7 +664,8 @@ object BookSyncManager {
         isCoverBroken: Boolean = false,
         fetchedRelatedJson: String? = null,
         forceRefresh: Boolean = false,
-        now: Long = System.currentTimeMillis()
+        now: Long = System.currentTimeMillis(),
+        replaceCustomCovers: Boolean = false
     ): Pair<MediaEntry, Boolean> {
         var hasChanges = false
         var finalCoverUri: String? = latest.coverImageUri
@@ -612,23 +685,20 @@ object BookSyncManager {
             }
         }
 
-        val needsCover = latest.coverImageUri.isNullOrBlank() ||
-            latest.coverImageUri.startsWith("file:") ||
-            isCoverBroken ||
-            forceRefresh
-        if (!bookDetails.coverUrl.isNullOrBlank() && needsCover && bookDetails.coverUrl != latest.coverImageUri) {
-            finalCoverUri = bookDetails.coverUrl
+        val resolvedCover = SyncJobReadiness.resolveSyncedCoverUri(
+            existingUri = latest.coverImageUri,
+            incomingUri = bookDetails.coverUrl,
+            isCoverBroken = isCoverBroken,
+            forceRefresh = forceRefresh,
+            replaceCustomCovers = replaceCustomCovers
+        )
+        if (resolvedCover != latest.coverImageUri && !resolvedCover.isNullOrBlank()) {
+            finalCoverUri = resolvedCover
             hasChanges = true
         }
 
         val publishEpoch = bookDetails.publishedDate?.let { dateStr ->
-            try {
-                when (dateStr.length) {
-                    4 -> SimpleDateFormat("yyyy", Locale.US).parse(dateStr)?.time
-                    7 -> SimpleDateFormat("yyyy-MM", Locale.US).parse(dateStr)?.time
-                    else -> SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(dateStr)?.time
-                }
-            } catch (_: Exception) { null }
+            com.lx.tracklist.util.DateFormats.parseFlexibleDateOnly(dateStr)
         }
 
         val newAiredStart = if ((latest.airedStartDate == null || forceRefresh) && publishEpoch != null && publishEpoch != latest.airedStartDate) {
@@ -645,11 +715,31 @@ object BookSyncManager {
             latest.airedEndDate
         }
 
-        val newAltTitle = if ((latest.alternateTitle.isNullOrBlank() || forceRefresh) && !bookDetails.subtitle.isNullOrBlank() && bookDetails.subtitle != latest.alternateTitle) {
+        val currentAlts = (latest.alternateTitle?.split("\n") ?: emptyList())
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+        val candidateAlts = listOfNotNull(
+            bookDetails.title.trim().takeIf { it.isNotBlank() && !it.equals(latest.title, ignoreCase = true) },
+            bookDetails.subtitle?.trim()?.takeIf { it.isNotBlank() && !it.equals(latest.title, ignoreCase = true) }
+        )
+        val newAltTitle = when {
+            latest.alternateTitle.isNullOrBlank() ->
+                candidateAlts.distinct().joinToString("\n").takeIf { it.isNotBlank() }
+            forceRefresh ->
+                (currentAlts + candidateAlts).distinct().joinToString("\n").takeIf { it.isNotBlank() }
+                    ?: latest.alternateTitle
+            else -> latest.alternateTitle
+        }
+        if (newAltTitle != latest.alternateTitle) {
             hasChanges = true
-            bookDetails.subtitle
+        }
+
+        val candidateCreator = bookDetails.authorString.trim().takeIf { it.isNotBlank() }
+        val newCreator = if ((latest.creator.isNullOrBlank() || forceRefresh) && candidateCreator != null && candidateCreator != latest.creator) {
+            hasChanges = true
+            candidateCreator
         } else {
-            latest.alternateTitle
+            latest.creator
         }
 
         val tagsStr = bookDetails.buildTagsString()
@@ -669,21 +759,18 @@ object BookSyncManager {
             curDesc
         }
 
-        val newScore = if ((latest.externalScore == null || forceRefresh) && bookDetails.averageScore != null && bookDetails.averageScore != latest.externalScore) {
-            hasChanges = true
-            bookDetails.averageScore
-        } else {
-            latest.externalScore
-        }
-
         val resolvedScoreSource = (bookDetails.scoreSource ?: bookDetails.sourceProvider)
             .takeIf { it.isNotBlank() }
             ?.let { ExternalSources.canonical(it) ?: it }
-        val newScoreSource = if (bookDetails.averageScore != null && resolvedScoreSource != null) {
-            if (resolvedScoreSource != latest.externalScoreSource && newScore != null) hasChanges = true
-            resolvedScoreSource
-        } else {
-            latest.externalScoreSource
+        val (newScore, newScoreSource) = SyncJobReadiness.resolveScorePair(
+            existingScore = latest.externalScore,
+            existingScoreSource = latest.externalScoreSource,
+            incomingScore = bookDetails.averageScore,
+            incomingScoreSource = resolvedScoreSource,
+            forceRefresh = forceRefresh
+        )
+        if (newScore != latest.externalScore || newScoreSource != latest.externalScoreSource) {
+            hasChanges = true
         }
 
         val targetUnit = resolveUpdatedBookTrackingUnit(latest, bookDetails)
@@ -719,15 +806,17 @@ object BookSyncManager {
             latest.relatedEntriesJson
         }
 
-        val newOriginalLanguage = if (latest.originalLanguage.isNullOrBlank() && !bookDetails.language.isNullOrBlank()) {
+        val normalizedLang = com.lx.tracklist.ui.search.OriginalLanguageRegistry.normalizeToIso6391(bookDetails.language)
+        val newOriginalLanguage = if (latest.originalLanguage.isNullOrBlank() && !normalizedLang.isNullOrBlank()) {
             hasChanges = true
-            bookDetails.language
+            normalizedLang
         } else {
             latest.originalLanguage
         }
 
         val updatedEntry = latest.copy(
             coverImageUri = finalCoverUri,
+            creator = newCreator,
             externalId = finalExternalId,
             externalSource = finalExternalSource,
             alternateTitle = newAltTitle,
@@ -751,28 +840,38 @@ object BookSyncManager {
 
     fun cancelSync(context: Context? = null) {
         val job = syncJob ?: return
-        if (job.isActive) {
+        if (job.isActive || _syncState.value.isRunning) {
             job.cancel()
             _syncState.update {
                 it.copy(
                     isRunning = false,
                     isCompleted = true,
-                    statusMessage = "Sync cancelled by user"
+                    statusMessage = "Sync canceled by user"
                 )
             }
-            val ctx = context ?: LXApplication.instance
             val state = _syncState.value
-            NotificationHelper.showBookSyncComplete(
-                context = ctx,
-                completed = state.completedCount,
-                total = state.totalCount,
+            _lastResult.value = SyncJobReadiness.buildSyncResult(
                 updated = state.updatedCount,
                 failed = state.failedCount,
-                lastError = "Cancelled by user",
-                isCancelled = true,
-                profileName = state.profileName
+                total = state.totalCount,
+                isCancelled = true
             )
-            SyncForegroundService.checkAndStop(ctx)
+            val ctx = context ?: runCatching { LXApplication.instance }.getOrNull()
+            if (ctx != null) {
+                if (cancelNotified.compareAndSet(false, true)) {
+                    NotificationHelper.showBookSyncComplete(
+                        context = ctx,
+                        completed = state.completedCount,
+                        total = state.totalCount,
+                        updated = state.updatedCount,
+                        failed = state.failedCount,
+                        lastError = "Canceled by user",
+                        isCancelled = true,
+                        profileName = state.profileName
+                    )
+                }
+                SyncForegroundService.checkAndStop(ctx)
+            }
         }
     }
 }

@@ -26,7 +26,8 @@ object RawgApiClient {
 
     private val gson = Gson()
     private val httpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        TmdbDnsHelper.newClientBuilder()
+            .addInterceptor(HostRateLimitInterceptor())
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .build()
@@ -371,6 +372,17 @@ object RawgApiClient {
         val obj = gson.fromJson(detailJsonStr, JsonObject::class.java)
         val id = obj.get("id")?.asLong?.toString() ?: targetId
         val name = obj.get("name")?.asString.orEmpty()
+        val altNames = mutableListOf<String>()
+        obj.getAsJsonArray("alternative_names")?.forEach { elem ->
+            val alt = when {
+                elem.isJsonPrimitive -> elem.asString.trim()
+                elem.isJsonObject -> elem.asJsonObject.get("name")?.asString?.trim()
+                else -> null
+            }
+            if (!alt.isNullOrBlank() && !alt.equals(name, ignoreCase = true) && !altNames.contains(alt)) {
+                altNames.add(alt)
+            }
+        }
         val summary = obj.get("description_raw")?.asString ?: obj.get("description")?.asString
 
         val coverUrl = obj.get("background_image")?.asString
@@ -460,6 +472,7 @@ object RawgApiClient {
             externalId = id,
             externalSource = "RAWG",
             title = name,
+            alternateTitles = altNames,
             summary = summary,
             coverUrl = coverUrl,
             artworkUrl = artworkUrl,

@@ -67,7 +67,7 @@ import coil.compose.AsyncImage
 import com.lx.tracklist.R
 import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.data.model.UserProfile
-import com.lx.tracklist.data.model.effectiveMediaTypeFor
+import com.lx.tracklist.ui.library.resolveSharedSortDisplayLabel
 import com.lx.tracklist.ui.theme.LXBackgroundBlack
 import com.lx.tracklist.ui.theme.LXBorder
 import com.lx.tracklist.ui.theme.LXPrimaryGreen
@@ -80,40 +80,24 @@ import kotlinx.coroutines.delay
 
 enum class SortOption(val displayName: String) {
     RECENTLY_UPDATED("Recently Updated"),
-    TITLE_ASC("Title (A-Z)"),
-    TITLE_DESC("Title (Z-A)"),
+    TITLE_ASC("Title (A–Z)"),
+    TITLE_DESC("Title (Z–A)"),
     SCORE_DESC("Highest Score"),
     PROGRESS_DESC("Highest Progress"),
-    TIME_SPENT_DESC("Most Time Watched / Played / Read"),
-    TIME_REMAINING_DESC("Most Time To Watch / Play / Read");
+    TIME_SPENT_DESC("Most Time Spent"),
+    TIME_REMAINING_DESC("Most Time Remaining");
 
     fun getDisplayLabel(
         mediaType: MediaType?,
         customCategoryTitle: String? = null,
         customCategories: List<com.lx.tracklist.data.model.CustomCategory> = emptyList()
-    ): String {
-        val resolvedMediaType = if (customCategoryTitle != null) {
-            customCategories.effectiveMediaTypeFor(customCategoryTitle) ?: mediaType
-        } else mediaType
-
-        return when (this) {
-            TIME_SPENT_DESC -> when {
-                resolvedMediaType?.isListenType == true -> "Most Time Listened"
-                resolvedMediaType?.isPlayType == true -> "Most Time Played"
-                resolvedMediaType?.isReadType == true -> "Most Time Read"
-                resolvedMediaType?.isWatchType == true -> "Most Time Watched"
-                else -> "Most Time Watched / Played / Read"
-            }
-            TIME_REMAINING_DESC -> when {
-                resolvedMediaType?.isListenType == true -> "Most Time To Listen"
-                resolvedMediaType?.isPlayType == true -> "Most Time To Play"
-                resolvedMediaType?.isReadType == true -> "Most Time To Read"
-                resolvedMediaType?.isWatchType == true -> "Most Time To Watch"
-                else -> "Most Time To Watch / Play / Read"
-            }
-            else -> displayName
-        }
-    }
+    ): String = resolveSharedSortDisplayLabel(
+        sortKey = name,
+        defaultDisplayName = displayName,
+        mediaType = mediaType,
+        customCategoryTitle = customCategoryTitle,
+        customCategories = customCategories
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -163,11 +147,7 @@ fun TopNavBar(
             if (isSearchActive) {
                 val focusRequester = remember { FocusRequester() }
                 val keyboardController = LocalSoftwareKeyboardController.current
-                val accentColor = if (ThemeManager.isBeyondTheme) Color(0xFFFC8181)
-                    else if (ThemeManager.isSlimeTheme) Color(0xFF38BDF8)
-                    else if (ThemeManager.isGateTheme) Color(0xFFFBBF24)
-                    else if (ThemeManager.isSkyTheme) Color(0xFF38BDF8)
-                    else LXPrimaryGreen
+                val accentColor = com.lx.tracklist.ui.theme.LXAccent
 
                 LaunchedEffect(Unit) {
                     delay(100L)
@@ -179,7 +159,7 @@ fun TopNavBar(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(42.dp)
+                        .height(48.dp)
                         .background(LXSurfaceVariant, RoundedCornerShape(21.dp))
                         .border(1.dp, LXBorder.copy(alpha = 0.5f), RoundedCornerShape(21.dp))
                         .padding(horizontal = 12.dp),
@@ -252,7 +232,9 @@ fun TopNavBar(
                     Text(
                         text = customCategoryTitle ?: selectedCategory.displayName,
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                        color = LXTextPrimary
+                        color = LXTextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Icon(
@@ -369,7 +351,7 @@ fun TopNavBar(
                             text = {
                                 Text(
                                     text = option.getDisplayLabel(selectedCategory, customCategoryTitle, customCategories),
-                                    color = if (option == selectedSort) (if (ThemeManager.isBeyondTheme) Color(0xFFFC8181) else LXPrimaryGreen) else LXTextPrimary,
+                                    color = if (option == selectedSort) com.lx.tracklist.ui.theme.LXAccent else LXTextPrimary,
                                     fontWeight = if (option == selectedSort) FontWeight.Bold else FontWeight.Normal
                                 )
                             },

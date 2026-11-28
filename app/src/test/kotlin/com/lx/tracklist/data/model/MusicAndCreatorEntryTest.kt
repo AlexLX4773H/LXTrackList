@@ -77,7 +77,8 @@ class MusicAndCreatorEntryTest {
         assertEquals("Queen", entry.artist)
         assertEquals("Artist", entry.getCreatorRoleLabel())
         assertEquals(0f, entry.progressFraction, 0.001f)
-        assertEquals("5:54 • Track 11 • A Night at the Opera", entry.displayProgress)
+        // PAR-16: Album name is shown once in card subtitle, not duplicated inside displayProgress
+        assertEquals("5:54 • Track 11", entry.displayProgress)
 
         // Increment progress (toggles to COMPLETED)
         entry = entry.incrementProgress()
@@ -85,11 +86,11 @@ class MusicAndCreatorEntryTest {
         assertEquals(1f, entry.progressFraction, 0.001f)
         assertEquals("Completed", entry.status.getDisplayLabel(entry.mediaType))
 
-        // Increment progress again (toggles back to WATCHING / listening)
+        // Increment progress again (stays COMPLETED, never un-completes per D14)
         entry = entry.incrementProgress()
-        assertEquals(MediaStatus.WATCHING, entry.status)
-        assertEquals("Listening", entry.status.getDisplayLabel(entry.mediaType))
-        assertEquals(0f, entry.progressFraction, 0.001f)
+        assertEquals(MediaStatus.COMPLETED, entry.status)
+        assertEquals("Completed", entry.status.getDisplayLabel(entry.mediaType))
+        assertEquals(1f, entry.progressFraction, 0.001f)
     }
 
     @Test

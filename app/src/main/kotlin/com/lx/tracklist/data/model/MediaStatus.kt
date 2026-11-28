@@ -36,17 +36,30 @@ enum class MediaStatus(val defaultLabel: String) {
     }
 
     companion object {
-        fun fromString(value: String): MediaStatus {
-            val normalized = value.trim().uppercase().replace(" ", "_").replace("-", "_")
-            return when {
-                normalized.contains("PLAYING") || normalized.contains("WATCHING") || normalized.contains("READING") || normalized.contains("LISTENING") -> WATCHING
-                normalized.contains("PLAN") -> PLAN_TO_WATCH
-                normalized.contains("COMPLETE") -> COMPLETED
-                normalized.contains("HOLD") -> ON_HOLD
-                normalized.contains("DROP") -> DROPPED
-                else -> WATCHING
+        fun fromStringOrNull(value: String?): MediaStatus? {
+            val clean = value?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            val normalized = clean
+                .uppercase()
+                .replace('_', ' ')
+                .replace('-', ' ')
+                .replace(Regex("\\s+"), " ")
+                .trim()
+            return when (normalized) {
+                "WATCHING", "READING", "PLAYING", "LISTENING", "CURRENT", "IN PROGRESS" -> WATCHING
+                "COMPLETED", "COMPLETE", "FINISHED", "DONE", "WATCHED", "READ", "PLAYED", "LISTENED" -> COMPLETED
+                "ON HOLD", "HOLD", "PAUSED", "PAUSE" -> ON_HOLD
+                "DROPPED", "DROP", "ABANDONED", "ABANDON" -> DROPPED
+                "PLAN TO WATCH", "PLAN TO READ", "PLAN TO PLAY", "PLAN TO LISTEN",
+                "PLANNED", "PLAN", "WANT TO READ", "WANT TO WATCH", "WANT TO PLAY", "WANT TO LISTEN",
+                "BACKLOG", "WISHLIST" -> PLAN_TO_WATCH
+                else -> when {
+                    normalized.startsWith("PLAN TO ") -> PLAN_TO_WATCH
+                    else -> null
+                }
             }
         }
+
+        fun fromString(value: String): MediaStatus = fromStringOrNull(value) ?: WATCHING
 
         fun fromMalStatus(status: Int): MediaStatus {
             return when (status) {

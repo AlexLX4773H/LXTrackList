@@ -50,4 +50,21 @@ object ExternalSources {
             else -> trimmed
         }
     }
+
+    /**
+     * Per-type selectable database sources in Add/Edit (FND-06 / PAR-05).
+     */
+    fun editableDatabaseSourcesFor(mediaType: MediaType): List<String> = when (mediaType) {
+        MediaType.ANIME -> listOf(MAL, ANILIST, KITSU, TMDB)
+        MediaType.MANGA, MediaType.MANHWA -> listOf(MAL, ANILIST, MANGADEX, KITSU, TACHIYOMI)
+        MediaType.BOOK -> listOf(GOOGLE_BOOKS, OPEN_LIBRARY, MAL, ANILIST)
+        MediaType.MOVIE, MediaType.SHOW -> listOf(TMDB)
+        MediaType.GAME -> listOf(IGDB, RAWG)
+        MediaType.MUSIC -> listOf(APPLE_MUSIC, MUSICBRAINZ)
+    }
+
+    /**
+     * Per-type selectable external score sources in Add/Edit (FND-06 / PAR-05).
+     */
+    fun editableScoreSourcesFor(mediaType: MediaType): List<String> = editableDatabaseSourcesFor(mediaType)
 }

@@ -15,6 +15,9 @@ import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
+/** Returns true when a nullable user rating is within the valid 1..10 range (STA-09). */
+fun Int?.isValidScore(): Boolean = this != null && this in 1..10
+
 @Entity(
     tableName = "media_entries",
     indices = [
@@ -218,6 +221,10 @@ data class MediaEntry(
         val src = ExternalSources.canonical(externalSource)
         return src == ExternalSources.MAL || src == ExternalSources.ANILIST
     }
+
+    /** Singular category label for a single entry, resolving Light Novel when applicable (WRD-05). */
+    fun singleItemCategoryLabel(): String =
+        if (isLightNovel()) "Light Novel" else mediaType.singularName
     fun getRelatedMediaItems(): List<RelatedMediaItem> {
         if (relatedEntriesJson.isNullOrBlank()) return emptyList()
         return try {
@@ -250,6 +257,66 @@ data class MediaEntry(
         return com.lx.tracklist.util.DurationFormatter.formatRuntime(current)
     }
 
+    private fun hasReadingUnitData(unit: TrackingUnit): Boolean = when (unit) {
+        TrackingUnit.PAGES -> currentPages > 0 || totalPages > 0
+        TrackingUnit.VOLUMES -> currentVolumes > 0 || totalVolumes > 0
+        TrackingUnit.CHAPTERS, TrackingUnit.COMBINED -> currentChapters > 0 || totalChapters > 0
+        else -> false
+    }
+
+    internal fun resolveReadingTimeUnit(): TrackingUnit? {
+        val preferredOrder = when (effectivePrimaryReadingUnit()) {
+            TrackingUnit.PAGES -> listOf(TrackingUnit.PAGES, TrackingUnit.CHAPTERS, TrackingUnit.VOLUMES)
+            TrackingUnit.VOLUMES -> listOf(TrackingUnit.VOLUMES, TrackingUnit.CHAPTERS, TrackingUnit.PAGES)
+            else -> if (mediaType == MediaType.BOOK) {
+                listOf(TrackingUnit.CHAPTERS, TrackingUnit.PAGES, TrackingUnit.VOLUMES)
+            } else {
+                listOf(TrackingUnit.CHAPTERS, TrackingUnit.VOLUMES, TrackingUnit.PAGES)
+            }
+        }
+        return preferredOrder.firstOrNull { hasReadingUnitData(it) }
+    }
+
+    private fun readingMinutesPerUnit(unit: TrackingUnit): Double = when (mediaType) {
+        MediaType.BOOK -> when (unit) {
+            TrackingUnit.PAGES -> 1.5
+            TrackingUnit.VOLUMES -> 180.0
+            else -> 10.0
+        }
+        else -> when (unit) {
+            TrackingUnit.PAGES -> 0.25
+            TrackingUnit.VOLUMES -> 60.0
+            else -> 5.0
+        }
+    }
+
+    private fun readingProgressCounts(unit: TrackingUnit): Pair<Int, Int> = when (unit) {
+        TrackingUnit.PAGES -> currentPages to totalPages
+        TrackingUnit.VOLUMES -> currentVolumes to totalVolumes
+        else -> currentChapters to totalChapters
+    }
+
+    fun totalConsumedEpisodes(): Int {
+        val watched = getTotalWatchedEpisodes()
+        val effectiveTotal = getEffectiveTotalEpisodes()
+        return watched + (rewatchCount * (if (effectiveTotal > 0) effectiveTotal else watched))
+    }
+
+    fun totalConsumedChapters(): Int =
+        currentChapters + (rewatchCount * (if (totalChapters > 0) totalChapters else currentChapters))
+
+    fun totalConsumedVolumes(): Int =
+        currentVolumes + (rewatchCount * (if (totalVolumes > 0) totalVolumes else currentVolumes))
+
+    fun totalConsumedPages(): Int =
+        currentPages + (rewatchCount * (if (totalPages > 0) totalPages else currentPages))
+
+    fun totalConsumedCycles(): Int =
+        (if (status == MediaStatus.COMPLETED) 1 else 0) + rewatchCount
+
+    private fun defaultEpisodeMinutes(): Int =
+        if (mediaType == MediaType.SHOW) DEFAULT_SHOW_EPISODE_MINUTES else DEFAULT_ANIME_EPISODE_MINUTES
+
     /**
      * Calculates the time already consumed/spent for this entry in minutes.
      * Incorporates watched episodes/runtime, read pages/chapters/volumes, and played hours/percentages,
@@ -259,42 +326,24 @@ data class MediaEntry(
         val isCompleted = status == MediaStatus.COMPLETED
         return when (mediaType) {
             MediaType.ANIME, MediaType.SHOW -> {
-                val epLen = (episodeLengthMinutes ?: (if (mediaType == MediaType.SHOW) 45 else 24)).toDouble().coerceAtLeast(1.0)
+                val epLen = (episodeLengthMinutes ?: defaultEpisodeMinutes()).toDouble().coerceAtLeast(1.0)
                 val watchedEp = getTotalWatchedEpisodes().toDouble()
                 val effectiveTotalEp = getEffectiveTotalEpisodes().toDouble()
                 val totalEpConsumed = watchedEp + (rewatchCount * (if (effectiveTotalEp > 0) effectiveTotalEp else watchedEp))
                 totalEpConsumed * epLen
             }
             MediaType.MOVIE -> {
-                val dur = (durationMinutes ?: 100).toDouble().coerceAtLeast(1.0)
+                val dur = (durationMinutes ?: DEFAULT_MOVIE_MINUTES).toDouble().coerceAtLeast(1.0)
                 val totalViews = (if (isCompleted) 1 else 0) + rewatchCount
                 val watchedMin = if (isCompleted) 0.0 else (currentTimeMinutes ?: 0).toDouble().coerceIn(0.0, dur)
                 (totalViews * dur) + watchedMin
             }
-            MediaType.MANGA, MediaType.MANHWA -> {
-                val chRead = (currentChapters + (rewatchCount * (if (totalChapters > 0) totalChapters else currentChapters))).toDouble()
-                val volRead = (currentVolumes + (rewatchCount * (if (totalVolumes > 0) totalVolumes else currentVolumes))).toDouble()
-                if (chRead > 0) {
-                    chRead * 5.0
-                } else if (volRead > 0) {
-                    volRead * 60.0
-                } else {
-                    0.0
-                }
-            }
-            MediaType.BOOK -> {
-                val pagesRead = (currentPages + (rewatchCount * (if (totalPages > 0) totalPages else currentPages))).toDouble()
-                val chRead = (currentChapters + (rewatchCount * (if (totalChapters > 0) totalChapters else currentChapters))).toDouble()
-                val volRead = (currentVolumes + (rewatchCount * (if (totalVolumes > 0) totalVolumes else currentVolumes))).toDouble()
-                if (pagesRead > 0) {
-                    pagesRead * 1.5
-                } else if (chRead > 0) {
-                    chRead * 10.0
-                } else if (volRead > 0) {
-                    volRead * 180.0
-                } else {
-                    0.0
-                }
+            MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> {
+                val unit = resolveReadingTimeUnit() ?: return 0.0
+                val rate = readingMinutesPerUnit(unit)
+                val (current, total) = readingProgressCounts(unit)
+                val consumed = current + (rewatchCount * (if (total > 0) total else current))
+                consumed.toDouble() * rate
             }
             MediaType.GAME -> {
                 val userHours = if (customUnitLabel?.trim()?.equals("Hours", ignoreCase = true) == true) {
@@ -342,7 +391,7 @@ data class MediaEntry(
 
         return when (mediaType) {
             MediaType.ANIME, MediaType.SHOW -> {
-                val epLen = (episodeLengthMinutes ?: (if (mediaType == MediaType.SHOW) 45 else 24)).toDouble().coerceAtLeast(1.0)
+                val epLen = (episodeLengthMinutes ?: defaultEpisodeMinutes()).toDouble().coerceAtLeast(1.0)
                 val watchedEp = getTotalWatchedEpisodes()
                 val effectiveTotalEp = getEffectiveTotalEpisodes()
                 if (effectiveTotalEp > 0 && effectiveTotalEp > watchedEp) {
@@ -354,29 +403,15 @@ data class MediaEntry(
                 }
             }
             MediaType.MOVIE -> {
-                val dur = (durationMinutes ?: 100).toDouble().coerceAtLeast(1.0)
+                val dur = (durationMinutes ?: DEFAULT_MOVIE_MINUTES).toDouble().coerceAtLeast(1.0)
                 val watchedMin = (currentTimeMinutes ?: 0).toDouble().coerceIn(0.0, dur)
                 (dur - watchedMin).coerceAtLeast(0.0)
             }
-            MediaType.MANGA, MediaType.MANHWA -> {
-                if (totalChapters > 0 && totalChapters > currentChapters) {
-                    (totalChapters - currentChapters) * 5.0
-                } else if (totalVolumes > 0 && totalVolumes > currentVolumes) {
-                    (totalVolumes - currentVolumes) * 60.0
-                } else {
-                    0.0
-                }
-            }
-            MediaType.BOOK -> {
-                if (totalPages > 0 && totalPages > currentPages) {
-                    (totalPages - currentPages) * 1.5
-                } else if (totalChapters > 0 && totalChapters > currentChapters) {
-                    (totalChapters - currentChapters) * 10.0
-                } else if (totalVolumes > 0 && totalVolumes > currentVolumes) {
-                    (totalVolumes - currentVolumes) * 180.0
-                } else {
-                    0.0
-                }
+            MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> {
+                val unit = resolveReadingTimeUnit() ?: return 0.0
+                val rate = readingMinutesPerUnit(unit)
+                val (current, total) = readingProgressCounts(unit)
+                if (total > 0 && total > current) (total - current).toDouble() * rate else 0.0
             }
             MediaType.GAME -> {
                 if (gameProgressPercent >= 100) return 0.0
@@ -489,10 +524,12 @@ data class MediaEntry(
     val foreignDatabaseSource: String?
         get() = externalSource
 
-    fun getSeasonEpisodes(): List<Int> {
-        if (mediaType != MediaType.SHOW) return emptyList()
-        return parseSeasonEpisodes(seasonEpisodesJson)
+    @delegate:Ignore
+    private val cachedSeasonEpisodes: List<Int> by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        if (mediaType != MediaType.SHOW) emptyList() else parseSeasonEpisodes(seasonEpisodesJson)
     }
+
+    fun getSeasonEpisodes(): List<Int> = cachedSeasonEpisodes
 
     fun hasSeasonEpisodeTracking(): Boolean {
         return mediaType == MediaType.SHOW && getSeasonEpisodes().any { it > 0 }
@@ -526,6 +563,17 @@ data class MediaEntry(
         return priorEpisodes + currentEpisodes.coerceAtLeast(0)
     }
 
+    /**
+     * Canonical primary reading unit shared across progress display, Detail progress edit, and +/- steppers.
+     * `COMBINED` always treats [TrackingUnit.CHAPTERS] as the primary editable/stepped unit for all reading types.
+     */
+    fun effectivePrimaryReadingUnit(): TrackingUnit =
+        when (TrackingUnit.sanitizeForMediaType(trackingUnit, mediaType)) {
+            TrackingUnit.VOLUMES -> TrackingUnit.VOLUMES
+            TrackingUnit.PAGES -> TrackingUnit.PAGES
+            else -> TrackingUnit.CHAPTERS
+        }
+
     val displayProgress: String
         get() = when (mediaType) {
             MediaType.ANIME, MediaType.SHOW -> {
@@ -544,70 +592,65 @@ data class MediaEntry(
                         }
                     } else {
                         if (isAiring && airedEpisodes > 0) {
-                            "$currentEpisodes/$airedEpisodes ($totalStr) ep$timeStr"
+                            "Ep $currentEpisodes/$airedEpisodes ($totalStr)$timeStr"
                         } else {
-                            "$currentEpisodes/$totalStr ep$timeStr"
+                            "Ep $currentEpisodes/$totalStr$timeStr"
                         }
                     }
                 }
             }
             MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> {
-                when (trackingUnit) {
-                    TrackingUnit.VOLUMES -> {
-                        val totalStr = if (totalVolumes > 0) "$totalVolumes" else "?"
-                        "Vol $currentVolumes/$totalStr"
+                if (trackingUnit == TrackingUnit.COMBINED) {
+                    val parts = mutableListOf<String>()
+                    if (currentVolumes > 0 || totalVolumes > 0) {
+                        parts.add("Vol $currentVolumes" + if (totalVolumes > 0) "/$totalVolumes" else "")
                     }
-                    TrackingUnit.PAGES -> {
-                        val totalStr = if (totalPages > 0) "$totalPages" else "?"
-                        "$currentPages/$totalStr p"
-                    }
-                    TrackingUnit.COMBINED -> {
-                        val parts = mutableListOf<String>()
-                        if (currentVolumes > 0 || totalVolumes > 0) {
-                            parts.add("Vol $currentVolumes" + if (totalVolumes > 0) "/$totalVolumes" else "")
-                        }
-                        if (currentChapters > 0 || totalChapters > 0 || airedChapters > 0) {
-                            val chStr = if (isAiring && airedChapters > 0) {
-                                "Ch $currentChapters/$airedChapters" + if (totalChapters > 0) " ($totalChapters)" else ""
-                            } else {
-                                "Ch $currentChapters" + if (totalChapters > 0) "/$totalChapters" else ""
-                            }
-                            parts.add(chStr)
-                        }
-                        if (currentPages > 0 || totalPages > 0) {
-                            parts.add("$currentPages" + if (totalPages > 0) "/$totalPages" else "" + "p")
-                        }
-                        if (parts.isEmpty()) {
-                            val totalStr = if (totalChapters > 0) "$totalChapters" else "?"
-                            if (isAiring && airedChapters > 0) {
-                                "Ch $currentChapters/$airedChapters ($totalStr)"
-                            } else {
-                                "Ch $currentChapters/$totalStr"
-                            }
+                    if (currentChapters > 0 || totalChapters > 0 || airedChapters > 0) {
+                        val chStr = if (isAiring && airedChapters > 0) {
+                            "Ch $currentChapters/$airedChapters" + if (totalChapters > 0) " ($totalChapters)" else ""
                         } else {
-                            parts.joinToString(" • ")
+                            "Ch $currentChapters" + if (totalChapters > 0) "/$totalChapters" else ""
                         }
+                        parts.add(chStr)
                     }
-                    TrackingUnit.CHAPTERS -> {
+                    if (currentPages > 0 || totalPages > 0) {
+                        parts.add("Pg $currentPages" + (if (totalPages > 0) "/$totalPages" else ""))
+                    }
+                    if (parts.isEmpty()) {
                         val totalStr = if (totalChapters > 0) "$totalChapters" else "?"
                         if (isAiring && airedChapters > 0) {
                             "Ch $currentChapters/$airedChapters ($totalStr)"
                         } else {
                             "Ch $currentChapters/$totalStr"
                         }
+                    } else {
+                        parts.joinToString(" • ")
                     }
-                    else -> {
-                        val totalStr = if (totalChapters > 0) "$totalChapters" else "?"
-                        "Ch $currentChapters/$totalStr"
+                } else {
+                    when (effectivePrimaryReadingUnit()) {
+                        TrackingUnit.VOLUMES -> {
+                            val totalStr = if (totalVolumes > 0) "$totalVolumes" else "?"
+                            "Vol $currentVolumes/$totalStr"
+                        }
+                        TrackingUnit.PAGES -> {
+                            val totalStr = if (totalPages > 0) "$totalPages" else "?"
+                            "Pg $currentPages/$totalStr"
+                        }
+                        else -> {
+                            val totalStr = if (totalChapters > 0) "$totalChapters" else "?"
+                            if (isAiring && airedChapters > 0) {
+                                "Ch $currentChapters/$airedChapters ($totalStr)"
+                            } else {
+                                "Ch $currentChapters/$totalStr"
+                            }
+                        }
                     }
                 }
             }
             MediaType.MOVIE -> {
                 val seriesStr = if (movieSeriesNumber != null) "#$movieSeriesNumber" else ""
                 val durStr = if (durationMinutes != null && durationMinutes > 0) {
-                    val h = durationMinutes / 60
-                    val m = durationMinutes % 60
-                    if (h > 0) "${h}h ${m}m" else "${m}m"
+                    com.lx.tracklist.util.DurationFormatter.formatRuntime(durationMinutes)
                 } else ""
                 val timeStr = if (currentTimeMinutes != null && currentTimeMinutes > 0) {
                     formatPlaybackTime() ?: "${currentTimeMinutes}m"
@@ -619,7 +662,7 @@ data class MediaEntry(
                 } else durStr
 
                 listOf(seriesStr, progressText).filter { it.isNotBlank() }.joinToString(" • ")
-                    .ifBlank { if (status == MediaStatus.COMPLETED) "Watched" else "Planned" }
+                    .ifBlank { status.getDisplayLabel(mediaType) }
             }
             MediaType.GAME -> {
                 if (trackingUnit == TrackingUnit.PERCENTAGE) {
@@ -637,12 +680,9 @@ data class MediaEntry(
             MediaType.MUSIC -> {
                 val durSec = durationMinutes ?: 0
                 val durStr = if (durSec > 0) formatMusicDuration(durSec) else ""
-                val albumStr = movieSeriesName?.let { alb ->
-                    val trackStr = if (movieSeriesNumber != null) "Track $movieSeriesNumber" else ""
-                    listOf(trackStr, alb).filter { it.isNotBlank() }.joinToString(" • ")
-                } ?: ""
-                listOf(durStr, albumStr).filter { it.isNotBlank() }.joinToString(" • ")
-                    .ifBlank { if (status == MediaStatus.COMPLETED) "Listened" else "Planned" }
+                val trackStr = if (movieSeriesNumber != null) "Track $movieSeriesNumber" else ""
+                listOf(durStr, trackStr).filter { it.isNotBlank() }.joinToString(" • ")
+                    .ifBlank { status.getDisplayLabel(mediaType) }
             }
         }
 
@@ -653,7 +693,7 @@ data class MediaEntry(
             MediaType.ANIME, MediaType.SHOW -> {
                 val overallTotal = getEffectiveTotalEpisodes()
                 if (overallTotal > 0) {
-                    val epLen = episodeLengthMinutes ?: 24
+                    val epLen = episodeLengthMinutes ?: defaultEpisodeMinutes()
                     val intraEp = if (currentTimeMinutes != null && currentTimeMinutes > 0 && epLen > 0) {
                         (currentTimeMinutes.toFloat() / epLen).coerceIn(0f, 0.99f)
                     } else 0f
@@ -662,16 +702,12 @@ data class MediaEntry(
                 } else if (status == MediaStatus.COMPLETED) 1f else 0f
             }
             MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> {
-                when (trackingUnit) {
+                when (effectivePrimaryReadingUnit()) {
                     TrackingUnit.VOLUMES -> if (totalVolumes > 0) (currentVolumes.toFloat() / totalVolumes).coerceIn(0f, 1f) else 0f
                     TrackingUnit.PAGES -> if (totalPages > 0) (currentPages.toFloat() / totalPages).coerceIn(0f, 1f) else 0f
-                    TrackingUnit.CHAPTERS, TrackingUnit.COMBINED -> {
-                        if (totalChapters > 0) (currentChapters.toFloat() / totalChapters).coerceIn(0f, 1f)
-                        else if (totalVolumes > 0) (currentVolumes.toFloat() / totalVolumes).coerceIn(0f, 1f)
-                        else if (status == MediaStatus.COMPLETED) 1f else 0f
-                    }
                     else -> {
                         if (totalChapters > 0) (currentChapters.toFloat() / totalChapters).coerceIn(0f, 1f)
+                        else if (trackingUnit == TrackingUnit.COMBINED && totalVolumes > 0) (currentVolumes.toFloat() / totalVolumes).coerceIn(0f, 1f)
                         else if (status == MediaStatus.COMPLETED) 1f else 0f
                     }
                 }
@@ -696,6 +732,40 @@ data class MediaEntry(
             }
         }
 
+    /** Returns true when "+" should ask whether to move a planned entry into active tracking. */
+    fun shouldPromptStatusOnIncrement(): Boolean =
+        status == MediaStatus.PLAN_TO_WATCH && mediaType != MediaType.MOVIE && mediaType != MediaType.MUSIC
+
+    private fun applyIncrementCompletion(
+        isDone: Boolean,
+        now: Long,
+        updateFields: MediaEntry.() -> MediaEntry = { this }
+    ): MediaEntry {
+        val newStatus = if (isDone) MediaStatus.COMPLETED else status
+        val newRewatchCount = if (isDone && isRewatching) rewatchCount + 1 else rewatchCount
+        val newIsRewatching = if (isDone) false else isRewatching
+        val transitionedToCompleted = newStatus == MediaStatus.COMPLETED && status != MediaStatus.COMPLETED
+        return updateFields().copy(
+            status = newStatus,
+            rewatchCount = newRewatchCount,
+            isRewatching = newIsRewatching,
+            updatedAt = now,
+            finishDate = if (transitionedToCompleted && finishDate == null) now else finishDate
+        )
+    }
+
+    /** Returns the user-facing step label for quick-increment actions ("+1", "+10 Pg", or "+5%"). */
+    fun progressStepLabel(): String = when (mediaType) {
+        MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK ->
+            if (effectivePrimaryReadingUnit() == TrackingUnit.PAGES) "+10 Pg" else "+1"
+        MediaType.GAME ->
+            if (trackingUnit == TrackingUnit.PERCENTAGE) "+5%" else "+1"
+        else -> "+1"
+    }
+
+    /** Accessibility description for quick-increment card buttons matching the real step size. */
+    fun progressStepContentDescription(): String = "${progressStepLabel()} Progress"
+
     fun incrementProgress(): MediaEntry {
         val now = System.currentTimeMillis()
         return when (mediaType) {
@@ -714,160 +784,60 @@ data class MediaEntry(
                         } else {
                             nextEp = curSeasonTotal
                         }
+                    } else if (curSeasonTotal > 0) {
+                        nextEp = nextEp.coerceAtMost(curSeasonTotal)
                     }
 
                     val lastSeasonTotal = getTotalEpisodesForSeason(effectiveSeasons)
                     val isDone = nextSeason >= effectiveSeasons && lastSeasonTotal > 0 && nextEp >= lastSeasonTotal
-                    val newStatus = if (isDone) MediaStatus.COMPLETED else status
-                    val newRewatchCount = if (isDone && isRewatching) rewatchCount + 1 else rewatchCount
-                    val newIsRewatching = if (isDone) false else isRewatching
-                    copy(
-                        currentSeasons = nextSeason,
-                        currentEpisodes = nextEp,
-                        currentTimeMinutes = null,
-                        status = newStatus,
-                        rewatchCount = newRewatchCount,
-                        isRewatching = newIsRewatching,
-                        updatedAt = now,
-                        finishDate = if (newStatus == MediaStatus.COMPLETED && finishDate == null) now else finishDate
-                    )
+                    applyIncrementCompletion(isDone, now) {
+                        copy(
+                            currentSeasons = nextSeason,
+                            currentEpisodes = nextEp,
+                            currentTimeMinutes = null
+                        )
+                    }
                 } else {
-                    val nextEp = currentEpisodes + 1
+                    val nextEp = if (totalEpisodes > 0) (currentEpisodes + 1).coerceAtMost(totalEpisodes) else currentEpisodes + 1
                     val isDone = totalEpisodes > 0 && nextEp >= totalEpisodes
-                    val newStatus = if (isDone) MediaStatus.COMPLETED else status
-                    val newRewatchCount = if (isDone && isRewatching) rewatchCount + 1 else rewatchCount
-                    val newIsRewatching = if (isDone) false else isRewatching
-                    copy(
-                        currentEpisodes = nextEp,
-                        currentTimeMinutes = null,
-                        status = newStatus,
-                        rewatchCount = newRewatchCount,
-                        isRewatching = newIsRewatching,
-                        updatedAt = now,
-                        finishDate = if (newStatus == MediaStatus.COMPLETED && finishDate == null) now else finishDate
-                    )
+                    applyIncrementCompletion(isDone, now) {
+                        copy(currentEpisodes = nextEp, currentTimeMinutes = null)
+                    }
                 }
             }
             MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> {
-                when (trackingUnit) {
+                when (effectivePrimaryReadingUnit()) {
                     TrackingUnit.VOLUMES -> {
-                        val nextVol = currentVolumes + 1
+                        val nextVol = if (totalVolumes > 0) (currentVolumes + 1).coerceAtMost(totalVolumes) else currentVolumes + 1
                         val isDone = totalVolumes > 0 && nextVol >= totalVolumes
-                        val newStatus = if (isDone) MediaStatus.COMPLETED else status
-                        val newRewatchCount = if (isDone && isRewatching) rewatchCount + 1 else rewatchCount
-                        val newIsRewatching = if (isDone) false else isRewatching
-                        copy(
-                            currentVolumes = nextVol,
-                            status = newStatus,
-                            rewatchCount = newRewatchCount,
-                            isRewatching = newIsRewatching,
-                            updatedAt = now,
-                            finishDate = if (newStatus == MediaStatus.COMPLETED && finishDate == null) now else finishDate
-                        )
+                        applyIncrementCompletion(isDone, now) { copy(currentVolumes = nextVol) }
                     }
                     TrackingUnit.PAGES -> {
-                        val nextPages = currentPages + 10
+                        val nextPages = if (totalPages > 0) (currentPages + 10).coerceAtMost(totalPages) else currentPages + 10
                         val isDone = totalPages > 0 && nextPages >= totalPages
-                        val newStatus = if (isDone) MediaStatus.COMPLETED else status
-                        val newRewatchCount = if (isDone && isRewatching) rewatchCount + 1 else rewatchCount
-                        val newIsRewatching = if (isDone) false else isRewatching
-                        copy(
-                            currentPages = nextPages,
-                            status = newStatus,
-                            rewatchCount = newRewatchCount,
-                            isRewatching = newIsRewatching,
-                            updatedAt = now,
-                            finishDate = if (newStatus == MediaStatus.COMPLETED && finishDate == null) now else finishDate
-                        )
-                    }
-                    TrackingUnit.CHAPTERS, TrackingUnit.COMBINED -> {
-                        val nextCh = currentChapters + 1
-                        val isDone = totalChapters > 0 && nextCh >= totalChapters
-                        val newStatus = if (isDone) MediaStatus.COMPLETED else status
-                        val newRewatchCount = if (isDone && isRewatching) rewatchCount + 1 else rewatchCount
-                        val newIsRewatching = if (isDone) false else isRewatching
-                        copy(
-                            currentChapters = nextCh,
-                            status = newStatus,
-                            rewatchCount = newRewatchCount,
-                            isRewatching = newIsRewatching,
-                            updatedAt = now,
-                            finishDate = if (newStatus == MediaStatus.COMPLETED && finishDate == null) now else finishDate
-                        )
+                        applyIncrementCompletion(isDone, now) { copy(currentPages = nextPages) }
                     }
                     else -> {
-                        val nextCh = currentChapters + 1
+                        val nextCh = if (totalChapters > 0) (currentChapters + 1).coerceAtMost(totalChapters) else currentChapters + 1
                         val isDone = totalChapters > 0 && nextCh >= totalChapters
-                        val newStatus = if (isDone) MediaStatus.COMPLETED else status
-                        val newRewatchCount = if (isDone && isRewatching) rewatchCount + 1 else rewatchCount
-                        val newIsRewatching = if (isDone) false else isRewatching
-                        copy(
-                            currentChapters = nextCh,
-                            status = newStatus,
-                            rewatchCount = newRewatchCount,
-                            isRewatching = newIsRewatching,
-                            updatedAt = now,
-                            finishDate = if (newStatus == MediaStatus.COMPLETED && finishDate == null) now else finishDate
-                        )
+                        applyIncrementCompletion(isDone, now) { copy(currentChapters = nextCh) }
                     }
                 }
             }
-            MediaType.MOVIE -> {
-                val newStatus = if (status == MediaStatus.COMPLETED) MediaStatus.WATCHING else MediaStatus.COMPLETED
-                val isDone = newStatus == MediaStatus.COMPLETED
-                val newRewatchCount = if (isDone && isRewatching) rewatchCount + 1 else rewatchCount
-                val newIsRewatching = if (isDone) false else isRewatching
-                copy(
-                    status = newStatus,
-                    rewatchCount = newRewatchCount,
-                    isRewatching = newIsRewatching,
-                    updatedAt = now,
-                    finishDate = if (status != MediaStatus.COMPLETED && finishDate == null) now else finishDate
-                )
+            MediaType.MOVIE, MediaType.MUSIC -> {
+                applyIncrementCompletion(isDone = true, now = now)
             }
             MediaType.GAME -> {
                 if (trackingUnit == TrackingUnit.PERCENTAGE) {
                     val nextPercent = (gameProgressPercent + 5).coerceAtMost(100)
                     val isDone = nextPercent >= 100
-                    val newStatus = if (isDone) MediaStatus.COMPLETED else status
-                    val newRewatchCount = if (isDone && isRewatching) rewatchCount + 1 else rewatchCount
-                    val newIsRewatching = if (isDone) false else isRewatching
-                    copy(
-                        gameProgressPercent = nextPercent,
-                        status = newStatus,
-                        rewatchCount = newRewatchCount,
-                        isRewatching = newIsRewatching,
-                        updatedAt = now,
-                        finishDate = if (newStatus == MediaStatus.COMPLETED && finishDate == null) now else finishDate
-                    )
+                    applyIncrementCompletion(isDone, now) { copy(gameProgressPercent = nextPercent) }
                 } else {
-                    val nextVal = customUnitCurrent + 1.0
-                    val isDone = customUnitTotal > 0.0 && nextVal >= customUnitTotal
-                    val newStatus = if (isDone) MediaStatus.COMPLETED else status
-                    val newRewatchCount = if (isDone && isRewatching) rewatchCount + 1 else rewatchCount
-                    val newIsRewatching = if (isDone) false else isRewatching
-                    copy(
-                        customUnitCurrent = nextVal,
-                        status = newStatus,
-                        rewatchCount = newRewatchCount,
-                        isRewatching = newIsRewatching,
-                        updatedAt = now,
-                        finishDate = if (newStatus == MediaStatus.COMPLETED && finishDate == null) now else finishDate
-                    )
+                    val effTotal = getEffectiveCustomUnitTotal()
+                    val nextVal = if (effTotal > 0.0) (customUnitCurrent + 1.0).coerceAtMost(effTotal) else customUnitCurrent + 1.0
+                    val isDone = effTotal > 0.0 && nextVal >= effTotal
+                    applyIncrementCompletion(isDone, now) { copy(customUnitCurrent = nextVal) }
                 }
-            }
-            MediaType.MUSIC -> {
-                val newStatus = if (status == MediaStatus.COMPLETED) MediaStatus.WATCHING else MediaStatus.COMPLETED
-                val isDone = newStatus == MediaStatus.COMPLETED
-                val newRewatchCount = if (isDone && isRewatching) rewatchCount + 1 else rewatchCount
-                val newIsRewatching = if (isDone) false else isRewatching
-                copy(
-                    status = newStatus,
-                    rewatchCount = newRewatchCount,
-                    isRewatching = newIsRewatching,
-                    updatedAt = now,
-                    finishDate = if (status != MediaStatus.COMPLETED && finishDate == null) now else finishDate
-                )
             }
         }
     }
@@ -901,7 +871,7 @@ data class MediaEntry(
                 }
             }
             MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> {
-                when (trackingUnit) {
+                when (effectivePrimaryReadingUnit()) {
                     TrackingUnit.VOLUMES -> copy(
                         currentVolumes = (currentVolumes - 1).coerceAtLeast(0),
                         updatedAt = now
@@ -910,20 +880,12 @@ data class MediaEntry(
                         currentPages = (currentPages - 10).coerceAtLeast(0),
                         updatedAt = now
                     )
-                    TrackingUnit.CHAPTERS, TrackingUnit.COMBINED -> copy(
-                        currentChapters = (currentChapters - 1).coerceAtLeast(0),
-                        updatedAt = now
-                    )
                     else -> copy(
                         currentChapters = (currentChapters - 1).coerceAtLeast(0),
                         updatedAt = now
                     )
                 }
             }
-            MediaType.MOVIE -> copy(
-                status = if (status == MediaStatus.COMPLETED) MediaStatus.WATCHING else status,
-                updatedAt = now
-            )
             MediaType.GAME -> {
                 if (trackingUnit == TrackingUnit.PERCENTAGE) {
                     val nextPercent = (gameProgressPercent - 5).coerceAtLeast(0)
@@ -933,17 +895,21 @@ data class MediaEntry(
                         updatedAt = now
                     )
                 } else {
+                    val effTotal = getEffectiveCustomUnitTotal()
                     val nextVal = (customUnitCurrent - 1.0).coerceAtLeast(0.0)
                     copy(
                         customUnitCurrent = nextVal,
-                        status = if (status == MediaStatus.COMPLETED && customUnitTotal > 0.0 && nextVal < customUnitTotal) MediaStatus.WATCHING else status,
+                        status = if (status == MediaStatus.COMPLETED && effTotal > 0.0 && nextVal < effTotal) MediaStatus.WATCHING else status,
                         updatedAt = now
                     )
                 }
             }
-            MediaType.MUSIC -> copy(updatedAt = now)
+            MediaType.MOVIE, MediaType.MUSIC -> copy(updatedAt = now)
         }
     }
+
+    /** Returns score if in 1..10, treating 0 or negative values as unrated (`null`). */
+    fun normalizedScore(): Int? = score?.takeIf { it in 1..10 }
 
     fun getAlternateTitles(): List<String> {
         return alternateTitle
@@ -1034,17 +1000,19 @@ data class MediaEntry(
 
     fun formatAiredDateRange(): String {
         if (airedStartDate == null && airedEndDate == null) return ""
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-        val startStr = airedStartDate?.let { sdf.format(Date(it)) } ?: "?"
-        val endStr = if (isAiring && !isNotYetAiredOrPublished && airedEndDate == null) "Present" else (airedEndDate?.let { sdf.format(Date(it)) } ?: "")
+        val startStr = airedStartDate?.let { com.lx.tracklist.util.DateFormats.formatIsoDateOnly(it) } ?: "?"
+        val endStr = if (isAiring && !isNotYetAiredOrPublished && airedEndDate == null) {
+            "Present"
+        } else {
+            airedEndDate?.let { com.lx.tracklist.util.DateFormats.formatIsoDateOnly(it) } ?: ""
+        }
         return if (endStr.isNotBlank()) "$startStr - $endStr" else startStr
     }
 
     fun formatUserDateRange(): String {
         if (startDate == null && finishDate == null) return ""
-        val sdf = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault())
-        val startStr = startDate?.let { sdf.format(Date(it)) } ?: "?"
-        val finishStr = finishDate?.let { sdf.format(Date(it)) } ?: ""
+        val startStr = startDate?.let { com.lx.tracklist.util.DateFormats.formatIsoDateOnly(it) } ?: "?"
+        val finishStr = finishDate?.let { com.lx.tracklist.util.DateFormats.formatIsoDateOnly(it) } ?: ""
         return if (finishStr.isNotBlank()) "$startStr - $finishStr" else startStr
     }
 
@@ -1110,9 +1078,11 @@ data class MediaEntry(
         val isCalendarDate = isNotYetAiredOrPublished || (mediaType != MediaType.ANIME && mediaType != MediaType.SHOW)
         if (isCalendarDate) {
             val pattern = if (short) "MMM d, yyyy" else "MMMM d, yyyy"
-            val effectiveTz = if (timeZone == TimeZone.getDefault()) TimeZone.getTimeZone("UTC") else timeZone
+            if (timeZone == TimeZone.getDefault() || timeZone.id == "UTC") {
+                return com.lx.tracklist.util.DateFormats.formatDateOnly(nextEpoch, pattern, Locale.getDefault())
+            }
             val sdf = SimpleDateFormat(pattern, Locale.getDefault()).apply {
-                this.timeZone = effectiveTz
+                this.timeZone = timeZone
             }
             return sdf.format(Date(nextEpoch))
         }
@@ -1154,7 +1124,7 @@ data class MediaEntry(
                 "${mins}m"
             }
         }
-        return if (prefixIn) "In $timeStr" else timeStr
+        return if (prefixIn) "in $timeStr" else timeStr
     }
 
     fun formatAiringCardText(): String? {
@@ -1169,6 +1139,10 @@ data class MediaEntry(
     }
 
     companion object {
+        const val DEFAULT_ANIME_EPISODE_MINUTES = 24
+        const val DEFAULT_SHOW_EPISODE_MINUTES = 45
+        const val DEFAULT_MOVIE_MINUTES = 100
+
         private val LIGHT_NOVEL_MARKERS = setOf("light novel", "light novels", "ln")
         private val LIGHT_NOVEL_TYPE_TOKENS = LIGHT_NOVEL_MARKERS + setOf("light_novel", "novel")
 
@@ -1213,11 +1187,7 @@ data class MediaEntry(
                 else -> return null
             }
 
-            val tz = if (broadcastStr.contains("JST", ignoreCase = true) || broadcastStr.contains("Tokyo", ignoreCase = true)) {
-                TimeZone.getTimeZone("Asia/Tokyo")
-            } else {
-                TimeZone.getTimeZone("Asia/Tokyo")
-            }
+            val tz = com.lx.tracklist.util.DateFormats.parseBroadcastTimeZone(broadcastStr)
 
             val cal = Calendar.getInstance(tz)
             cal.timeInMillis = now
@@ -1253,11 +1223,13 @@ data class MediaEntry(
             return Gson().toJson(counts.map { it.coerceAtLeast(0) })
         }
 
+        private val sharedGson = Gson()
+        private val seasonEpisodesListType = object : TypeToken<List<Int>>() {}.type
+
         fun parseSeasonEpisodes(json: String?): List<Int> {
             if (json.isNullOrBlank()) return emptyList()
             return try {
-                val type = object : TypeToken<List<Int>>() {}.type
-                Gson().fromJson<List<Int>>(json, type)?.map { it.coerceAtLeast(0) } ?: emptyList()
+                sharedGson.fromJson<List<Int>>(json, seasonEpisodesListType)?.map { it.coerceAtLeast(0) } ?: emptyList()
             } catch (_: Exception) {
                 emptyList()
             }
@@ -1268,14 +1240,14 @@ data class MediaEntry(
             return Gson().toJson(items)
         }
 
-        val CANONICAL_GAME_PLATFORMS = listOf("PC", "PS", "XBox", "Switch", "Mobile", "Retro")
+        val CANONICAL_GAME_PLATFORMS = listOf("PC", "PS", "Xbox", "Switch", "Mobile", "Retro")
 
         fun canonicalizeGamePlatform(raw: String): String {
             val lower = raw.trim().lowercase(Locale.US)
             return when {
                 lower == "pc" || lower.contains("windows") || lower.contains("steam") || lower.contains("epic") || lower.contains("gog") || lower.contains("mac") || lower.contains("linux") || lower.contains("dos") -> "PC"
                 lower == "ps" || lower.contains("playstation") || lower.contains("ps5") || lower.contains("ps4") || lower.contains("ps3") || lower.contains("ps2") || lower.contains("ps1") || lower.contains("psx") || lower.contains("psp") || lower.contains("vita") -> "PS"
-                lower == "xbox" || lower.contains("xbox") -> "XBox"
+                lower == "xbox" || lower.contains("xbox") -> "Xbox"
                 lower == "switch" || lower.contains("switch") -> "Switch"
                 lower == "mobile" || lower.contains("android") || lower.contains("ios") || lower.contains("iphone") || lower.contains("ipad") || lower.contains("phone") -> "Mobile"
                 lower == "retro" || lower.contains("retro") || lower.contains("emulat") || lower.contains("arcade") || lower.contains("nes") || lower.contains("snes") || lower.contains("game boy") || lower.contains("gba") || lower.contains("gbc") || lower.contains("sega") || lower.contains("atari") || lower.contains("amiga") || lower.contains("commodore") || lower.contains("dreamcast") || lower.contains("gamecube") || lower.contains("nintendo 64") || lower.contains("n64") || lower.contains("wii") || lower.contains("ds") -> "Retro"
@@ -1306,6 +1278,23 @@ data class MediaEntry(
                 ?.filter { it.isNotBlank() }
                 ?.distinct()
                 ?: emptyList()
+        }
+
+        /**
+         * Splits comma-separated game platform entries while preserving custom user text
+         * (e.g. "Steam Deck", "Nintendo 3DS", "Wii U") and deduplicating case-insensitively.
+         */
+        fun splitRawGamePlatforms(platformsString: String?): List<String> {
+            val result = mutableListOf<String>()
+            val seen = mutableSetOf<String>()
+            platformsString?.split(",")?.forEach { raw ->
+                val clean = raw.trim()
+                val key = clean.lowercase(Locale.US)
+                if (clean.isNotBlank() && seen.add(key)) {
+                    result.add(clean)
+                }
+            }
+            return result
         }
 
         fun formatCustomUnitValue(value: Double): String {

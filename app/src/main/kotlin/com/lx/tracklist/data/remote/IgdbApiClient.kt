@@ -12,8 +12,6 @@ import com.lx.tracklist.ui.search.AdultMode
 import com.lx.tracklist.ui.search.GamePlatformRegistry
 import com.lx.tracklist.ui.search.GameTagRegistry
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -33,25 +31,13 @@ object IgdbApiClient {
     private const val ARTWORK_IMAGE_BASE = "https://images.igdb.com/igdb/image/upload/t_1080p"
 
     private val gson = Gson()
-    private val rateLimitMutex = Mutex()
-    private var lastRequestTime = 0L
 
     private val httpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
+        TmdbDnsHelper.newClientBuilder()
+            .addInterceptor(HostRateLimitInterceptor())
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(15, TimeUnit.SECONDS)
             .build()
-    }
-
-    private suspend fun throttle() {
-        rateLimitMutex.withLock {
-            val now = System.currentTimeMillis()
-            val elapsed = now - lastRequestTime
-            if (elapsed < 260L) {
-                delay(260L - elapsed)
-            }
-            lastRequestTime = System.currentTimeMillis()
-        }
     }
 
     /**
@@ -71,8 +57,6 @@ object IgdbApiClient {
         if (clientId.isBlank() || clientSecret.isBlank()) {
             return Result.failure(IllegalStateException("IGDB Client ID or Secret is not configured."))
         }
-
-        throttle()
 
         val url = "$TWITCH_TOKEN_URL?client_id=$clientId&client_secret=$clientSecret&grant_type=client_credentials"
         val request = Request.Builder()
@@ -115,7 +99,6 @@ object IgdbApiClient {
         val clientId = GameApiConfig.getIgdbClientId(context)
 
         suspend fun doCall(authToken: String): okhttp3.Response {
-            throttle()
             val requestBody = query.toRequestBody("text/plain".toMediaType())
             val request = Request.Builder()
                 .url(endpointUrl)
@@ -199,8 +182,9 @@ object IgdbApiClient {
             tag.toIntOrNull() ?: GameTagRegistry.findGenre(tag)?.igdbId
         }.distinct()
 
+        // Parentheses (id1, id2) enforce OR/ANY logic in Apicalypse
         if (includedGenreIds.isNotEmpty()) {
-            whereConditions.add("genres = [${includedGenreIds.joinToString(",")}]")
+            whereConditions.add("genres = (${includedGenreIds.joinToString(",")})")
         }
         if (excludedGenreIds.isNotEmpty()) {
             whereConditions.add("genres != (${excludedGenreIds.joinToString(",")})")
@@ -232,7 +216,7 @@ object IgdbApiClient {
         val offsetClause = if (offset > 0) "offset $offset;\n" else ""
         return """
             $searchClause
-            fields name, alternative_names.name, first_release_date, cover.image_id, artworks.image_id, platforms.name, platforms.abbreviation, total_rating, summary, genres.name, involved_companies.company.name, involved_companies.developer, involved_companies.publisher, collections.id, collections.name, franchises.id, franchises.name, game_type;
+            fields name, slug, url, alternative_names.name, first_release_date, cover.image_id, artworks.image_id, platforms.name, platforms.abbreviation, total_rating, summary, genres.name, involved_companies.company.name, involved_companies.developer, involved_companies.publisher, collections.id, collections.name, franchises.id, franchises.name, game_type;
             $whereClause
             limit $limit;
             $offsetClause
@@ -347,8 +331,9 @@ object IgdbApiClient {
         }.distinct()
 
         // Square brackets [id1, id2] enforce AND logic in Apicalypse (must contain ALL specified genres)
+        // Parentheses (id1, id2) enforce OR/ANY logic in Apicalypse
         if (includedGenreIds.isNotEmpty()) {
-            whereConditions.add("genres = [${includedGenreIds.joinToString(",")}]")
+            whereConditions.add("genres = (${includedGenreIds.joinToString(",")})")
         }
         // Parentheses (id1, id2) enforce NOT ANY in Apicalypse (must not contain ANY of the excluded genres)
         if (excludedGenreIds.isNotEmpty()) {
@@ -383,7 +368,7 @@ object IgdbApiClient {
         val offset = ((page - 1) * limit).coerceAtLeast(0)
         val offsetClause = if (offset > 0) "offset $offset;\n" else ""
         return """
-            fields name, alternative_names.name, first_release_date, cover.image_id, artworks.image_id, platforms.name, platforms.abbreviation, total_rating, summary, genres.name, involved_companies.company.name, involved_companies.developer, involved_companies.publisher, collections.id, collections.name, franchises.id, franchises.name, game_type;
+            fields name, slug, url, alternative_names.name, first_release_date, cover.image_id, artworks.image_id, platforms.name, platforms.abbreviation, total_rating, summary, genres.name, involved_companies.company.name, involved_companies.developer, involved_companies.publisher, collections.id, collections.name, franchises.id, franchises.name, game_type;
             $whereClause
             sort $sort;
             limit $limit;
@@ -458,9 +443,9 @@ object IgdbApiClient {
      */
     suspend fun getGameDetails(context: Context, igdbId: String): Result<GameDetails> {
         val apicalypse = """
-            fields name, alternative_names.name, first_release_date, cover.image_id, artworks.image_id, platforms.name, platforms.abbreviation, total_rating, summary, genres.name, themes.name,
+            fields name, slug, url, alternative_names.name, first_release_date, cover.image_id, artworks.image_id, platforms.name, platforms.abbreviation, total_rating, summary, genres.name, themes.name,
             involved_companies.company.name, involved_companies.developer, involved_companies.publisher,
-            collections.id, collections.name, collections.games.id, collections.games.name, collections.games.first_release_date, collections.games.cover.image_id, collections.games.game_type, collections.games.total_rating, collections.games.platforms.name, collections.games.platforms.abbreviation,
+            collections.id, collections.name, collections.games.id, collections.games.name, collections.games.slug, collections.games.url, collections.games.first_release_date, collections.games.cover.image_id, collections.games.game_type, collections.games.total_rating, collections.games.platforms.name, collections.games.platforms.abbreviation,
             franchises.id, franchises.name,
             parent_game.id, parent_game.name, parent_game.first_release_date, parent_game.cover.image_id, parent_game.platforms.name, parent_game.platforms.abbreviation,
             expansions.id, expansions.name, expansions.first_release_date, expansions.cover.image_id, expansions.platforms.name, expansions.platforms.abbreviation,
@@ -516,6 +501,7 @@ object IgdbApiClient {
             val obj = element.asJsonObject
             val id = obj.get("id")?.asLong?.toString() ?: continue
             val name = obj.get("name")?.asString ?: continue
+            val siteUrl = resolveIgdbSiteUrl(obj)
 
             val altNames = parseStringArray(obj.getAsJsonArray("alternative_names"), "name")
             val altTitle = altNames.firstOrNull { !it.equals(name, ignoreCase = true) }
@@ -559,11 +545,19 @@ object IgdbApiClient {
                     summary = summary,
                     isCollectionFranchise = colId != null,
                     collectionId = colId,
-                    collectionName = colName
+                    collectionName = colName,
+                    siteUrl = siteUrl
                 )
             )
         }
         return list
+    }
+
+    private fun resolveIgdbSiteUrl(obj: JsonObject): String? {
+        val rawUrl = obj.get("url")?.takeIf { !it.isJsonNull }?.asString?.trim()?.takeIf { it.isNotBlank() }
+        if (rawUrl != null) return rawUrl
+        val slug = obj.get("slug")?.takeIf { !it.isJsonNull }?.asString?.trim()?.takeIf { it.isNotBlank() }
+        return slug?.let { "https://www.igdb.com/games/$it" }
     }
 
     fun parseGameDetailsJson(
@@ -573,6 +567,7 @@ object IgdbApiClient {
     ): GameDetails {
         val id = obj.get("id")?.asLong?.toString() ?: targetId
         val name = obj.get("name")?.asString.orEmpty()
+        val siteUrl = resolveIgdbSiteUrl(obj)
 
         val altTitles = parseStringArray(obj.getAsJsonArray("alternative_names"), "name")
         val summary = obj.get("summary")?.asString
@@ -626,6 +621,7 @@ object IgdbApiClient {
                     val gObj = g.asJsonObject
                     val gId = gObj.get("id")?.asLong?.toString() ?: continue
                     val gName = gObj.get("name")?.asString ?: continue
+                    val gSiteUrl = resolveIgdbSiteUrl(gObj)
                     val gEpoch = gObj.get("first_release_date")?.asLong?.times(1000L)
                     val gYear = gEpoch?.let { extractYear(it) }
                     val gCoverId = gObj.getAsJsonObject("cover")?.get("image_id")?.asString
@@ -642,7 +638,8 @@ object IgdbApiClient {
                             score = gScore,
                             externalSource = "IGDB",
                             collectionId = colId,
-                            collectionName = colName
+                            collectionName = colName,
+                            siteUrl = gSiteUrl
                         )
                     )
                 }
@@ -676,7 +673,8 @@ object IgdbApiClient {
             relatedItems = relatedItems,
             steamAppId = steamAppId,
             completionTimeMinutes = timeToBeat?.averageCompletionMinutes,
-            normalTimeMinutes = timeToBeat?.normalMinutes
+            normalTimeMinutes = timeToBeat?.normalMinutes,
+            siteUrl = siteUrl
         )
     }
 
@@ -732,6 +730,7 @@ object IgdbApiClient {
                 if (gType == 0) {
                     val gId = gObj.get("id")?.asLong?.toString() ?: continue
                     val gName = gObj.get("name")?.asString ?: continue
+                    val gSiteUrl = resolveIgdbSiteUrl(gObj)
                     val gEpoch = gObj.get("first_release_date")?.asLong?.times(1000L) ?: Long.MAX_VALUE
                     val gCover = gObj.getAsJsonObject("cover")?.get("image_id")?.asString
                     val gScore = gObj.get("total_rating")?.asFloat?.let { it / 10f }
@@ -816,6 +815,7 @@ object IgdbApiClient {
             val obj = item.asJsonObject
             val id = obj.get("id")?.asLong?.toString() ?: continue
             val name = obj.get("name")?.asString ?: continue
+            val siteUrl = resolveIgdbSiteUrl(obj)
             val epoch = obj.get("first_release_date")?.asLong?.times(1000L)
             val yr = epoch?.let { extractYear(it) }
             val coverId = obj.getAsJsonObject("cover")?.get("image_id")?.asString

@@ -218,7 +218,7 @@ fun AppNavigation() {
                 }
             }
 
-            if (showUnlockDialog) {
+            if (showUnlockDialog && !homeState.isUserSwitcherOpen) {
                 PasskeyVerificationDialog(
                     profileName = homeState.activeUser.name,
                     expectedPasskey = activePasskey ?: "",
@@ -230,12 +230,14 @@ fun AppNavigation() {
                         { homeViewModel.setUserSwitcherOpen(true) }
                     } else null,
                     secondaryActionText = if (homeState.allUsers.size > 1) "Switch Profile" else null,
+                    properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = false),
+                    onExplicitDismiss = { activity?.finish() },
                     onSuccess = {
                         isAppUnlocked = true
                         showUnlockDialog = false
                     },
                     onDismiss = {
-                        activity?.finish()
+                        activity?.moveTaskToBack(true)
                     }
                 )
             }
@@ -573,7 +575,7 @@ fun AppNavigation() {
                         label = { Text(screen.title) },
                         colors = NavigationRailItemDefaults.colors(
                             selectedIconColor = if (isBeyond || isSlime || isGate || isSky) Color.White else LXBackgroundBlack,
-                            selectedTextColor = if (isBeyond) Color(0xFFFC8181) else if (isSlime) Color(0xFF38BDF8) else if (isGate) Color(0xFFFBBF24) else if (isSky) Color(0xFFFB923C) else LXPrimaryGreen,
+                            selectedTextColor = com.lx.tracklist.ui.theme.LXAccent,
                             indicatorColor = if (isBeyond) Color(0xFFC53030) else if (isSlime) Color(0xFF0284C7).copy(alpha = 0.5f) else if (isGate) Color(0xFFB45309).copy(alpha = 0.7f) else if (isSky) Color(0xFF0891B2).copy(alpha = 0.7f) else LXPrimaryGreen,
                             unselectedIconColor = if (isGate || isSky) Color(0xFF9E9E96) else LXTextSecondary,
                             unselectedTextColor = if (isGate || isSky) Color(0xFF9E9E96) else LXTextSecondary
@@ -745,16 +747,11 @@ fun AppNavigation() {
                                         Spacer(modifier = Modifier.height(if (isGate || isSky) 1.dp else 3.dp))
                                         Text(
                                             text = screen.title,
-                                            style = androidx.compose.ui.text.TextStyle(
-                                                fontSize = 11.sp,
+                                            style = MaterialTheme.typography.labelMedium.copy(
                                                 fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                                             ),
                                             color = if (isSelected) {
-                                                if (isBeyond) Color(0xFFF6E05E)
-                                                else if (isSlime) Color(0xFF38BDF8)
-                                                else if (isGate) Color(0xFFFBBF24)
-                                                else if (isSky) Color(0xFFFB923C)
-                                                else LXPrimaryGreen
+                                                com.lx.tracklist.ui.theme.LXAccent
                                             } else if (isGate || isSky || isBeyond || isSlime) Color(0xFF9E9E96) else LXTextSecondary,
                                             maxLines = 1
                                         )

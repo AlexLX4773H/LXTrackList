@@ -295,7 +295,16 @@ class GameRemoteClientTest {
 
         assertEquals(4, options.size)
         assertEquals("IGDB", options[0].title)
-        assertEquals("https://www.igdb.com/games/1877", options[0].url)
+        // SRC-08: bare numeric IGDB IDs fall back to search (IGDB /games/<id> returns 404 without a slug)
+        assertEquals("https://www.igdb.com/search?utf8=%E2%9C%93&q=Cyberpunk%202077", options[0].url)
+
+        val withSlug = ExternalLinkHelper.buildGameOpenOptions(
+            title = "Cyberpunk 2077",
+            externalId = "1877",
+            externalSource = "IGDB",
+            webUrl = "https://www.igdb.com/games/cyberpunk-2077"
+        )
+        assertEquals("https://www.igdb.com/games/cyberpunk-2077", withSlug[0].url)
 
         assertEquals("RAWG", options[1].title)
         assertTrue(options[1].url.contains("rawg.io"))
@@ -319,7 +328,7 @@ class GameRemoteClientTest {
         assertEquals(12, rpg?.igdbId)
         assertEquals("role-playing-games-rpg", rpg?.rawgSlug)
 
-        val rts = com.lx.tracklist.ui.search.GameTagRegistry.findGenre("Real Time Strategy (RTS)")
+        val rts = com.lx.tracklist.ui.search.GameTagRegistry.findGenre("Real-Time Strategy (RTS)")
         assertNotNull(rts)
         assertEquals(11, rts?.igdbId)
         assertEquals("strategy", rts?.rawgSlug)
@@ -332,8 +341,8 @@ class GameRemoteClientTest {
             excludedTags = setOf("Racing"),
             adultMode = com.lx.tracklist.ui.search.AdultMode.OFF
         )
-        // Square brackets [] indicate AND condition (must contain both genres 4 and 5)
-        assertTrue("Query should include 'genres = [4,5]' for Fighting AND Shooter", query.contains("genres = [4,5]") || query.contains("genres = [5,4]"))
+        // PAR-08: Parentheses () indicate OR condition across genres (matches RAWG/TMDB/Jikan OR semantics)
+        assertTrue("Query should include 'genres = (4,5)' for Fighting OR Shooter", query.contains("genres = (4,5)") || query.contains("genres = (5,4)"))
         // Parentheses () indicate NOT ANY (must not contain genre 10)
         assertTrue("Query should include 'genres != (10)' for Racing", query.contains("genres != (10)"))
         assertTrue("Query should exclude erotic theme for AdultMode.OFF", query.contains("themes != (42)"))

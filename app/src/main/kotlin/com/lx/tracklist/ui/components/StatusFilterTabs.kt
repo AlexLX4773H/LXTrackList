@@ -133,7 +133,7 @@ fun StatusFilterTabs(
                     )
                 }
 
-                items(subCategories, key = { "${it.categoryKey}_${it.id}_${it.name}" }) { subCat ->
+                items(subCategories, key = { "${it.categoryKey.lowercase()}_${it.name.lowercase()}" }) { subCat ->
                     val isSelected = selectedSubCategory.equals(subCat.name, ignoreCase = true)
                     val count = subCategoryCounts[subCat.name] ?: 0
                     val accentColor = parseHexColor(subCat.colorHex)
@@ -167,23 +167,11 @@ fun StatusFilterTabs(
                         .padding(horizontal = 10.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val defaultAccent = if (ThemeManager.isBeyondTheme) Color(0xFFF87171)
-                        else if (ThemeManager.isSlimeTheme) Color(0xFF38BDF8)
-                        else if (ThemeManager.isGateTheme) Color(0xFFFBBF24)
-                        else if (ThemeManager.isSkyTheme) Color(0xFF38BDF8)
-                        else LXPrimaryGreen
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Add Sub Category",
-                        tint = defaultAccent,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
+                    val defaultAccent = com.lx.tracklist.ui.theme.LXAccent
                     Text(
-                        text = "ADD",
-                        style = MaterialTheme.typography.labelLarge.copy(
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp
+                        text = "+ SUBCATEGORY",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Bold
                         ),
                         color = defaultAccent
                     )
@@ -207,11 +195,7 @@ private fun StatusTabItem(
     label: String,
     count: Int,
     isSelected: Boolean,
-    activeColor: Color = if (ThemeManager.isBeyondTheme) Color(0xFFF87171)
-        else if (ThemeManager.isSlimeTheme) Color(0xFF38BDF8)
-        else if (ThemeManager.isGateTheme) Color(0xFFFBBF24)
-        else if (ThemeManager.isSkyTheme) Color(0xFF38BDF8)
-        else LXPrimaryGreen,
+    activeColor: Color = com.lx.tracklist.ui.theme.LXAccent,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)? = null
 ) {
@@ -227,9 +211,8 @@ private fun StatusTabItem(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                    fontSize = 12.sp
+                style = MaterialTheme.typography.bodySmall.copy(
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                 ),
                 color = if (isSelected) activeColor else LXTextSecondary
             )
@@ -238,7 +221,7 @@ private fun StatusTabItem(
 
             Text(
                 text = "($count)",
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                style = MaterialTheme.typography.labelMedium,
                 color = if (isSelected) activeColor else LXTextSecondary
             )
         }

@@ -1,5 +1,6 @@
 package com.lx.tracklist.ui.edit
 
+import com.lx.tracklist.data.local.MediaEntryDao
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaStatus
@@ -8,12 +9,24 @@ import com.lx.tracklist.data.model.TrackingUnit
 import com.lx.tracklist.data.remote.SyncJob
 import com.lx.tracklist.data.remote.SyncRouter
 import com.lx.tracklist.data.remote.TmdbSearchResult
+import com.lx.tracklist.data.repository.MediaRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.lang.reflect.Proxy
+import java.util.concurrent.atomic.AtomicInteger
 
 class AddEditViewModelTest {
 
@@ -244,5 +257,240 @@ class AddEditViewModelTest {
         )
         val savedNew = applyEdits(null, newBookState, activeUserId = 1L, now = 2_000L)
         assertEquals(TrackingUnit.CHAPTERS, savedNew.trackingUnit)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `saveEntry sets isSaving synchronously and prevents duplicate inserts or saved events on rapid double tap`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val insertCount = AtomicInteger(0)
+            val dao = Proxy.newProxyInstance(
+                MediaEntryDao::class.java.classLoader,
+                arrayOf(MediaEntryDao::class.java)
+            ) { _, method, _ ->
+                when (method.name) {
+                    "insert" -> {
+                        insertCount.incrementAndGet().toLong()
+                    }
+                    else -> when (method.returnType) {
+                        Boolean::class.javaPrimitiveType -> false
+                        Int::class.javaPrimitiveType -> 0
+                        Long::class.javaPrimitiveType -> 0L
+                        List::class.java -> emptyList<Any>()
+                        kotlinx.coroutines.flow.Flow::class.java -> emptyFlow<Any>()
+                        else -> null
+                    }
+                }
+            } as MediaEntryDao
+
+            val vm = AddEditViewModel(MediaRepository(dao = dao, userProfileDao = null), entryId = null)
+            val events = mutableListOf<Unit>()
+            val collector = launch {
+                vm.savedEvent.collect { events.add(it) }
+            }
+
+            // Blank title must not enter isSaving lock
+            vm.saveEntry()
+            assertFalse(vm.uiState.value.isSaving)
+            assertEquals("Title cannot be empty", vm.uiState.value.errorMessage)
+
+            // Valid title: rapid double tap before coroutine resumes inserts once & emits one event
+            vm.updateTitle("Frieren")
+            vm.saveEntry()
+            assertTrue(vm.uiState.value.isSaving)
+
+            vm.saveEntry()
+            advanceUntilIdle()
+
+            assertEquals(1, insertCount.get())
+            assertEquals(1, events.size)
+            assertFalse(vm.uiState.value.isSaving)
+            assertTrue(vm.uiState.value.isSaved)
+
+            // Post-save tap also ignored
+            vm.saveEntry()
+            advanceUntilIdle()
+            assertEquals(1, insertCount.get())
+            assertEquals(1, events.size)
+
+            collector.cancel()
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun `startDate is not stamped on load, category switch, or clearing a Watching entry, only on status transition to Watching`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(dispatcher)
+        try {
+            val savedEntries = mutableListOf<MediaEntry>()
+            val existingWatchingNoDate = MediaEntry(
+                id = 10L,
+                userId = 1L,
+                title = "Old Watching Without Date",
+                mediaType = MediaType.ANIME,
+                status = MediaStatus.WATCHING,
+                startDate = null
+            )
+            val existingWatchingWithDate = MediaEntry(
+                id = 11L,
+                userId = 1L,
+                title = "Watching With Date",
+                mediaType = MediaType.ANIME,
+                status = MediaStatus.WATCHING,
+                startDate = 1_700_000_000_000L
+            )
+            val existingPlanned = MediaEntry(
+                id = 12L,
+                userId = 1L,
+                title = "Planned Entry",
+                mediaType = MediaType.ANIME,
+                status = MediaStatus.PLAN_TO_WATCH,
+                startDate = null
+            )
+            val stored = mapOf(
+                10L to existingWatchingNoDate,
+                11L to existingWatchingWithDate,
+                12L to existingPlanned
+            )
+
+            val dao = Proxy.newProxyInstance(
+                MediaEntryDao::class.java.classLoader,
+                arrayOf(MediaEntryDao::class.java)
+            ) { _, method, args ->
+                when (method.name) {
+                    "getEntryByIdSync" -> stored[args[0] as Long]
+                    "update" -> {
+                        savedEntries.add(args[0] as MediaEntry)
+                        Unit
+                    }
+                    else -> when (method.returnType) {
+                        Boolean::class.javaPrimitiveType -> false
+                        Int::class.javaPrimitiveType -> 0
+                        Long::class.javaPrimitiveType -> 0L
+                        List::class.java -> emptyList<Any>()
+                        kotlinx.coroutines.flow.Flow::class.java -> emptyFlow<Any>()
+                        else -> null
+                    }
+                }
+            } as MediaEntryDao
+
+            val repo = MediaRepository(dao = dao, userProfileDao = null)
+
+            // 1. Opening & saving an old WATCHING entry with null startDate preserves null
+            val vm1 = AddEditViewModel(repo, entryId = 10L)
+            advanceUntilIdle()
+            assertNull(vm1.uiState.value.startDate)
+            vm1.selectCategory(MediaType.SHOW)
+            assertNull(vm1.uiState.value.startDate)
+            vm1.saveEntry()
+            advanceUntilIdle()
+            assertNull(savedEntries.last().startDate)
+
+            // 2. Clearing startDate on a WATCHING entry keeps it null when saved
+            val vm2 = AddEditViewModel(repo, entryId = 11L)
+            advanceUntilIdle()
+            assertEquals(1_700_000_000_000L, vm2.uiState.value.startDate)
+            vm2.updateStartDate(null)
+            assertNull(vm2.uiState.value.startDate)
+            vm2.saveEntry()
+            advanceUntilIdle()
+            assertNull(savedEntries.last().startDate)
+
+            // 3. Switching PLAN_TO_WATCH -> WATCHING auto-fills today's startDate unless cleared
+            val vm3 = AddEditViewModel(repo, entryId = 12L)
+            advanceUntilIdle()
+            assertNull(vm3.uiState.value.startDate)
+            vm3.updateStatus(MediaStatus.WATCHING)
+            assertNotNull(vm3.uiState.value.startDate)
+            vm3.saveEntry()
+            advanceUntilIdle()
+            assertNotNull(savedEntries.last().startDate)
+        } finally {
+            Dispatchers.resetMain()
+        }
+    }
+
+    @Test
+    fun `applyCategorySwitch converts Movie-Music duration, clears incompatible game or music fields, resets TrackingUnit, and lists reset effects`() {
+        // 1. 110-min Movie -> Music converts 110 min to 6600s ("110:00") and clears Movie franchise fields
+        val movieState = AddEditUiState(
+            title = "Spirited Away",
+            mediaType = MediaType.MOVIE,
+            durationMinutes = 110,
+            movieSeriesName = "Ghibli",
+            movieSeriesNumber = 1
+        )
+        assertEquals(110, movieState.runtimeMinutes)
+        val movieEffects = describeCategorySwitchChanges(movieState, MediaType.MUSIC)
+        assertTrue(movieEffects.any { it.contains("110:00") })
+        assertTrue(movieEffects.any { it.contains("Movie series", ignoreCase = true) })
+
+        val toMusic = applyCategorySwitch(movieState, MediaType.MUSIC)
+        assertEquals(6600, toMusic.trackDurationSeconds)
+        assertEquals("110:00", AddEditInputParsers.formatMusicDurationSeconds(toMusic.trackDurationSeconds))
+        assertEquals("", toMusic.movieSeriesName)
+        assertNull(toMusic.movieSeriesNumber)
+
+        // 2. Music -> Movie divides seconds by 60 (6600s -> 110 min) and clears music fields
+        val musicState = AddEditUiState(
+            title = "Track",
+            mediaType = MediaType.MUSIC,
+            durationMinutes = 6600,
+            movieSeriesName = "Album",
+            movieSeriesNumber = 3,
+            musicAlbumId = "alb-123"
+        )
+        assertEquals(6600, musicState.trackDurationSeconds)
+        val musicEffects = describeCategorySwitchChanges(musicState, MediaType.MOVIE)
+        assertTrue(musicEffects.any { it.contains("110 min") })
+        assertTrue(musicEffects.any { it.contains("Album", ignoreCase = true) })
+
+        val toMovie = applyCategorySwitch(musicState, MediaType.MOVIE)
+        assertEquals(110, toMovie.runtimeMinutes)
+        assertNull(toMovie.musicAlbumId)
+        assertEquals("", toMovie.albumName)
+        assertNull(toMovie.trackNumber)
+
+        // 3. Movie -> Game clears duration and resets TrackingUnit to PERCENTAGE
+        val toGame = applyCategorySwitch(movieState, MediaType.GAME)
+        assertNull(toGame.durationMinutes)
+        assertEquals(TrackingUnit.PERCENTAGE, toGame.trackingUnit)
+
+        // 4. Game (CUSTOM Hours + platforms + avg completion) -> Manga clears game fields and resets TrackingUnit to CHAPTERS
+        val gameState = AddEditUiState(
+            title = "Elden Ring",
+            mediaType = MediaType.GAME,
+            subCategory = "Soulslike",
+            trackingUnit = TrackingUnit.CUSTOM,
+            customUnitLabel = "Hours",
+            customUnitCurrent = 45.0,
+            customUnitTotal = 100.0,
+            durationMinutes = 6000,
+            gamePlatforms = "PC (Steam), PS5",
+            isGameFranchise = true,
+            gameProgressPercent = 45
+        )
+        assertEquals(6000, gameState.avgCompletionMinutes)
+        val gameEffects = describeCategorySwitchChanges(gameState, MediaType.MANGA)
+        assertTrue(gameEffects.any { it.contains("Subcategory") })
+        assertTrue(gameEffects.any { it.contains("Avg completion time", ignoreCase = true) })
+        assertTrue(gameEffects.any { it.contains("Platforms", ignoreCase = true) })
+        assertTrue(gameEffects.any { it.contains("tracking unit", ignoreCase = true) })
+
+        val toManga = applyCategorySwitch(gameState, MediaType.MANGA)
+        assertNull(toManga.durationMinutes)
+        assertNull(toManga.subCategory)
+        assertEquals(TrackingUnit.CHAPTERS, toManga.trackingUnit)
+        assertEquals("", toManga.gamePlatforms)
+        assertEquals("", toManga.customUnitLabel)
+        assertEquals(0.0, toManga.customUnitCurrent, 0.001)
+        assertNull(toManga.customUnitTotal)
+        assertEquals(0, toManga.gameProgressPercent)
+        assertFalse(toManga.isGameFranchise)
     }
 }

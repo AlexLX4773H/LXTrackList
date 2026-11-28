@@ -1,5 +1,7 @@
 package com.lx.tracklist.ui.components
 
+import androidx.compose.ui.draw.clip
+
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -60,6 +62,7 @@ fun ThemedFloatingActionButton(
             Box(
                 modifier = modifier
                     .size(72.dp)
+                    .clip(CircleShape)
                     .clickable(onClick = onClick),
                 contentAlignment = Alignment.Center
             ) {
@@ -88,6 +91,7 @@ fun ThemedFloatingActionButton(
             Box(
                 modifier = modifier
                     .size(width = 72.dp, height = 64.dp)
+                    .clip(CircleShape)
                     .clickable(onClick = onClick),
                 contentAlignment = Alignment.Center
             ) {
@@ -116,6 +120,7 @@ fun ThemedFloatingActionButton(
             Box(
                 modifier = modifier
                     .size(width = 68.dp, height = 62.dp)
+                    .clip(CircleShape)
                     .clickable(onClick = onClick),
                 contentAlignment = Alignment.Center
             ) {
@@ -144,6 +149,7 @@ fun ThemedFloatingActionButton(
             Box(
                 modifier = modifier
                     .size(68.dp)
+                    .clip(CircleShape)
                     .clickable(onClick = onClick),
                 contentAlignment = Alignment.Center
             ) {

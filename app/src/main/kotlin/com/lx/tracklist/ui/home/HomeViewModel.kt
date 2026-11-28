@@ -164,7 +164,7 @@ class HomeViewModel(private val repository: MediaRepository) : ViewModel() {
         val status = when {
             r.isRunning -> r.statusMessage ?: "Resolving Tachiyomi entries..."
             j.isRunning -> j.statusMessage ?: "Syncing Anime / Manga..."
-            t.isRunning -> t.statusMessage ?: "Syncing TV Shows / Movies..."
+            t.isRunning -> t.statusMessage ?: "Syncing Movies & TV Shows..."
             b.isRunning -> b.statusMessage ?: "Syncing Books..."
             g.isRunning -> g.statusMessage ?: "Syncing Games..."
             m.isRunning -> m.statusMessage ?: "Syncing Music..."
@@ -221,23 +221,12 @@ class HomeViewModel(private val repository: MediaRepository) : ViewModel() {
         }
 
         // 3. Subcategories for the active category (NOT shared)
-        val subCatsForActive = allSubCats
-            .filter { it.categoryKey.equals(activeKey, ignoreCase = true) }
-            .toMutableList()
-        val existingNames = subCatsForActive.map { it.name.lowercase().trim() }.toSet()
-
-        categoryEntries.mapNotNull { it.subCategory?.trim() }
-            .filter { it.isNotBlank() && !existingNames.contains(it.lowercase()) }
-            .distinct()
-            .forEach { newName ->
-                subCatsForActive.add(
-                    SubCategory(
-                        userId = ctx.activeUser.id,
-                        categoryKey = activeKey,
-                        name = newName
-                    )
-                )
-            }
+        val subCatsForActive = resolveHomeSubCategories(
+            userId = ctx.activeUser.id,
+            activeKey = activeKey,
+            dbSubCategories = allSubCats,
+            categoryEntries = categoryEntries
+        )
 
         val subCatCounts = subCatsForActive.associate { subCat ->
             subCat.name to categoryEntries.count { it.subCategory.equals(subCat.name, ignoreCase = true) }
@@ -265,7 +254,9 @@ class HomeViewModel(private val repository: MediaRepository) : ViewModel() {
             SortOption.RECENTLY_UPDATED -> queryFiltered.sortedByDescending { it.updatedAt }
             SortOption.TITLE_ASC -> queryFiltered.sortedBy { it.title.lowercase() }
             SortOption.TITLE_DESC -> queryFiltered.sortedByDescending { it.title.lowercase() }
-            SortOption.SCORE_DESC -> queryFiltered.sortedByDescending { it.score ?: -1 }
+            SortOption.SCORE_DESC -> queryFiltered.sortedWith(
+                compareByDescending<MediaEntry> { it.normalizedScore() ?: -1 }.thenByDescending { it.updatedAt }
+            )
             SortOption.PROGRESS_DESC -> queryFiltered.sortedByDescending { it.progressFraction }
             SortOption.TIME_SPENT_DESC -> queryFiltered.sortedWith(
                 compareByDescending<MediaEntry> { it.calculateSpentTimeMinutes() }.thenByDescending { it.updatedAt }
@@ -354,9 +345,14 @@ class HomeViewModel(private val repository: MediaRepository) : ViewModel() {
         }
     }
 
-    fun deleteSubCategory(subCategory: SubCategory) {
+    fun deleteSubCategory(subCategory: SubCategory, clearFromEntries: Boolean = false) {
         viewModelScope.launch {
-            repository.deleteSubCategory(subCategory)
+            repository.deleteSubCategoryByName(
+                categoryKey = subCategory.categoryKey,
+                name = subCategory.name,
+                userId = subCategory.userId.takeIf { it > 0L },
+                clearFromEntries = clearFromEntries
+            )
             if (_filterState.value.subCategory.equals(subCategory.name, ignoreCase = true)) {
                 selectSubCategory(null)
             }
@@ -432,9 +428,9 @@ class HomeViewModel(private val repository: MediaRepository) : ViewModel() {
         }
     }
 
-    fun incrementProgress(entry: MediaEntry) {
+    fun incrementProgress(entry: MediaEntry, andChangeStatusTo: MediaStatus? = null) {
         viewModelScope.launch {
-            repository.incrementProgress(entry)
+            repository.incrementProgress(entry, andChangeStatusTo)
         }
     }
 
@@ -450,9 +446,22 @@ class HomeViewModel(private val repository: MediaRepository) : ViewModel() {
         }
     }
 
-    fun addRelatedToLibrary(item: com.lx.tracklist.data.model.RelatedMediaItem, status: MediaStatus, context: android.content.Context? = null) {
-        viewModelScope.launch {
-            repository.addRelatedItem(item, status, context, targetUserId = repository.activeUser.value.id)
+    suspend fun addRelatedToLibrary(
+        item: com.lx.tracklist.data.model.RelatedMediaItem,
+        status: MediaStatus,
+        context: android.content.Context? = null
+    ): Result<Long> {
+        return try {
+            val id = repository.addRelatedItem(item, status, context, targetUserId = repository.activeUser.value.id)
+            if (id <= 0L) {
+                Result.failure(IllegalStateException("Could not save entry"))
+            } else {
+                Result.success(id)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 
@@ -544,6 +553,37 @@ class HomeViewModel(private val repository: MediaRepository) : ViewModel() {
             )
         }
     }
+}
+
+/**
+ * Combines saved DB subcategories with entry-derived subcategory tabs for [activeKey].
+ * Derived tabs always use `createdAt = 0L` so reactive entry updates do not recreate pager pages.
+ */
+internal fun resolveHomeSubCategories(
+    userId: Long,
+    activeKey: String,
+    dbSubCategories: List<SubCategory>,
+    categoryEntries: List<MediaEntry>
+): List<SubCategory> {
+    val subCatsForActive = dbSubCategories
+        .filter { it.categoryKey.equals(activeKey, ignoreCase = true) }
+        .toMutableList()
+    val existingNames = subCatsForActive.map { it.name.trim().lowercase() }.toSet()
+
+    categoryEntries.mapNotNull { it.subCategory?.trim() }
+        .filter { it.isNotBlank() && !existingNames.contains(it.lowercase()) }
+        .distinctBy { it.lowercase() }
+        .forEach { newName ->
+            subCatsForActive.add(
+                SubCategory(
+                    userId = userId,
+                    categoryKey = activeKey,
+                    name = newName,
+                    createdAt = 0L
+                )
+            )
+        }
+    return subCatsForActive
 }
 
 class HomeViewModelFactory(private val repository: MediaRepository) : ViewModelProvider.Factory {

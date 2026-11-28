@@ -17,7 +17,10 @@ interface SubCategoryDao {
     @Query("SELECT * FROM sub_categories WHERE userId = :userId ORDER BY name ASC")
     fun getAllSubCategories(userId: Long): Flow<List<SubCategory>>
 
-    @Query("SELECT * FROM sub_categories WHERE userId = :userId AND categoryKey = :categoryKey AND LOWER(name) = LOWER(:name) LIMIT 1")
+    @Query("SELECT * FROM sub_categories WHERE userId = :userId ORDER BY name ASC")
+    suspend fun getAllSubCategoriesSync(userId: Long): List<SubCategory>
+
+    @Query("SELECT * FROM sub_categories WHERE userId = :userId AND categoryKey = :categoryKey COLLATE NOCASE AND LOWER(name) = LOWER(:name) LIMIT 1")
     suspend fun getSubCategory(userId: Long, categoryKey: String, name: String): SubCategory?
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -26,7 +29,7 @@ interface SubCategoryDao {
     @Delete
     suspend fun delete(subCategory: SubCategory)
 
-    @Query("DELETE FROM sub_categories WHERE userId = :userId AND categoryKey = :categoryKey AND LOWER(name) = LOWER(:name)")
+    @Query("DELETE FROM sub_categories WHERE userId = :userId AND categoryKey = :categoryKey COLLATE NOCASE AND LOWER(name) = LOWER(:name)")
     suspend fun deleteByName(userId: Long, categoryKey: String, name: String)
 
     @Query("DELETE FROM sub_categories WHERE userId = :userId AND categoryKey = :categoryKey COLLATE NOCASE")

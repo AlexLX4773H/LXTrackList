@@ -93,7 +93,6 @@ import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tv
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -172,12 +171,13 @@ import com.lx.tracklist.data.model.effectiveMediaType
 import com.lx.tracklist.data.model.effectiveMediaTypeFor
 import com.lx.tracklist.data.model.summarySubtitle
 import com.lx.tracklist.data.model.validateCustomCategoryName
+import com.lx.tracklist.data.remote.BatteryMode
 import com.lx.tracklist.data.remote.BookSyncProgress
 import com.lx.tracklist.data.remote.GameApiConfig
 import com.lx.tracklist.data.remote.GameSyncProgress
 import com.lx.tracklist.data.remote.JikanSyncProgress
 import com.lx.tracklist.data.remote.MusicSyncProgress
-import com.lx.tracklist.data.remote.SyncJobBadgeState
+import com.lx.tracklist.data.remote.SyncJob
 import com.lx.tracklist.data.remote.SyncJobReadiness
 import com.lx.tracklist.data.remote.TachiyomiResolveProgress
 import com.lx.tracklist.data.remote.TmdbConfig
@@ -185,7 +185,12 @@ import com.lx.tracklist.data.remote.TmdbSyncProgress
 import com.lx.tracklist.data.remote.mal.MalSyncProgress
 import com.lx.tracklist.data.repository.ConflictStrategy
 import com.lx.tracklist.ui.components.LXBadge
+import com.lx.tracklist.ui.components.LXConfirmDialog
+import com.lx.tracklist.ui.components.LXDialog
 import com.lx.tracklist.ui.components.PasskeyVerificationDialog
+import com.lx.tracklist.ui.components.SyncJobAction
+import com.lx.tracklist.ui.components.SyncJobActionStyle
+import com.lx.tracklist.ui.components.SyncJobCard
 import com.lx.tracklist.ui.components.UserAvatarButton
 import com.lx.tracklist.ui.components.getCategoryIcon
 import com.lx.tracklist.ui.settings.ExportDestination
@@ -197,6 +202,7 @@ import com.lx.tracklist.ui.theme.LXInfoBlue
 import com.lx.tracklist.ui.theme.LXOnAccent
 import com.lx.tracklist.ui.theme.LXPrimaryGreen
 import com.lx.tracklist.ui.theme.LXWarningAmber
+import com.lx.tracklist.util.formatReleaseNotesLines
 import com.lx.tracklist.util.plural
 import com.lx.tracklist.ui.theme.LXProgressTrack
 import com.lx.tracklist.ui.theme.LXScoreGold
@@ -205,6 +211,7 @@ import com.lx.tracklist.ui.theme.LXSurfaceElevated
 import com.lx.tracklist.ui.theme.LXSurfaceVariant
 import com.lx.tracklist.ui.theme.LXTextPrimary
 import com.lx.tracklist.ui.theme.LXTextSecondary
+import com.lx.tracklist.ui.theme.LocalLXColors
 import com.lx.tracklist.ui.theme.parseHexColor
 
 enum class SettingsSubMenu(val title: String) {
@@ -212,13 +219,13 @@ enum class SettingsSubMenu(val title: String) {
     CATEGORIES("Custom Categories"),
     EXTERNAL_TRACKING("External Tracking"),
     SYNC_JOBS("External Sync Jobs"),
-    STORAGE("Backup & Storage"),
+    STORAGE("Backup & Restore"),
     CONFLICTS("Conflict Resolution"),
     EXPORT_GUIDES("Export Guides & Help"),
     STARTUP_VIEW("Default Startup View"),
     PREFERENCES("Gestures & Navigation"),
     SECURITY("Security & Passkey"),
-    ABOUT("About")
+    ABOUT("About LX Track List")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -328,7 +335,7 @@ fun SettingsScreen(
             categoryNameError = null
         }
 
-        AlertDialog(
+        LXDialog(
             onDismissRequest = {
                 showAddCategoryDialog = false
                 resetNewCategoryForm()
@@ -408,7 +415,7 @@ fun SettingsScreen(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen, contentColor = LXBackgroundBlack),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(10.dp)
                 ) {
                     Text("Create Category", fontWeight = FontWeight.Bold)
                 }
@@ -420,8 +427,7 @@ fun SettingsScreen(
                 }) {
                     Text("Cancel", color = LXTextSecondary)
                 }
-            },
-            containerColor = LXSurfaceElevated
+            }
         )
     }
 
@@ -433,7 +439,7 @@ fun SettingsScreen(
         }
         var editColorHex by remember(cat.id, cat.name) { mutableStateOf(cat.colorHex) }
 
-        AlertDialog(
+        LXDialog(
             onDismissRequest = { categoryToEdit = null },
             title = {
                 Text("Edit \"${cat.name}\"", color = LXTextPrimary, fontWeight = FontWeight.Bold)
@@ -477,7 +483,7 @@ fun SettingsScreen(
                         categoryToEdit = null
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen, contentColor = LXBackgroundBlack),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(10.dp)
                 ) {
                     Text("Save Changes", fontWeight = FontWeight.Bold)
                 }
@@ -486,8 +492,7 @@ fun SettingsScreen(
                 TextButton(onClick = { categoryToEdit = null }) {
                     Text("Cancel", color = LXTextSecondary)
                 }
-            },
-            containerColor = LXSurfaceElevated
+            }
         )
     }
 
@@ -503,9 +508,8 @@ fun SettingsScreen(
         val baseTypeLabel = cat.effectiveMediaType().displayName
         val countLabel = if (entryCount == 1) "1 entry uses this category." else "$entryCount entries use this category."
 
-        AlertDialog(
+        LXDialog(
             onDismissRequest = { categoryToDelete = null },
-            shape = RoundedCornerShape(16.dp),
             title = { Text("Delete \"${cat.name}\"?", color = LXTextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Column(
@@ -566,7 +570,7 @@ fun SettingsScreen(
                         categoryToDelete = null
                     },
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = LXErrorRed, contentColor = Color.White)
+                    colors = ButtonDefaults.buttonColors(containerColor = LXErrorRed, contentColor = com.lx.tracklist.ui.theme.contrastTextOn(LXErrorRed))
                 ) {
                     Text(
                         text = if (deleteEntriesToo && entryCount > 0) "Delete All" else "Delete",
@@ -578,14 +582,13 @@ fun SettingsScreen(
                 TextButton(onClick = { categoryToDelete = null }) {
                     Text("Cancel", color = LXTextSecondary)
                 }
-            },
-            containerColor = LXSurfaceElevated
+            }
         )
     }
 
     // Analyzing File Progress Dialog
     if (state.isPreparingImport) {
-        AlertDialog(
+        LXDialog(
             onDismissRequest = {},
             confirmButton = {},
             title = {
@@ -614,15 +617,14 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
-            },
-            containerColor = LXSurfaceElevated
+            }
         )
     }
 
     // Import Preview and Confirmation Dialog
     val preview = state.importPreview
     if (preview != null) {
-        AlertDialog(
+        LXDialog(
             onDismissRequest = {
                 if (!preview.isImporting) {
                     viewModel.cancelImportPreview()
@@ -648,7 +650,7 @@ fun SettingsScreen(
                         )
                         Text(
                             text = preview.sourceName,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                            style = MaterialTheme.typography.labelMedium,
                             color = LXTextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -703,8 +705,7 @@ fun SettingsScreen(
                                 Text(
                                     text = if (preview.selectedCategoryKeys.size == preview.categoryGroups.size) "Deselect All" else "Select All",
                                     color = LXPrimaryGreen,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold)
                                 )
                             }
                         }
@@ -765,7 +766,7 @@ fun SettingsScreen(
                                                 "Entries will be starred as favorites"
                                             else
                                                 "Import as normal items (not favorites)",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                            style = MaterialTheme.typography.labelMedium,
                                             color = if (preview.importFavorites) LXPrimaryGreen else LXTextSecondary
                                         )
                                     }
@@ -844,14 +845,13 @@ fun SettingsScreen(
                 ) {
                     Text("Cancel", color = LXTextSecondary)
                 }
-            },
-            containerColor = LXSurfaceElevated
+            }
         )
     }
 
     // Preparing Export Progress Dialog
     if (state.isPreparingExport) {
-        AlertDialog(
+        LXDialog(
             onDismissRequest = {},
             confirmButton = {},
             title = {
@@ -880,8 +880,7 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodyMedium
                     )
                 }
-            },
-            containerColor = LXSurfaceElevated
+            }
         )
     }
 
@@ -889,7 +888,7 @@ fun SettingsScreen(
     val duplicatePreview = state.duplicateMergePreview
     if (duplicatePreview != null) {
         val pairCount = duplicatePreview.size
-        AlertDialog(
+        LXDialog(
             onDismissRequest = { viewModel.dismissDuplicatePreview() },
             title = {
                 Text(
@@ -962,6 +961,7 @@ fun SettingsScreen(
                 Button(
                     onClick = { viewModel.mergeDuplicates() },
                     enabled = !state.isMergingDuplicates,
+                    shape = RoundedCornerShape(10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = LXAccent,
                         contentColor = LXOnAccent
@@ -980,15 +980,14 @@ fun SettingsScreen(
                 ) {
                     Text("Cancel", color = LXTextSecondary)
                 }
-            },
-            containerColor = LXSurfaceElevated
+            }
         )
     }
 
     // Export Preview and Confirmation Dialog
     val exportPreview = state.exportPreview
     if (exportPreview != null) {
-        AlertDialog(
+        LXDialog(
             onDismissRequest = {
                 if (!exportPreview.isExporting) {
                     viewModel.cancelExportPreview()
@@ -1014,7 +1013,7 @@ fun SettingsScreen(
                         )
                         Text(
                             text = "Choose types and categories to include in backup",
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                            style = MaterialTheme.typography.labelMedium,
                             color = LXTextSecondary
                         )
                     }
@@ -1042,7 +1041,7 @@ fun SettingsScreen(
                             selected = exportPreview.destination == ExportDestination.HOME_OUTPUT_FOLDER,
                             onClick = { viewModel.setExportDestination(ExportDestination.HOME_OUTPUT_FOLDER) },
                             enabled = state.hasStoragePermission && !exportPreview.isExporting,
-                            label = { Text("Home /output", fontSize = 12.sp) },
+                            label = { Text("Home /output", style = MaterialTheme.typography.bodySmall) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = LXPrimaryGreen,
                                 selectedLabelColor = LXBackgroundBlack,
@@ -1055,7 +1054,7 @@ fun SettingsScreen(
                             selected = exportPreview.destination == ExportDestination.CUSTOM_FILE,
                             onClick = { viewModel.setExportDestination(ExportDestination.CUSTOM_FILE) },
                             enabled = !exportPreview.isExporting,
-                            label = { Text("Custom File (Save As...)", fontSize = 12.sp) },
+                            label = { Text("Custom File (Export File\u2026)", style = MaterialTheme.typography.bodySmall) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = LXPrimaryGreen,
                                 selectedLabelColor = LXBackgroundBlack,
@@ -1105,8 +1104,7 @@ fun SettingsScreen(
                                 Text(
                                     text = if (exportPreview.selectedCategoryKeys.size == exportPreview.categoryGroups.size) "Deselect All" else "Select All",
                                     color = LXPrimaryGreen,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold)
                                 )
                             }
                         }
@@ -1161,7 +1159,7 @@ fun SettingsScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text("Exporting...", fontWeight = FontWeight.Bold)
                     } else {
-                        val actionLabel = if (exportPreview.destination == ExportDestination.HOME_OUTPUT_FOLDER) "Export" else "Save As..."
+                        val actionLabel = if (exportPreview.destination == ExportDestination.HOME_OUTPUT_FOLDER) "Export" else "Export File\u2026"
                         Text(
                             text = "$actionLabel (${exportPreview.selectedCount})",
                             fontWeight = FontWeight.Bold
@@ -1176,8 +1174,7 @@ fun SettingsScreen(
                 ) {
                     Text("Cancel", color = LXTextSecondary)
                 }
-            },
-            containerColor = LXSurfaceElevated
+            }
         )
     }
 
@@ -1319,7 +1316,10 @@ fun SettingsScreen(
                             onStartMalAuth = { viewModel.startMalAuth(context) },
                             onDisconnectMal = { viewModel.disconnectMal(context) },
                             onSetMalAutoSync = { enabled -> viewModel.setMalAutoSync(enabled, context) },
-                            onStartMalPull = { viewModel.startMalPull(context) },
+                            onStartMalPull = {
+                                ensureNotificationPermission()
+                                viewModel.startMalPull(context)
+                            },
                             onCancelMalPull = { viewModel.cancelMalPull() }
                         )
                         SettingsSubMenu.SYNC_JOBS -> SyncJobsContent(
@@ -1329,29 +1329,31 @@ fun SettingsScreen(
                             gameSyncState = gameSyncState,
                             musicSyncState = musicSyncState,
                             tachiyomiResolveState = tachiyomiResolveState,
-                            onStartJikanSync = { force ->
+                            refetchEntryCounts = state.refetchEntryCounts,
+                            dataFolderPath = StorageHelper.getDisplayDataFolderPath(context, state.homeFolderPath),
+                            onStartJikanSync = { force, replaceCustom ->
                                 ensureNotificationPermission()
-                                viewModel.startJikanSync(context, force)
+                                viewModel.startJikanSync(context, force, replaceCustom)
                             },
                             onCancelJikanSync = { viewModel.cancelJikanSync(context) },
-                            onStartTmdbSync = { force ->
+                            onStartTmdbSync = { force, replaceCustom ->
                                 ensureNotificationPermission()
-                                viewModel.startTmdbSync(context, force)
+                                viewModel.startTmdbSync(context, force, replaceCustom)
                             },
                             onCancelTmdbSync = { viewModel.cancelTmdbSync(context) },
-                            onStartBookSync = { force ->
+                            onStartBookSync = { force, replaceCustom ->
                                 ensureNotificationPermission()
-                                viewModel.startBookSync(context, force)
+                                viewModel.startBookSync(context, force, replaceCustom)
                             },
                             onCancelBookSync = { viewModel.cancelBookSync(context) },
-                            onStartGameSync = { force ->
+                            onStartGameSync = { force, replaceCustom ->
                                 ensureNotificationPermission()
-                                viewModel.startGameSync(context, force)
+                                viewModel.startGameSync(context, force, replaceCustom)
                             },
                             onCancelGameSync = { viewModel.cancelGameSync(context) },
-                            onStartMusicSync = { force ->
+                            onStartMusicSync = { force, replaceCustom ->
                                 ensureNotificationPermission()
-                                viewModel.startMusicSync(context, force)
+                                viewModel.startMusicSync(context, force, replaceCustom)
                             },
                             onCancelMusicSync = { viewModel.cancelMusicSync(context) },
                             onStartTachiyomiResolution = {
@@ -1475,7 +1477,10 @@ fun SettingsScreen(
                             onStartMalAuth = { viewModel.startMalAuth(context) },
                             onDisconnectMal = { viewModel.disconnectMal(context) },
                             onSetMalAutoSync = { enabled -> viewModel.setMalAutoSync(enabled, context) },
-                            onStartMalPull = { viewModel.startMalPull(context) },
+                            onStartMalPull = {
+                                ensureNotificationPermission()
+                                viewModel.startMalPull(context)
+                            },
                             onCancelMalPull = { viewModel.cancelMalPull() },
                             modifier = Modifier.widthIn(max = 840.dp)
                         )
@@ -1488,29 +1493,31 @@ fun SettingsScreen(
                             gameSyncState = gameSyncState,
                             musicSyncState = musicSyncState,
                             tachiyomiResolveState = tachiyomiResolveState,
-                            onStartJikanSync = { force ->
+                            refetchEntryCounts = state.refetchEntryCounts,
+                            dataFolderPath = StorageHelper.getDisplayDataFolderPath(context, state.homeFolderPath),
+                            onStartJikanSync = { force, replaceCustom ->
                                 ensureNotificationPermission()
-                                viewModel.startJikanSync(context, force)
+                                viewModel.startJikanSync(context, force, replaceCustom)
                             },
                             onCancelJikanSync = { viewModel.cancelJikanSync(context) },
-                            onStartTmdbSync = { force ->
+                            onStartTmdbSync = { force, replaceCustom ->
                                 ensureNotificationPermission()
-                                viewModel.startTmdbSync(context, force)
+                                viewModel.startTmdbSync(context, force, replaceCustom)
                             },
                             onCancelTmdbSync = { viewModel.cancelTmdbSync(context) },
-                            onStartBookSync = { force ->
+                            onStartBookSync = { force, replaceCustom ->
                                 ensureNotificationPermission()
-                                viewModel.startBookSync(context, force)
+                                viewModel.startBookSync(context, force, replaceCustom)
                             },
                             onCancelBookSync = { viewModel.cancelBookSync(context) },
-                            onStartGameSync = { force ->
+                            onStartGameSync = { force, replaceCustom ->
                                 ensureNotificationPermission()
-                                viewModel.startGameSync(context, force)
+                                viewModel.startGameSync(context, force, replaceCustom)
                             },
                             onCancelGameSync = { viewModel.cancelGameSync(context) },
-                            onStartMusicSync = { force ->
+                            onStartMusicSync = { force, replaceCustom ->
                                 ensureNotificationPermission()
-                                viewModel.startMusicSync(context, force)
+                                viewModel.startMusicSync(context, force, replaceCustom)
                             },
                             onCancelMusicSync = { viewModel.cancelMusicSync(context) },
                             onStartTachiyomiResolution = {
@@ -1691,8 +1698,8 @@ private fun CategoryGroupCard(
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
                                 Text(
-                                    text = "Sub Category",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                    text = "SUBCATEGORY",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = LXPrimaryGreen,
                                     maxLines = 1,
                                     softWrap = false
@@ -1706,8 +1713,8 @@ private fun CategoryGroupCard(
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
                                 Text(
-                                    text = "Custom Category",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                    text = "CUSTOM CATEGORY",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                     color = LXPrimaryGreen,
                                     maxLines = 1,
                                     softWrap = false
@@ -1718,7 +1725,7 @@ private fun CategoryGroupCard(
                         if (!group.parentCategoryName.isNullOrBlank()) {
                             Text(
                                 text = "in ${group.parentCategoryName}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                style = MaterialTheme.typography.labelMedium,
                                 color = LXTextSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -1740,7 +1747,7 @@ private fun CategoryGroupCard(
         ) {
             Text(
                 text = "${group.count} ${if (group.count == 1) "item" else "items"}",
-                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
                 color = LXTextSecondary,
                 maxLines = 1,
                 softWrap = false
@@ -1774,12 +1781,17 @@ private fun SettingsMainMenu(
             SettingsSectionHeader("Sync & External Services")
 
             // 1. External Tracking (MyAnimeList live sync)
-            val malBadge = when {
-                malSyncState.isRunning -> "SYNCING"
-                state.isMalConnected -> "CONNECTED"
-                else -> "NOT LINKED"
-            }
-            val malSub = if (state.isMalConnected) "MyAnimeList connected (@${state.malUsername ?: "user"}) • Auto-push active" else "Connect MyAnimeList to push watched episodes & read chapters"
+            val malBadgeState = SyncJobReadiness.malBadge(
+                isRunning = malSyncState.isRunning,
+                isConfigured = state.isMalConfigured,
+                isConnected = state.isMalConnected
+            )
+            val malBadge = malBadgeState.label
+            val malSub = SyncJobReadiness.formatMalMenuSubtitle(
+                isConnected = state.isMalConnected,
+                username = state.malUsername,
+                isAutoPushEnabled = state.isMalAutoSyncEnabled
+            )
             SettingsMenuItem(
                 icon = Icons.AutoMirrored.Filled.OpenInNew,
                 iconBackgroundColor = LXPrimaryGreen.copy(alpha = 0.15f),
@@ -1821,13 +1833,10 @@ private fun SettingsMainMenu(
             val activePreset = com.lx.tracklist.ui.theme.ThemeManager.currentPreset
             val activeCustom = com.lx.tracklist.ui.theme.ThemeManager.currentCustomTheme
             val hasCustomBg = com.lx.tracklist.ui.theme.ThemeManager.customBackgroundUri != null
-            val themeBadge = when {
-                hasCustomBg -> "CUSTOM BG"
-                activeCustom != null && activeCustom.backgroundUri != null -> "CUSTOM + BG"
-                activeCustom != null -> "CUSTOM"
-                activePreset.category == "advanced" -> "ADVANCED"
-                else -> "ACTIVE"
-            }
+            val themeBadge = resolveThemeSummaryBadge(
+                hasCustomBg = hasCustomBg,
+                isCustomTheme = activeCustom != null
+            )
             val subtitleText = when {
                 activeCustom != null -> "${activeCustom.name} • Custom User Theme${if (activeCustom.backgroundUri != null) " with wallpaper" else ""}"
                 hasCustomBg -> "${activePreset.displayName} • Custom Wallpaper active"
@@ -1868,12 +1877,12 @@ private fun SettingsMainMenu(
             SettingsSectionHeader("Data & Storage")
             SettingsMenuItem(
                 icon = Icons.Default.Folder,
-                iconBackgroundColor = Color(0xFF4DA8DA).copy(alpha = 0.15f),
-                iconTintColor = Color(0xFF4DA8DA),
-                title = "Backup & Storage",
+                iconBackgroundColor = com.lx.tracklist.ui.theme.LXInfoBlue.copy(alpha = 0.15f),
+                iconTintColor = com.lx.tracklist.ui.theme.LXInfoBlue,
+                title = "Backup & Restore",
                 subtitle = if (state.hasStoragePermission) "Connected • ${state.inputFiles.size} input files • ${state.coverCacheSizeFormatted} covers"
                 else "Storage access required • ${state.coverCacheSizeFormatted} covers",
-                badgeText = if (state.hasStoragePermission) "CONNECTED" else "ACCESS NEEDED",
+                badgeText = if (state.hasStoragePermission) "READY" else "ACCESS NEEDED",
                 badgeColor = if (state.hasStoragePermission) LXPrimaryGreen else LXScoreGold,
                 isSelected = selectedSubMenu == SettingsSubMenu.STORAGE,
                 onClick = { onSelectSubMenu(SettingsSubMenu.STORAGE) }
@@ -1916,20 +1925,20 @@ private fun SettingsMainMenu(
 
             SettingsMenuItem(
                 icon = Icons.Default.RocketLaunch,
-                iconBackgroundColor = Color(0xFFFF8A65).copy(alpha = 0.15f),
-                iconTintColor = Color(0xFFFF8A65),
+                iconBackgroundColor = com.lx.tracklist.ui.theme.LXWarningAmber.copy(alpha = 0.15f),
+                iconTintColor = com.lx.tracklist.ui.theme.LXWarningAmber,
                 title = "Default Startup View",
                 subtitle = "${targetUser.name}: $defaultCatName • $defaultTabName",
                 badgeText = "PER PROFILE",
-                badgeColor = Color(0xFFFF8A65),
+                badgeColor = com.lx.tracklist.ui.theme.LXWarningAmber,
                 isSelected = selectedSubMenu == SettingsSubMenu.STARTUP_VIEW,
                 onClick = { onSelectSubMenu(SettingsSubMenu.STARTUP_VIEW) }
             )
 
             SettingsMenuItem(
                 icon = Icons.Default.TouchApp,
-                iconBackgroundColor = Color(0xFFBB86FC).copy(alpha = 0.15f),
-                iconTintColor = Color(0xFFBB86FC),
+                iconBackgroundColor = com.lx.tracklist.ui.theme.LXAccent.copy(alpha = 0.15f),
+                iconTintColor = com.lx.tracklist.ui.theme.LXAccent,
                 title = "Gestures & Navigation",
                 subtitle = if (state.isSwipeToSwitchTabsEnabled) "Swipe between tabs enabled"
                 else "Swipe between tabs disabled",
@@ -1960,15 +1969,15 @@ private fun SettingsMainMenu(
             val updateVersion = (state.updateStatus as? AppUpdateStatus.UpdateAvailable)?.updateInfo?.latestVersion
             SettingsMenuItem(
                 icon = Icons.Default.Info,
-                iconBackgroundColor = if (isUpdateAvailable) LXPrimaryGreen.copy(alpha = 0.15f) else Color(0xFF00E5FF).copy(alpha = 0.15f),
-                iconTintColor = if (isUpdateAvailable) LXPrimaryGreen else Color(0xFF00E5FF),
+                iconBackgroundColor = if (isUpdateAvailable) LXPrimaryGreen.copy(alpha = 0.15f) else com.lx.tracklist.ui.theme.LXInfoBlue.copy(alpha = 0.15f),
+                iconTintColor = if (isUpdateAvailable) LXPrimaryGreen else com.lx.tracklist.ui.theme.LXInfoBlue,
                 title = "About LX Track List",
                 subtitle = if (isUpdateAvailable && updateVersion != null)
                     "Update available ($updateVersion) • Tap to view"
                 else
                     "Version ${com.lx.tracklist.BuildConfig.VERSION_NAME} • Device & storage details",
                 badgeText = if (isUpdateAvailable) "UPDATE" else "v${com.lx.tracklist.BuildConfig.VERSION_NAME}",
-                badgeColor = if (isUpdateAvailable) LXPrimaryGreen else Color(0xFF00E5FF),
+                badgeColor = if (isUpdateAvailable) LXPrimaryGreen else com.lx.tracklist.ui.theme.LXInfoBlue,
                 isSelected = selectedSubMenu == SettingsSubMenu.ABOUT,
                 onClick = { onSelectSubMenu(SettingsSubMenu.ABOUT) }
             )
@@ -1984,8 +1993,7 @@ private fun SettingsSectionHeader(title: String) {
         text = title.uppercase(),
         style = MaterialTheme.typography.labelSmall.copy(
             fontWeight = FontWeight.Bold,
-            letterSpacing = 1.sp,
-            fontSize = 11.sp
+            letterSpacing = 1.sp
         ),
         color = LXPrimaryGreen,
         modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 2.dp)
@@ -2043,10 +2051,7 @@ private fun SettingsMenuItem(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 14.sp
-                    ),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = LXTextPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -2054,7 +2059,7 @@ private fun SettingsMenuItem(
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                    style = MaterialTheme.typography.labelMedium,
                     color = LXTextSecondary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -2080,7 +2085,6 @@ private fun SettingsMenuItem(
                         softWrap = false,
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontWeight = FontWeight.Bold,
-                            fontSize = 10.sp,
                             lineHeight = 12.sp,
                             letterSpacing = 0.3.sp
                         )
@@ -2210,8 +2214,9 @@ private fun CustomCategoryConfigFields(
                     )
                     Text(
                         text = type.displayName,
-                        fontSize = 12.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        ),
                         color = if (isSelected) LXBackgroundBlack else LXTextPrimary
                     )
                 }
@@ -2245,8 +2250,9 @@ private fun CustomCategoryConfigFields(
                             ) {
                                 Text(
                                     text = unit.displayName,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                    ),
                                     color = if (isSelected) LXBackgroundBlack else LXTextPrimary
                                 )
                             }
@@ -2273,14 +2279,14 @@ private fun CustomCategoryConfigFields(
                     .background(color)
                     .border(
                         width = if (isChosen) 3.dp else 1.dp,
-                        color = if (isChosen) Color.White else Color.Transparent,
+                        color = if (isChosen) LXTextPrimary else Color.Transparent,
                         shape = CircleShape
                     )
                     .clickable { onColorHexSelected(hex) },
                 contentAlignment = Alignment.Center
             ) {
                 if (isChosen) {
-                    Icon(Icons.Default.Check, contentDescription = null, tint = Color.Black, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Check, contentDescription = null, tint = com.lx.tracklist.ui.theme.contrastTextOn(color), modifier = Modifier.size(16.dp))
                 }
             }
         }
@@ -2343,8 +2349,7 @@ private fun CustomCategoriesContent(
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "Add",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                             maxLines = 1
                         )
                     }
@@ -2399,7 +2404,7 @@ private fun CustomCategoriesContent(
                             ) {
                                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Add Category", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("Add Category", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold))
                             }
                         }
                     }
@@ -2446,7 +2451,7 @@ private fun CustomCategoriesContent(
                                         )
                                         Text(
                                             text = cat.summarySubtitle(),
-                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                            style = MaterialTheme.typography.labelMedium,
                                             color = LXTextSecondary
                                         )
                                     }
@@ -2580,7 +2585,7 @@ private fun BackupStorageContent(
                             )
                             Text(
                                 text = state.homeFolderPath.ifBlank { "/storage/emulated/0/LXTrackList" },
-                                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 11.sp),
+                                style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
                                 color = LXTextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -2643,14 +2648,13 @@ private fun BackupStorageContent(
                         if (state.isExporting) {
                             CircularProgressIndicator(color = LXBackgroundBlack, modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.width(8.dp))
-                            Text("Exporting to output folder...", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("Exporting to output folder...", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                         } else {
                             Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = "Export Backup to /output Folder",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
+                                text = "Export to Output Folder",
+                                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -2717,7 +2721,7 @@ private fun BackupStorageContent(
                                         )
                                         Text(
                                             text = "${fileInfo.fileType} • ${fileInfo.sizeFormatted} • ${fileInfo.lastModifiedFormatted}",
-                                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                            style = MaterialTheme.typography.labelMedium,
                                             color = LXTextSecondary
                                         )
                                     }
@@ -2732,7 +2736,7 @@ private fun BackupStorageContent(
                                         shape = RoundedCornerShape(6.dp),
                                         modifier = Modifier.height(34.dp)
                                     ) {
-                                        Text("Import", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                        Text("Import", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold))
                                     }
                                 }
                             }
@@ -2835,9 +2839,8 @@ private fun BackupStorageContent(
                         Icon(Icons.Default.FileUpload, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Pick File...",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
+                            text = ImportGuideCopy.PICK_FILE_BUTTON_LABEL,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -2857,9 +2860,8 @@ private fun BackupStorageContent(
                         Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Save As...",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
+                            text = "Export File\u2026",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -2921,7 +2923,7 @@ private fun BackupStorageContent(
                                 "Tachiyomi entries will be starred as favorites"
                             else
                                 "Tachiyomi entries will be imported as normal library items",
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                            style = MaterialTheme.typography.labelMedium,
                             color = if (state.isTachiyomiImportAsFavorites) LXPrimaryGreen else LXTextSecondary
                         )
                     }
@@ -3020,13 +3022,13 @@ private fun BackupStorageContent(
                         ) {
                             Text(
                                 text = state.reindexStatusText ?: "Reindexing covers...",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                style = MaterialTheme.typography.bodySmall,
                                 color = LXPrimaryGreen,
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
                                 text = "${(state.reindexProgress * 100).toInt()}%",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp),
+                                style = MaterialTheme.typography.bodySmall,
                                 color = LXTextSecondary
                             )
                         }
@@ -3069,8 +3071,7 @@ private fun BackupStorageContent(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Reindex Images",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -3078,7 +3079,7 @@ private fun BackupStorageContent(
 
                         OutlinedButton(
                             onClick = { showClearCacheConfirmDialog = true },
-                            enabled = !state.isReindexingCovers && state.coverCacheCount > 0,
+                            enabled = !state.isReindexingCovers && !state.isClearingCoverCache && state.coverCacheCount > 0,
                             modifier = Modifier.defaultMinSize(minHeight = 44.dp),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = LXErrorRed),
@@ -3087,55 +3088,39 @@ private fun BackupStorageContent(
                         ) {
                             Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp), tint = LXErrorRed)
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Clear", color = LXErrorRed, fontWeight = FontWeight.Medium, fontSize = 12.sp)
+                            Text("Clear", color = LXErrorRed, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium))
                         }
                     }
                 }
             }
         }
 
+        var showClearEntireCacheConfirmDialog by remember { mutableStateOf(false) }
+
         if (showReindexConfirmDialog) {
-            AlertDialog(
-                onDismissRequest = { showReindexConfirmDialog = false },
-                title = { Text("Reindex Cover Images", color = LXTextPrimary, fontWeight = FontWeight.Bold) },
-                text = {
-                    Text(
-                        "This will clear your local cover image cache and re-download fresh images for all entries with valid URLs.\n\nEntries whose URLs are broken or unreachable will simply remain uncached until re-checked.",
-                        color = LXTextSecondary,
-                        fontSize = 13.sp
-                    )
+            LXConfirmDialog(
+                title = "Reindex Cover Images?",
+                message = "This will clear your local cover image cache and re-download fresh images for all entries with valid URLs.\n\nEntries whose URLs are broken or unreachable will simply remain uncached until re-checked.",
+                confirmText = "Reindex Now",
+                onConfirm = {
+                    showReindexConfirmDialog = false
+                    onReindexCovers()
                 },
-                confirmButton = {
-                    Button(
-                        onClick = {
-                            showReindexConfirmDialog = false
-                            onReindexCovers()
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen, contentColor = LXBackgroundBlack)
-                    ) {
-                        Text("Reindex Now", fontWeight = FontWeight.Bold)
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showReindexConfirmDialog = false }) {
-                        Text("Cancel", color = LXTextSecondary)
-                    }
-                },
-                containerColor = LXSurfaceBlack,
-                shape = RoundedCornerShape(12.dp)
+                onDismiss = { showReindexConfirmDialog = false }
             )
         }
 
         if (showClearCacheConfirmDialog) {
-            AlertDialog(
+            val colors = LocalLXColors.current
+            LXDialog(
                 onDismissRequest = { showClearCacheConfirmDialog = false },
                 title = {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.Delete, contentDescription = null, tint = LXPrimaryGreen)
-                        Text("Clear Cover Cache", color = LXTextPrimary, fontWeight = FontWeight.Bold)
+                        Icon(Icons.Default.Delete, contentDescription = null, tint = colors.error)
+                        Text("Clear Cover Cache?", color = LXTextPrimary, fontWeight = FontWeight.Bold)
                     }
                 },
                 text = {
@@ -3146,7 +3131,7 @@ private fun BackupStorageContent(
                         Text(
                             "Choose which cached cover images you want to clear from local storage:",
                             color = LXTextSecondary,
-                            fontSize = 13.sp
+                            style = MaterialTheme.typography.bodyMedium
                         )
 
                         // Option 1: Clear Unlinked Only (Recommended)
@@ -3188,8 +3173,7 @@ private fun BackupStorageContent(
                                     Text(
                                         text = "Clear Unlinked Only",
                                         color = LXPrimaryGreen,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                                     )
                                 }
                                 Text(
@@ -3200,8 +3184,7 @@ private fun BackupStorageContent(
                                         append("Preserves all covers of actively tracked entries in your library. Only removes unlinked search thumbnails and orphan files.")
                                     },
                                     color = LXTextSecondary,
-                                    fontSize = 12.sp,
-                                    lineHeight = 17.sp
+                                    style = MaterialTheme.typography.bodySmall
                                 )
                             }
                         }
@@ -3212,7 +3195,7 @@ private fun BackupStorageContent(
                                 .fillMaxWidth()
                                 .clickable {
                                     showClearCacheConfirmDialog = false
-                                    onClearCoverCache()
+                                    showClearEntireCacheConfirmDialog = true
                                 },
                             shape = RoundedCornerShape(12.dp),
                             colors = CardDefaults.cardColors(containerColor = LXSurfaceElevated),
@@ -3245,15 +3228,13 @@ private fun BackupStorageContent(
                                     Text(
                                         text = "Clear Entire Image Cache",
                                         color = LXErrorRed,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 14.sp
+                                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
                                     )
                                 }
                                 Text(
                                     text = "Deletes all cached images. Actively tracked covers will re-download when viewed online.",
                                     color = LXTextSecondary,
-                                    fontSize = 12.sp,
-                                    lineHeight = 17.sp
+                                    style = MaterialTheme.typography.bodySmall
                                 )
                             }
                         }
@@ -3264,9 +3245,22 @@ private fun BackupStorageContent(
                     TextButton(onClick = { showClearCacheConfirmDialog = false }) {
                         Text("Cancel", color = LXTextSecondary)
                     }
+                }
+            )
+        }
+
+        if (showClearEntireCacheConfirmDialog) {
+            val fileWord = if (state.coverCacheCount == 1) "file" else "files"
+            LXConfirmDialog(
+                title = "Clear Entire Image Cache?",
+                message = "Deletes ${state.coverCacheSizeFormatted} (${state.coverCacheCount} $fileWord) of cached covers. Actively tracked covers will re-download when viewed online.",
+                confirmText = "Clear Cache",
+                destructive = true,
+                onConfirm = {
+                    showClearEntireCacheConfirmDialog = false
+                    onClearCoverCache()
                 },
-                containerColor = LXSurfaceBlack,
-                shape = RoundedCornerShape(16.dp)
+                onDismiss = { showClearEntireCacheConfirmDialog = false }
             )
         }
 
@@ -3339,8 +3333,7 @@ private fun ExternalTrackingContent(
                     Text(
                         text = activeProfileName.take(1).uppercase(java.util.Locale.getDefault()),
                         color = LXBackgroundBlack,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
                     )
                 }
 
@@ -3363,13 +3356,13 @@ private fun ExternalTrackingContent(
                             Text(
                                 text = "ACTIVE PROFILE",
                                 color = LXPrimaryGreen,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold)
                             )
                         }
                     }
                     Text(
                         text = "External tracking is strictly isolated to this profile. Each profile can connect a different MAL account.",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                        style = MaterialTheme.typography.labelMedium,
                         color = LXTextSecondary
                     )
                 }
@@ -3410,358 +3403,141 @@ private fun ExternalTrackingContent(
         }
 
         // MyAnimeList Live Account Sync Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
+        val colors = LocalLXColors.current
+        SyncJobCard(
+            title = SyncJob.MAL_ACCOUNT.displayName,
+            description = "Live 2-way sync with your personal MyAnimeList account. Episode and chapter progress is automatically pushed to your MAL profile in real-time as you track them.",
+            icon = Icons.Default.Sync,
+            state = SyncJobReadiness.malUiState(
+                progress = malSyncState,
+                isConfigured = isMalConfigured,
+                isConnected = isMalConnected
+            ),
+            primaryActions = when {
+                !isMalConfigured -> emptyList()
+                !isMalConnected -> listOf(
+                    SyncJobAction(
+                        label = if (isMalConnecting) "Connecting..." else "Connect MAL for $activeProfileName",
+                        onClick = onStartMalAuth,
+                        icon = Icons.AutoMirrored.Filled.OpenInNew,
+                        enabled = !isMalConnecting,
+                        isLoading = isMalConnecting
+                    )
+                )
+                else -> listOf(
+                    SyncJobAction(
+                        label = "Pull from MAL",
+                        onClick = onStartMalPull,
+                        icon = Icons.Default.FileDownload,
+                        weight = 1f
+                    ),
+                    SyncJobAction(
+                        label = "Disconnect",
+                        onClick = onDisconnectMal,
+                        style = SyncJobActionStyle.DESTRUCTIVE,
+                        weight = 0.75f
+                    )
+                )
+            },
+            onCancel = onCancelMalPull
         ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
+            if (isMalConfigured && !isMalConnected) {
+                Text(
+                    text = "Tip: To link a different MAL account, make sure you sign in to that account on myanimelist.net in your browser (or log out first).",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.textSecondary.copy(alpha = 0.8f)
+                )
+            } else if (isMalConfigured && isMalConnected) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.surfaceElevated)
+                        .padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f).padding(end = 8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Sync,
+                    if (!malPictureUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = malPictureUrl,
                             contentDescription = null,
-                            tint = LXPrimaryGreen,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "MyAnimeList Live Sync",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = LXTextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .background(colors.primary.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Person,
+                                contentDescription = null,
+                                tint = colors.primary,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(
-                                if (malSyncState.isRunning) LXPrimaryGreen.copy(alpha = 0.15f)
-                                else if (isMalConnected) LXPrimaryGreen.copy(alpha = 0.15f)
-                                else LXBorder.copy(alpha = 0.5f)
-                            )
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
+                    Spacer(modifier = Modifier.width(12.dp))
+
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = if (malSyncState.isRunning) "SYNCING" else if (isMalConnected) "CONNECTED" else "NOT LINKED",
-                            color = if (malSyncState.isRunning || isMalConnected) LXPrimaryGreen else LXTextSecondary,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 1,
-                            softWrap = false
+                            text = malUsername?.let { "@$it" } ?: "Connected Account",
+                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                            color = colors.textPrimary
+                        )
+                        val syncNote = SyncJobReadiness.formatMalCardSyncNote(
+                            lastSyncFormatted = malLastSyncFormatted,
+                            isAutoPushEnabled = isMalAutoSyncEnabled
+                        )
+                        Text(
+                            text = "Linked to profile \"$activeProfileName\"$syncNote",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textSecondary
                         )
                     }
                 }
 
-                Text(
-                    text = "Live 2-way sync with your personal MyAnimeList account. Episode and chapter progress is automatically pushed to your MAL profile in real-time as you track them.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LXTextSecondary
-                )
-
-                if (!isMalConfigured) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(LXErrorRed.copy(alpha = 0.1f))
-                            .border(1.dp, LXErrorRed.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
-                            .padding(12.dp)
-                    ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(colors.surfaceElevated)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
-                            text = "MAL_CLIENT_ID is not configured in .env. Please configure your Client ID to enable live sync.",
-                            color = LXErrorRed,
-                            style = MaterialTheme.typography.bodySmall
+                            text = "Auto-push progress updates",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = colors.textPrimary
+                        )
+                        Text(
+                            text = "Pushes +1 episode/chapter and status changes to MAL automatically",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.textSecondary
                         )
                     }
-                } else if (!isMalConnected) {
-                    Button(
-                        onClick = onStartMalAuth,
-                        enabled = !isMalConnecting,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = LXPrimaryGreen,
-                            contentColor = LXBackgroundBlack,
-                            disabledContainerColor = LXPrimaryGreen.copy(alpha = 0.6f),
-                            disabledContentColor = LXBackgroundBlack.copy(alpha = 0.7f)
-                        ),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        if (isMalConnecting) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                color = LXBackgroundBlack,
-                                strokeWidth = 2.dp
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Connecting...",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
-                            )
-                        } else {
-                            Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Connect MAL for $activeProfileName",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "💡 Tip: To link a different MAL account, make sure you sign in to that account on myanimelist.net in your browser (or log out first).",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                        color = LXTextSecondary.copy(alpha = 0.8f)
+                    Switch(
+                        checked = isMalAutoSyncEnabled,
+                        onCheckedChange = onSetMalAutoSync,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = if (colors.isLight) Color.White else colors.background,
+                            checkedTrackColor = colors.primary,
+                            uncheckedThumbColor = colors.textSecondary,
+                            uncheckedTrackColor = colors.border
+                        )
                     )
-                } else {
-                    // Connected User Info Box
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(LXSurfaceElevated)
-                            .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        if (!malPictureUrl.isNullOrBlank()) {
-                            AsyncImage(
-                                model = malPictureUrl,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                            )
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(LXPrimaryGreen.copy(alpha = 0.2f)),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Person,
-                                    contentDescription = null,
-                                    tint = LXPrimaryGreen,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.width(12.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = malUsername?.let { "@$it" } ?: "Connected Account",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                color = LXTextPrimary
-                            )
-                            Text(
-                                text = "Linked to profile \"$activeProfileName\"" + if (malLastSyncFormatted != null) " • Last synced: $malLastSyncFormatted" else " • Live auto-sync active",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = LXTextSecondary
-                            )
-                        }
-                    }
-
-                    // Auto-sync Toggle Row
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(LXSurfaceElevated)
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text(
-                                text = "Auto-push progress updates",
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = LXTextPrimary
-                            )
-                            Text(
-                                text = "Pushes +1 episode/chapter and status changes to MAL automatically",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = LXTextSecondary
-                            )
-                        }
-                        Switch(
-                            checked = isMalAutoSyncEnabled,
-                            onCheckedChange = onSetMalAutoSync,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = LXBackgroundBlack,
-                                checkedTrackColor = LXPrimaryGreen,
-                                uncheckedThumbColor = LXTextSecondary,
-                                uncheckedTrackColor = LXBorder
-                            )
-                        )
-                    }
-
-                    // Sync In-Progress Box
-                    if (malSyncState.isRunning) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(LXSurfaceElevated)
-                                .padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = malSyncState.statusMessage ?: "Syncing with MyAnimeList...",
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = LXTextPrimary
-                            )
-
-                            if (malSyncState.totalCount > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(6.dp)
-                                        .clip(RoundedCornerShape(3.dp))
-                                        .background(LXBorder)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxHeight()
-                                            .fillMaxWidth(malSyncState.progressFraction)
-                                            .clip(RoundedCornerShape(3.dp))
-                                            .background(LXPrimaryGreen)
-                                    )
-                                }
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End
-                            ) {
-                                OutlinedButton(
-                                    onClick = onCancelMalPull,
-                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = LXErrorRed),
-                                    border = androidx.compose.foundation.BorderStroke(1.dp, LXErrorRed.copy(alpha = 0.5f)),
-                                    shape = RoundedCornerShape(8.dp)
-                                ) {
-                                    Text("Cancel Sync", fontSize = 12.sp, color = LXErrorRed)
-                                }
-                            }
-                        }
-                    } else {
-                        // Success / Error status banner after sync finishes
-                        if (malSyncState.isCompleted && !malSyncState.statusMessage.isNullOrBlank()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(LXPrimaryGreen.copy(alpha = 0.15f))
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Default.CheckCircle,
-                                    contentDescription = null,
-                                    tint = LXPrimaryGreen,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = malSyncState.statusMessage ?: "",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = LXTextPrimary,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        } else if (!malSyncState.errorMessage.isNullOrBlank()) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(LXErrorRed.copy(alpha = 0.15f))
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    Icons.Default.ErrorOutline,
-                                    contentDescription = null,
-                                    tint = LXErrorRed,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = malSyncState.errorMessage ?: "",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
-                                    color = LXErrorRed,
-                                    modifier = Modifier.weight(1f)
-                                )
-                            }
-                        }
-
-                        // Action buttons row
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = onStartMalPull,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = LXPrimaryGreen,
-                                    contentColor = LXBackgroundBlack
-                                ),
-                                shape = RoundedCornerShape(8.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(Icons.Default.FileDownload, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Pull from MAL",
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-
-                            OutlinedButton(
-                                onClick = onDisconnectMal,
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = LXErrorRed),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, LXErrorRed.copy(alpha = 0.5f)),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text("Disconnect", fontSize = 12.sp, color = LXErrorRed)
-                            }
-                        }
-                    }
                 }
             }
         }
 
         Spacer(modifier = Modifier.height(24.dp))
     }
-}
-
-@Composable
-private fun SyncJobStatusBadge(badgeState: SyncJobBadgeState) {
-    val color = when (badgeState) {
-        SyncJobBadgeState.SYNCING -> LXPrimaryGreen
-        SyncJobBadgeState.RESOLVING -> LXScoreGold
-        SyncJobBadgeState.READY -> LXTextSecondary
-        SyncJobBadgeState.KEY_NEEDED -> LXWarningAmber
-    }
-    LXBadge(text = badgeState.label, color = color)
 }
 
 @Composable
@@ -3772,15 +3548,17 @@ private fun SyncJobsContent(
     gameSyncState: GameSyncProgress,
     musicSyncState: MusicSyncProgress,
     tachiyomiResolveState: TachiyomiResolveProgress,
-    onStartJikanSync: (Boolean) -> Unit,
+    refetchEntryCounts: Map<SyncJob, Int> = emptyMap(),
+    dataFolderPath: String = StorageHelper.getDisplayDataFolderPath(),
+    onStartJikanSync: (Boolean, Boolean) -> Unit,
     onCancelJikanSync: () -> Unit,
-    onStartTmdbSync: (Boolean) -> Unit,
+    onStartTmdbSync: (Boolean, Boolean) -> Unit,
     onCancelTmdbSync: () -> Unit,
-    onStartBookSync: (Boolean) -> Unit,
+    onStartBookSync: (Boolean, Boolean) -> Unit,
     onCancelBookSync: () -> Unit,
-    onStartGameSync: (Boolean) -> Unit,
+    onStartGameSync: (Boolean, Boolean) -> Unit,
     onCancelGameSync: () -> Unit,
-    onStartMusicSync: (Boolean) -> Unit,
+    onStartMusicSync: (Boolean, Boolean) -> Unit,
     onCancelMusicSync: () -> Unit,
     onStartTachiyomiResolution: () -> Unit,
     onCancelTachiyomiResolution: () -> Unit,
@@ -3812,13 +3590,13 @@ private fun SyncJobsContent(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "External Sync Services",
+                        text = SyncJobReadiness.SYNC_OVERVIEW_TITLE,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = LXTextPrimary
                     )
                 }
                 Text(
-                    text = "Automate fetching official high-resolution posters, runtimes, broadcast dates, season & episode counts, completion times, platforms, tags, album tracks, and ratings from MyAnimeList (Jikan), MangaDex, AniList, The Movie Database (TMDB), Google Books, Open Library, IGDB, RAWG, Apple Music / iTunes, and MusicBrainz.",
+                    text = SyncJobReadiness.SYNC_OVERVIEW_DESCRIPTION,
                     style = MaterialTheme.typography.bodySmall,
                     color = LXTextSecondary
                 )
@@ -3830,23 +3608,35 @@ private fun SyncJobsContent(
         var apiKeysRevision by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
         val lifecycleOwner = LocalLifecycleOwner.current
         val powerManager = remember(context) { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }
+        val activityManager = remember(context) { context.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager }
 
-        var isIgnoringBatteryOptimizations by remember {
-            mutableStateOf(
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                    powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
-                } else {
-                    true
-                }
-            )
+        fun readBatteryMode(): BatteryMode {
+            val ignoring = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
+            } else {
+                true
+            }
+            val restricted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                activityManager?.isBackgroundRestricted == true
+            } else {
+                false
+            }
+            return SyncJobReadiness.resolveBatteryMode(ignoring, restricted)
         }
+
+        var batteryMode by remember { mutableStateOf(readBatteryMode()) }
+        val isIgnoringBatteryOptimizations = batteryMode == BatteryMode.UNRESTRICTED
+        val isAnySyncActive = jikanSyncState.isRunning ||
+            tmdbSyncState.isRunning ||
+            bookSyncState.isRunning ||
+            gameSyncState.isRunning ||
+            musicSyncState.isRunning ||
+            tachiyomiResolveState.isRunning
 
         DisposableEffect(lifecycleOwner) {
             val observer = LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                        isIgnoringBatteryOptimizations = powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
-                    }
+                    batteryMode = readBatteryMode()
                 }
             }
             lifecycleOwner.lifecycle.addObserver(observer)
@@ -3860,7 +3650,11 @@ private fun SyncJobsContent(
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
             border = BorderStroke(
                 1.dp,
-                if (isIgnoringBatteryOptimizations) LXBorder else LXScoreGold.copy(alpha = 0.5f)
+                when (batteryMode) {
+                    BatteryMode.UNRESTRICTED -> LXBorder
+                    BatteryMode.OPTIMIZED -> LXScoreGold.copy(alpha = 0.5f)
+                    BatteryMode.RESTRICTED -> LXErrorRed.copy(alpha = 0.6f)
+                }
             ),
             shape = RoundedCornerShape(12.dp)
         ) {
@@ -3868,6 +3662,11 @@ private fun SyncJobsContent(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                val batteryAccent = when (batteryMode) {
+                    BatteryMode.UNRESTRICTED -> LXPrimaryGreen
+                    BatteryMode.OPTIMIZED -> LXScoreGold
+                    BatteryMode.RESTRICTED -> LXErrorRed
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -3880,7 +3679,7 @@ private fun SyncJobsContent(
                         Icon(
                             imageVector = Icons.Default.Bolt,
                             contentDescription = null,
-                            tint = if (isIgnoringBatteryOptimizations) LXPrimaryGreen else LXScoreGold,
+                            tint = batteryAccent,
                             modifier = Modifier.size(20.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -3893,31 +3692,14 @@ private fun SyncJobsContent(
                         )
                     }
 
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(
-                                if (isIgnoringBatteryOptimizations) LXPrimaryGreen.copy(alpha = 0.15f)
-                                else LXScoreGold.copy(alpha = 0.15f)
-                            )
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            text = if (isIgnoringBatteryOptimizations) "UNRESTRICTED" else "OPTIMIZED (RESTRICTED)",
-                            color = if (isIgnoringBatteryOptimizations) LXPrimaryGreen else LXScoreGold,
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
+                    LXBadge(
+                        text = batteryMode.badgeLabel,
+                        color = batteryAccent
+                    )
                 }
 
                 Text(
-                    text = if (isIgnoringBatteryOptimizations) {
-                        "Foreground Service and Unrestricted battery mode are active. Sync jobs will run to completion in the background without being paused or killed by Android when you switch apps or lock your screen."
-                    } else {
-                        "Android battery optimization and OEM task killers (Samsung, Xiaomi, OnePlus, Oppo) can pause or freeze background sync when you lock your screen or switch apps. The app runs a Foreground Service during syncs, but setting battery usage to \"Unrestricted\" guarantees uninterrupted background syncing."
-                    },
+                    text = SyncJobReadiness.formatBatteryCardCopy(batteryMode, isAnySyncActive),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (isIgnoringBatteryOptimizations) LXTextSecondary else LXTextPrimary
                 )
@@ -3957,8 +3739,7 @@ private fun SyncJobsContent(
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = "Disable Optimization",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -3994,8 +3775,7 @@ private fun SyncJobsContent(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "App Battery Settings",
-                            fontWeight = FontWeight.Medium,
-                            fontSize = 12.sp,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -4004,1167 +3784,229 @@ private fun SyncJobsContent(
             }
         }
 
-        // Anime / manga / Manhwa Sync Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f).padding(end = 8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.LiveTv,
-                            contentDescription = null,
-                            tint = LXPrimaryGreen,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Anime / Manga / Manhwa Sync",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = LXTextPrimary,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
+        val colors = LocalLXColors.current
+        val isTmdbReady = remember(apiKeysRevision) { TmdbConfig.isConfigured(context) }
+        val isIgdbReady = remember(apiKeysRevision) { GameApiConfig.isIgdbConfigured(context) }
+        val isRawgReady = remember(apiKeysRevision) { GameApiConfig.isRawgConfigured(context) }
+        val isGamesReady = isIgdbReady || isRawgReady
+        var pendingRefetchJob by remember { mutableStateOf<SyncJob?>(null) }
+        var replaceCustomCovers by remember { mutableStateOf(false) }
+
+        pendingRefetchJob?.let { job ->
+            val targetCount = refetchEntryCounts[job] ?: 0
+            LXConfirmDialog(
+                title = "Re-fetch All?",
+                message = "Replaces covers, descriptions and tags for $targetCount entries.",
+                confirmText = "Re-fetch All",
+                onConfirm = {
+                    val replaceCustom = replaceCustomCovers
+                    pendingRefetchJob = null
+                    when (job) {
+                        SyncJob.JIKAN -> onStartJikanSync(true, replaceCustom)
+                        SyncJob.TMDB -> onStartTmdbSync(true, replaceCustom)
+                        SyncJob.BOOKS -> onStartBookSync(true, replaceCustom)
+                        SyncJob.GAMES -> onStartGameSync(true, replaceCustom)
+                        SyncJob.MUSIC -> onStartMusicSync(true, replaceCustom)
+                        else -> Unit
                     }
-
-                    SyncJobStatusBadge(SyncJobReadiness.jikanBadge(jikanSyncState.isRunning))
-                }
-
-                Text(
-                    text = "Fetches official posters, runtimes, broadcast dates, total episodes/chapters, alternate titles, tags, and synopses from MyAnimeList, AniList, MangaDex, and Kitsu.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LXTextSecondary
-                )
-
-                if (jikanSyncState.isRunning) {
-                    Column(
+                },
+                onDismiss = { pendingRefetchJob = null },
+                extraContent = {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
-                            .background(LXSurfaceElevated)
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                            .clickable { replaceCustomCovers = !replaceCustomCovers }
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (jikanSyncState.totalCount > 0) {
-                                    "Progress (${jikanSyncState.completedCount}/${jikanSyncState.totalCount}) • ${jikanSyncState.updatedCount} updated"
-                                } else {
-                                    jikanSyncState.statusMessage ?: "Preparing sync..."
-                                },
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = LXTextPrimary
+                        Checkbox(
+                            checked = replaceCustomCovers,
+                            onCheckedChange = { replaceCustomCovers = it },
+                            colors = CheckboxDefaults.colors(
+                                checkedColor = colors.primary,
+                                uncheckedColor = colors.textSecondary,
+                                checkmarkColor = colors.onAccent
                             )
-                            if (jikanSyncState.totalCount > 0) {
-                                Text(
-                                    text = "${(jikanSyncState.progressFraction * 100).toInt()}%",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                    color = LXPrimaryGreen
-                                )
-                            }
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(LXBorder)
-                        ) {
-                            if (jikanSyncState.totalCount > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxHeight()
-                                        .fillMaxWidth(jikanSyncState.progressFraction)
-                                        .clip(RoundedCornerShape(3.dp))
-                                        .background(LXPrimaryGreen)
-                                )
-                            } else {
-                                androidx.compose.material3.LinearProgressIndicator(
-                                    modifier = Modifier.fillMaxSize(),
-                                    color = LXPrimaryGreen,
-                                    trackColor = LXBorder
-                                )
-                            }
-                        }
-
-                        if (jikanSyncState.currentTitle.isNotBlank()) {
-                            Text(
-                                text = "Current: ${jikanSyncState.currentTitle}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = LXTextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        } else if (!jikanSyncState.statusMessage.isNullOrBlank() && jikanSyncState.totalCount > 0) {
-                            Text(
-                                text = jikanSyncState.statusMessage,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = LXTextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        if (jikanSyncState.totalCount > 0) {
-                            Text(
-                                text = "Pending: ${jikanSyncState.pendingCount} remaining${if (jikanSyncState.failedCount > 0) " • ${jikanSyncState.failedCount} failed" else ""}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = LXTextSecondary
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            OutlinedButton(
-                                onClick = onCancelJikanSync,
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = LXErrorRed),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, LXErrorRed.copy(alpha = 0.5f)),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text("Cancel Sync", fontSize = 12.sp, color = LXErrorRed)
-                            }
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = { onStartJikanSync(false) },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = LXPrimaryGreen,
-                                contentColor = LXBackgroundBlack
-                            ),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Fetch Missing",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = { onStartJikanSync(true) },
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = LXPrimaryGreen),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, LXPrimaryGreen.copy(alpha = 0.5f)),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Re-fetch All",
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Movies / TV Sync Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f).padding(end = 8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Movie,
-                            contentDescription = null,
-                            tint = LXPrimaryGreen,
-                            modifier = Modifier.size(20.dp)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Movies / TV Sync",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = LXTextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    val isTmdbReady = remember(apiKeysRevision) { TmdbConfig.isConfigured(context) }
-                    SyncJobStatusBadge(
-                        SyncJobReadiness.tmdbBadge(
-                            isRunning = tmdbSyncState.isRunning,
-                            isTmdbConfigured = isTmdbReady
-                        )
-                    )
-                }
-
-                Text(
-                    text = "Fetches official posters, runtimes, broadcast dates, season & episode counts, tags, and ratings from The Movie Database (TMDB) for Movies, TV Shows, and TMDB-linked Anime.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LXTextSecondary
-                )
-
-                // TMDB Logo & Official Attribution Notice
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(LXSurfaceElevated)
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_tmdb_logo),
-                        contentDescription = "TMDB",
-                        modifier = Modifier.height(18.dp).width(26.dp)
-                    )
-                    Text(
-                        text = TmdbConfig.ATTRIBUTION_TEXT,
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                        color = LXTextSecondary.copy(alpha = 0.8f)
-                    )
-                }
-
-                if (tmdbSyncState.isRunning) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(LXSurfaceElevated)
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (tmdbSyncState.totalCount > 0) {
-                                    "Progress (${tmdbSyncState.completedCount}/${tmdbSyncState.totalCount}) • ${tmdbSyncState.updatedCount} updated"
-                                } else {
-                                    tmdbSyncState.statusMessage ?: "Preparing sync..."
-                                },
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = LXTextPrimary
-                            )
-                            if (tmdbSyncState.totalCount > 0) {
-                                Text(
-                                    text = "${(tmdbSyncState.progressFraction * 100).toInt()}%",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                    color = LXPrimaryGreen
-                                )
-                            }
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(LXBorder)
-                        ) {
-                            if (tmdbSyncState.totalCount > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxHeight()
-                                        .fillMaxWidth(tmdbSyncState.progressFraction)
-                                        .clip(RoundedCornerShape(3.dp))
-                                        .background(LXPrimaryGreen)
-                                )
-                            } else {
-                                androidx.compose.material3.LinearProgressIndicator(
-                                    modifier = Modifier.fillMaxSize(),
-                                    color = LXPrimaryGreen,
-                                    trackColor = LXBorder
-                                )
-                            }
-                        }
-
-                        if (tmdbSyncState.currentTitle.isNotBlank()) {
-                            Text(
-                                text = "Current: ${tmdbSyncState.currentTitle}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = LXTextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        } else if (!tmdbSyncState.statusMessage.isNullOrBlank() && tmdbSyncState.totalCount > 0) {
-                            Text(
-                                text = tmdbSyncState.statusMessage,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = LXTextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        if (tmdbSyncState.totalCount > 0) {
-                            Text(
-                                text = "Pending: ${tmdbSyncState.pendingCount} remaining${if (tmdbSyncState.failedCount > 0) " • ${tmdbSyncState.failedCount} failed" else ""}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = LXTextSecondary
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            OutlinedButton(
-                                onClick = onCancelTmdbSync,
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = LXErrorRed),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, LXErrorRed.copy(alpha = 0.5f)),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text("Cancel Sync", fontSize = 12.sp, color = LXErrorRed)
-                            }
-                        }
-                    }
-                } else {
-                    val isTmdbReady = remember(apiKeysRevision) { TmdbConfig.isConfigured(context) }
-                    if (!isTmdbReady) {
-                        Text(
-                            text = SyncJobReadiness.MISSING_KEY_HINT,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                            color = LXWarningAmber
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = { onStartTmdbSync(false) },
-                            enabled = isTmdbReady,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = LXPrimaryGreen,
-                                contentColor = LXBackgroundBlack,
-                                disabledContainerColor = LXSurfaceElevated,
-                                disabledContentColor = LXTextSecondary
-                            ),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Fetch Missing",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = { onStartTmdbSync(true) },
-                            enabled = isTmdbReady,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = LXPrimaryGreen,
-                                disabledContentColor = LXTextSecondary
-                            ),
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.dp,
-                                if (isTmdbReady) LXPrimaryGreen.copy(alpha = 0.5f) else LXBorder
-                            ),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Re-fetch All",
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Books / Novels Sync Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f).padding(end = 8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.MenuBook,
-                            contentDescription = null,
-                            tint = LXPrimaryGreen,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Books / Novels Sync",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = LXTextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    SyncJobStatusBadge(SyncJobReadiness.bookBadge(bookSyncState.isRunning))
-                }
-
-                Text(
-                    text = "Fetches official covers, author & publisher details, page & volume counts, publication dates, categories/tags, and descriptions from Google Books and Open Library (plus Light Novels via AniList/MAL).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LXTextSecondary
-                )
-
-                if (bookSyncState.isRunning) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(LXSurfaceElevated)
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (bookSyncState.totalCount > 0) {
-                                    "Progress (${bookSyncState.completedCount}/${bookSyncState.totalCount}) • ${bookSyncState.updatedCount} updated"
-                                } else {
-                                    bookSyncState.statusMessage ?: "Preparing sync..."
-                                },
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = LXTextPrimary
-                            )
-                            if (bookSyncState.totalCount > 0) {
-                                Text(
-                                    text = "${(bookSyncState.progressFraction * 100).toInt()}%",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                    color = LXPrimaryGreen
-                                )
-                            }
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(LXBorder)
-                        ) {
-                            if (bookSyncState.totalCount > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxHeight()
-                                        .fillMaxWidth(bookSyncState.progressFraction)
-                                        .clip(RoundedCornerShape(3.dp))
-                                        .background(LXPrimaryGreen)
-                                )
-                            } else {
-                                androidx.compose.material3.LinearProgressIndicator(
-                                    modifier = Modifier.fillMaxSize(),
-                                    color = LXPrimaryGreen,
-                                    trackColor = LXBorder
-                                )
-                            }
-                        }
-
-                        if (bookSyncState.currentTitle.isNotBlank()) {
-                            Text(
-                                text = "Current: ${bookSyncState.currentTitle}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = LXTextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        } else if (!bookSyncState.statusMessage.isNullOrBlank() && bookSyncState.totalCount > 0) {
-                            Text(
-                                text = bookSyncState.statusMessage,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = LXTextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        if (bookSyncState.totalCount > 0) {
-                            Text(
-                                text = "Pending: ${bookSyncState.pendingCount} remaining${if (bookSyncState.failedCount > 0) " • ${bookSyncState.failedCount} failed" else ""}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = LXTextSecondary
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            OutlinedButton(
-                                onClick = onCancelBookSync,
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = LXErrorRed),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, LXErrorRed.copy(alpha = 0.5f)),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text("Cancel Sync", fontSize = 12.sp, color = LXErrorRed)
-                            }
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = { onStartBookSync(false) },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = LXPrimaryGreen,
-                                contentColor = LXBackgroundBlack
-                            ),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Fetch Missing",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = { onStartBookSync(true) },
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = LXPrimaryGreen),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, LXPrimaryGreen.copy(alpha = 0.5f)),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Re-fetch All",
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Games Sync Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f).padding(end = 8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.SportsEsports,
-                            contentDescription = null,
-                            tint = LXPrimaryGreen,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Games Sync",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = LXTextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    val gamesReady = remember(apiKeysRevision) {
-                        GameApiConfig.isIgdbConfigured(context) || GameApiConfig.isRawgConfigured(context)
-                    }
-                    SyncJobStatusBadge(
-                        SyncJobReadiness.gameBadge(
-                            isRunning = gameSyncState.isRunning,
-                            isIgdbConfigured = gamesReady && GameApiConfig.isIgdbConfigured(context),
-                            isRawgConfigured = gamesReady && GameApiConfig.isRawgConfigured(context)
-                        )
-                    )
-                }
-
-                Text(
-                    text = "Fetches official covers, platforms, completion times, release dates, genres, and ratings for Games from IGDB and RAWG.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LXTextSecondary
-                )
-
-                if (gameSyncState.isRunning) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(LXSurfaceElevated)
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (gameSyncState.totalCount > 0) {
-                                    "Progress (${gameSyncState.completedCount}/${gameSyncState.totalCount}) • ${gameSyncState.updatedCount} updated"
-                                } else {
-                                    gameSyncState.statusMessage ?: "Preparing sync..."
-                                },
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = LXTextPrimary
-                            )
-                            if (gameSyncState.totalCount > 0) {
-                                Text(
-                                    text = "${(gameSyncState.progressFraction * 100).toInt()}%",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                    color = LXPrimaryGreen
-                                )
-                            }
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(LXBorder)
-                        ) {
-                            if (gameSyncState.totalCount > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxHeight()
-                                        .fillMaxWidth(gameSyncState.progressFraction)
-                                        .clip(RoundedCornerShape(3.dp))
-                                        .background(LXPrimaryGreen)
-                                )
-                            } else {
-                                androidx.compose.material3.LinearProgressIndicator(
-                                    modifier = Modifier.fillMaxSize(),
-                                    color = LXPrimaryGreen,
-                                    trackColor = LXBorder
-                                )
-                            }
-                        }
-
-                        if (gameSyncState.currentTitle.isNotBlank()) {
-                            Text(
-                                text = "Current: ${gameSyncState.currentTitle}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = LXTextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        } else if (!gameSyncState.statusMessage.isNullOrBlank() && gameSyncState.totalCount > 0) {
-                            Text(
-                                text = gameSyncState.statusMessage,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = LXTextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        if (gameSyncState.totalCount > 0) {
-                            Text(
-                                text = "Pending: ${gameSyncState.pendingCount} remaining${if (gameSyncState.failedCount > 0) " • ${gameSyncState.failedCount} failed" else ""}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = LXTextSecondary
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            OutlinedButton(
-                                onClick = onCancelGameSync,
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = LXErrorRed),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, LXErrorRed.copy(alpha = 0.5f)),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text("Cancel Sync", fontSize = 12.sp, color = LXErrorRed)
-                            }
-                        }
-                    }
-                } else {
-                    val isGamesReady = remember(apiKeysRevision) {
-                        GameApiConfig.isIgdbConfigured(context) || GameApiConfig.isRawgConfigured(context)
-                    }
-                    if (!isGamesReady) {
-                        Text(
-                            text = SyncJobReadiness.MISSING_KEY_HINT,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                            color = LXWarningAmber
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = { onStartGameSync(false) },
-                            enabled = isGamesReady,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = LXPrimaryGreen,
-                                contentColor = LXBackgroundBlack,
-                                disabledContainerColor = LXSurfaceElevated,
-                                disabledContentColor = LXTextSecondary
-                            ),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Fetch Missing",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = { onStartGameSync(true) },
-                            enabled = isGamesReady,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = LXPrimaryGreen,
-                                disabledContentColor = LXTextSecondary
-                            ),
-                            border = androidx.compose.foundation.BorderStroke(
-                                1.dp,
-                                if (isGamesReady) LXPrimaryGreen.copy(alpha = 0.5f) else LXBorder
-                            ),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Re-fetch All",
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Music Sync Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f).padding(end = 8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.MusicNote,
-                            contentDescription = null,
-                            tint = LXPrimaryGreen,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Music Sync",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = LXTextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    SyncJobStatusBadge(SyncJobReadiness.musicBadge(musicSyncState.isRunning))
-                }
-
-                Text(
-                    text = "Fetches official album artwork, artist attribution, album names, track numbers, durations, release dates, genres, and related album tracks for Music from Apple Music / iTunes, MusicBrainz, and Cover Art Archive.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LXTextSecondary
-                )
-
-                if (musicSyncState.isRunning) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(LXSurfaceElevated)
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = if (musicSyncState.totalCount > 0) {
-                                    "Progress (${musicSyncState.completedCount}/${musicSyncState.totalCount}) • ${musicSyncState.updatedCount} updated"
-                                } else {
-                                    musicSyncState.statusMessage ?: "Preparing sync..."
-                                },
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = LXTextPrimary
-                            )
-                            if (musicSyncState.totalCount > 0) {
-                                Text(
-                                    text = "${(musicSyncState.progressFraction * 100).toInt()}%",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                    color = LXPrimaryGreen
-                                )
-                            }
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(LXBorder)
-                        ) {
-                            if (musicSyncState.totalCount > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxHeight()
-                                        .fillMaxWidth(musicSyncState.progressFraction)
-                                        .clip(RoundedCornerShape(3.dp))
-                                        .background(LXPrimaryGreen)
-                                )
-                            } else {
-                                androidx.compose.material3.LinearProgressIndicator(
-                                    modifier = Modifier.fillMaxSize(),
-                                    color = LXPrimaryGreen,
-                                    trackColor = LXBorder
-                                )
-                            }
-                        }
-
-                        if (musicSyncState.currentTitle.isNotBlank()) {
-                            Text(
-                                text = "Current: ${musicSyncState.currentTitle}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = LXTextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        } else if (!musicSyncState.statusMessage.isNullOrBlank() && musicSyncState.totalCount > 0) {
-                            Text(
-                                text = musicSyncState.statusMessage,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = LXTextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        if (musicSyncState.totalCount > 0) {
-                            Text(
-                                text = "Pending: ${musicSyncState.pendingCount} remaining${if (musicSyncState.failedCount > 0) " • ${musicSyncState.failedCount} failed" else ""}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = LXTextSecondary
-                            )
-                        }
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            OutlinedButton(
-                                onClick = onCancelMusicSync,
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = LXErrorRed),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, LXErrorRed.copy(alpha = 0.5f)),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text("Cancel Sync", fontSize = 12.sp, color = LXErrorRed)
-                            }
-                        }
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = { onStartMusicSync(false) },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = LXPrimaryGreen,
-                                contentColor = LXBackgroundBlack
-                            ),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Fetch Missing",
-                                fontWeight = FontWeight.Bold,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = { onStartMusicSync(true) },
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = LXPrimaryGreen),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, LXPrimaryGreen.copy(alpha = 0.5f)),
-                            shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Re-fetch All",
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // Tachiyomi ID Resolution Card
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f).padding(end = 8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = null,
-                            tint = LXScoreGold,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Resolve IDs",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = LXTextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    SyncJobStatusBadge(SyncJobReadiness.resolveIdsBadge(tachiyomiResolveState.isRunning))
-                }
-
-                Text(
-                    text = "Find and link official external IDs (MyAnimeList, MangaDex, AniList, Kitsu, TMDB, Google Books, Open Library, IGDB, RAWG) for Anime, Manga, Manhwa, Books, Novels, Movies, TV Shows, and Games (Music tracks are skipped). Only links when title match is exact and confident and saves an audit report in /LXTrackList/data.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = LXTextSecondary
-                )
-
-                if (tachiyomiResolveState.isRunning) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(LXSurfaceElevated)
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Progress (${tachiyomiResolveState.completedCount}/${tachiyomiResolveState.totalCount}) • ${tachiyomiResolveState.resolvedCount} linked",
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = LXTextPrimary
-                            )
-                            Text(
-                                text = "${(tachiyomiResolveState.progressFraction * 100).toInt()}%",
-                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                color = LXScoreGold
-                            )
-                        }
-
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(3.dp))
-                                .background(LXBorder)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .fillMaxWidth(tachiyomiResolveState.progressFraction)
-                                    .clip(RoundedCornerShape(3.dp))
-                                    .background(LXScoreGold)
-                            )
-                        }
-
-                        if (tachiyomiResolveState.currentTitle.isNotBlank()) {
-                            Text(
-                                text = "Current: ${tachiyomiResolveState.currentTitle}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                color = LXTextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        Text(
-                            text = "Pending: ${tachiyomiResolveState.pendingCount} remaining • ${tachiyomiResolveState.skippedCount} skipped${if (tachiyomiResolveState.failedCount > 0) " • ${tachiyomiResolveState.failedCount} failed" else ""}",
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                            color = LXTextSecondary
-                        )
-
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End
-                        ) {
-                            OutlinedButton(
-                                onClick = onCancelTachiyomiResolution,
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = LXErrorRed),
-                                border = androidx.compose.foundation.BorderStroke(1.dp, LXErrorRed.copy(alpha = 0.5f)),
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text("Cancel Resolution", fontSize = 12.sp, color = LXErrorRed)
-                            }
-                        }
-                    }
-                } else {
-                    if (!tachiyomiResolveState.lastReportPath.isNullOrBlank()) {
-                        Text(
-                            text = "Last Report: ${tachiyomiResolveState.lastReportPath}",
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp, fontFamily = FontFamily.Monospace),
-                            color = LXTextSecondary
-                        )
-                    }
-
-                    Button(
-                        onClick = onStartTachiyomiResolution,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = LXScoreGold,
-                            contentColor = LXBackgroundBlack
-                        ),
-                        shape = RoundedCornerShape(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Resolve IDs",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 12.sp
+                            text = "Also replace custom covers",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textPrimary
                         )
                     }
                 }
+            )
+        }
+
+        SyncJobCard(
+            title = SyncJob.JIKAN.displayName,
+            description = "Fetches official posters, runtimes, broadcast dates, total episodes/chapters, alternate titles, tags, and synopses from MyAnimeList, AniList, MangaDex, and Kitsu.",
+            icon = Icons.Default.LiveTv,
+            state = SyncJobReadiness.jikanUiState(jikanSyncState),
+            primaryActions = listOf(
+                SyncJobAction(
+                    label = "Fetch Missing",
+                    onClick = { onStartJikanSync(false, false) },
+                    icon = Icons.Default.Sync
+                ),
+                SyncJobAction(
+                    label = "Re-fetch All",
+                    onClick = {
+                        replaceCustomCovers = false
+                        pendingRefetchJob = SyncJob.JIKAN
+                    },
+                    icon = Icons.Default.Refresh,
+                    style = SyncJobActionStyle.SECONDARY
+                )
+            ),
+            onCancel = onCancelJikanSync
+        )
+
+        SyncJobCard(
+            title = SyncJob.TMDB.displayName,
+            description = "Fetches official posters, runtimes, broadcast dates, season & episode counts, tags, and ratings from The Movie Database (TMDB) for Movies, TV Shows, and TMDB-linked Anime.",
+            icon = Icons.Default.Movie,
+            state = SyncJobReadiness.tmdbUiState(tmdbSyncState, isTmdbConfigured = isTmdbReady),
+            primaryActions = listOf(
+                SyncJobAction(
+                    label = "Fetch Missing",
+                    onClick = { onStartTmdbSync(false, false) },
+                    icon = Icons.Default.Sync,
+                    enabled = isTmdbReady
+                ),
+                SyncJobAction(
+                    label = "Re-fetch All",
+                    onClick = {
+                        replaceCustomCovers = false
+                        pendingRefetchJob = SyncJob.TMDB
+                    },
+                    icon = Icons.Default.Refresh,
+                    enabled = isTmdbReady,
+                    style = SyncJobActionStyle.SECONDARY
+                )
+            ),
+            onCancel = onCancelTmdbSync
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(colors.surfaceElevated)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.ic_tmdb_logo),
+                    contentDescription = "TMDB",
+                    modifier = Modifier.height(18.dp).width(26.dp)
+                )
+                Text(
+                    text = TmdbConfig.ATTRIBUTION_TEXT,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.textSecondary.copy(alpha = 0.8f)
+                )
             }
         }
+
+        SyncJobCard(
+            title = SyncJob.BOOKS.displayName,
+            description = "Fetches official covers, author & publisher details, page & volume counts, publication dates, categories/tags, and descriptions from Google Books and Open Library (plus Light Novels via AniList/MAL).",
+            icon = Icons.AutoMirrored.Filled.MenuBook,
+            state = SyncJobReadiness.bookUiState(bookSyncState),
+            primaryActions = listOf(
+                SyncJobAction(
+                    label = "Fetch Missing",
+                    onClick = { onStartBookSync(false, false) },
+                    icon = Icons.Default.Sync
+                ),
+                SyncJobAction(
+                    label = "Re-fetch All",
+                    onClick = {
+                        replaceCustomCovers = false
+                        pendingRefetchJob = SyncJob.BOOKS
+                    },
+                    icon = Icons.Default.Refresh,
+                    style = SyncJobActionStyle.SECONDARY
+                )
+            ),
+            onCancel = onCancelBookSync
+        )
+
+        SyncJobCard(
+            title = SyncJob.GAMES.displayName,
+            description = "Fetches official covers, platforms, completion times, release dates, genres, and ratings for Games from IGDB and RAWG.",
+            icon = Icons.Default.SportsEsports,
+            state = SyncJobReadiness.gameUiState(
+                progress = gameSyncState,
+                isIgdbConfigured = isIgdbReady,
+                isRawgConfigured = isRawgReady
+            ),
+            primaryActions = listOf(
+                SyncJobAction(
+                    label = "Fetch Missing",
+                    onClick = { onStartGameSync(false, false) },
+                    icon = Icons.Default.Sync,
+                    enabled = isGamesReady
+                ),
+                SyncJobAction(
+                    label = "Re-fetch All",
+                    onClick = {
+                        replaceCustomCovers = false
+                        pendingRefetchJob = SyncJob.GAMES
+                    },
+                    icon = Icons.Default.Refresh,
+                    enabled = isGamesReady,
+                    style = SyncJobActionStyle.SECONDARY
+                )
+            ),
+            onCancel = onCancelGameSync
+        ) {
+            GameAttributionBanner(containerColor = colors.surfaceElevated)
+        }
+
+        SyncJobCard(
+            title = SyncJob.MUSIC.displayName,
+            description = "Fetches official album artwork, artist attribution, album names, track numbers, durations, release dates, genres, and related album tracks for Music from Apple Music / iTunes, MusicBrainz, and Cover Art Archive.",
+            icon = Icons.Default.MusicNote,
+            state = SyncJobReadiness.musicUiState(musicSyncState),
+            primaryActions = listOf(
+                SyncJobAction(
+                    label = "Fetch Missing",
+                    onClick = { onStartMusicSync(false, false) },
+                    icon = Icons.Default.Sync
+                ),
+                SyncJobAction(
+                    label = "Re-fetch All",
+                    onClick = {
+                        replaceCustomCovers = false
+                        pendingRefetchJob = SyncJob.MUSIC
+                    },
+                    icon = Icons.Default.Refresh,
+                    style = SyncJobActionStyle.SECONDARY
+                )
+            ),
+            onCancel = onCancelMusicSync
+        )
+
+        SyncJobCard(
+            title = SyncJob.RESOLVE_IDS.displayName,
+            description = StorageHelper.buildResolveIdsDescription(dataFolderPath),
+            icon = Icons.Default.Search,
+            state = SyncJobReadiness.resolveIdsUiState(tachiyomiResolveState),
+            accentColor = colors.scoreGold,
+            monospaceLastRun = true,
+            primaryActions = listOf(
+                SyncJobAction(
+                    label = "Resolve IDs",
+                    onClick = onStartTachiyomiResolution,
+                    icon = Icons.Default.Search
+                )
+            ),
+            onCancel = onCancelTachiyomiResolution
+        )
 
         SyncJobsApiKeysSection(
             onApiKeysChanged = { apiKeysRevision++ }
@@ -5209,7 +4051,7 @@ private fun ConflictResolutionContent(
                 }
 
                 Text(
-                    text = "Determines how to handle existing entries when importing from backup files, MAL XML, or Tachiyomi backups:",
+                    text = "Determines how matching entries are handled for backup imports, MAL XML, Tachiyomi backups, and MyAnimeList sync:",
                     style = MaterialTheme.typography.bodySmall,
                     color = LXTextSecondary
                 )
@@ -5219,7 +4061,7 @@ private fun ConflictResolutionContent(
                     val desc = when (strategy) {
                         ConflictStrategy.SKIP -> "Keep existing entry, ignore imported version"
                         ConflictStrategy.OVERWRITE -> "Replace existing entry completely with imported data"
-                        ConflictStrategy.MERGE -> "Keep higher progress, newer dates, and merge subcategories/tags"
+                        ConflictStrategy.MERGE -> "Fill blank metadata/custom fields, keep higher file progress (or newer file status by updatedAt), and let MyAnimeList pull update linked status, score & progress"
                     }
 
                     Row(
@@ -5263,7 +4105,7 @@ private fun ConflictResolutionContent(
                                     ) {
                                         Text(
                                             text = "RECOMMENDED",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                                             color = LXPrimaryGreen
                                         )
                                     }
@@ -5272,7 +4114,7 @@ private fun ConflictResolutionContent(
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = desc,
-                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                style = MaterialTheme.typography.labelMedium,
                                 color = LXTextSecondary
                             )
                         }
@@ -5351,7 +4193,7 @@ private fun PreferencesContent(
                     .fillMaxWidth()
                     .clickable { onNavigateToStartupView() },
                 colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-                border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF8A65).copy(alpha = 0.5f)),
+                border = androidx.compose.foundation.BorderStroke(1.dp, com.lx.tracklist.ui.theme.LXWarningAmber.copy(alpha = 0.5f)),
                 shape = RoundedCornerShape(12.dp)
             ) {
                 Row(
@@ -5367,13 +4209,13 @@ private fun PreferencesContent(
                             modifier = Modifier
                                 .size(40.dp)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFFFF8A65).copy(alpha = 0.15f)),
+                                .background(com.lx.tracklist.ui.theme.LXWarningAmber.copy(alpha = 0.15f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.RocketLaunch,
                                 contentDescription = null,
-                                tint = Color(0xFFFF8A65),
+                                tint = com.lx.tracklist.ui.theme.LXWarningAmber,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -5446,8 +4288,8 @@ private fun PreferencesContent(
                 HorizontalDivider(color = LXBorder, thickness = 1.dp)
 
                 Text(
-                    text = "Tip: When enabled, swiping across the Home screen smoothly navigates through All, Watching, Completed, On Hold, and custom subcategories.",
-                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                    text = "Tip: When enabled, swiping across the Home screen smoothly navigates through All, status tabs, Completed, On Hold, and custom subcategories.",
+                    style = MaterialTheme.typography.labelMedium,
                     color = LXTextSecondary.copy(alpha = 0.8f)
                 )
             }
@@ -5488,7 +4330,7 @@ private fun StartupViewContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFF8A65).copy(alpha = 0.6f)),
+            border = androidx.compose.foundation.BorderStroke(1.dp, com.lx.tracklist.ui.theme.LXWarningAmber.copy(alpha = 0.6f)),
             shape = RoundedCornerShape(12.dp)
         ) {
             Column(
@@ -5505,13 +4347,13 @@ private fun StartupViewContent(
                             modifier = Modifier
                                 .size(28.dp)
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFFFF8A65).copy(alpha = 0.2f)),
+                                .background(com.lx.tracklist.ui.theme.LXWarningAmber.copy(alpha = 0.2f)),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.RocketLaunch,
                                 contentDescription = null,
-                                tint = Color(0xFFFF8A65),
+                                tint = com.lx.tracklist.ui.theme.LXWarningAmber,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -5519,7 +4361,7 @@ private fun StartupViewContent(
                         Text(
                             text = "Current Boot Target",
                             style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                            color = Color(0xFFFF8A65)
+                            color = com.lx.tracklist.ui.theme.LXWarningAmber
                         )
                     }
 
@@ -5722,7 +4564,7 @@ private fun StartupViewContent(
                     color = LXTextPrimary
                 )
                 Text(
-                    text = "Choose which tab is active for $categoryDisplayName on launch. SubCategory and Status are mutually exclusive.",
+                    text = "Choose which tab is active for $categoryDisplayName on launch. Subcategory and Status are mutually exclusive.",
                     style = MaterialTheme.typography.bodySmall,
                     color = LXTextSecondary
                 )
@@ -5920,7 +4762,7 @@ private fun StartupViewContent(
             Spacer(modifier = Modifier.width(8.dp))
             Text(
                 text = "Reset ${targetProfile.name} to App Default (Anime • All)",
-                fontSize = 13.sp
+                style = MaterialTheme.typography.bodyMedium
             )
         }
 
@@ -5989,7 +4831,7 @@ private fun AboutContent(
                     )
                     Text(
                         text = "Optimized for Phone & Tablet",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                        style = MaterialTheme.typography.labelMedium,
                         color = LXTextSecondary.copy(alpha = 0.8f)
                     )
                 }
@@ -6043,7 +4885,7 @@ private fun AboutContent(
                                 tint = when (state.updateStatus) {
                                     is AppUpdateStatus.UpdateAvailable -> LXPrimaryGreen
                                     is AppUpdateStatus.UpToDate -> LXPrimaryGreen
-                                    is AppUpdateStatus.Error -> Color(0xFFEF4444)
+                                    is AppUpdateStatus.Error -> com.lx.tracklist.ui.theme.LXErrorRed
                                     else -> LXTextSecondary
                                 },
                                 modifier = Modifier.size(20.dp)
@@ -6079,11 +4921,8 @@ private fun AboutContent(
                                 border = BorderStroke(1.dp, LXPrimaryGreen.copy(alpha = 0.4f))
                             ) {
                                 Text(
-                                    text = "Update Available",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 11.sp
-                                    ),
+                                    text = "UPDATE AVAILABLE",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                     color = LXPrimaryGreen,
                                     maxLines = 1,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -6097,11 +4936,8 @@ private fun AboutContent(
                                 border = BorderStroke(1.dp, LXBorder)
                             ) {
                                 Text(
-                                    text = "Latest Version",
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontWeight = FontWeight.Medium,
-                                        fontSize = 11.sp
-                                    ),
+                                    text = "LATEST VERSION",
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = LXTextSecondary,
                                     maxLines = 1,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
@@ -6117,29 +4953,26 @@ private fun AboutContent(
                 when (val status = state.updateStatus) {
                     AppUpdateStatus.Idle -> {
                         Text(
-                            text = "Check GitHub Releases to see if a newer version is available. On click, the release page will open in your browser.",
+                            text = "Check GitHub Releases to see if a newer version is available and download APK updates in-app.",
                             style = MaterialTheme.typography.bodySmall,
                             color = LXTextSecondary
                         )
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(IntrinsicSize.Min),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Button(
                                 onClick = onCheckForUpdates,
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = LXPrimaryGreen,
-                                    contentColor = Color.Black
+                                    contentColor = com.lx.tracklist.ui.theme.LXOnAccent
                                 ),
                                 shape = RoundedCornerShape(8.dp),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                 modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxHeight()
+                                    .fillMaxWidth()
+                                    .height(42.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Refresh,
@@ -6149,8 +4982,7 @@ private fun AboutContent(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "Check for Updates",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.labelLarge,
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -6162,20 +4994,20 @@ private fun AboutContent(
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                 border = BorderStroke(1.dp, LXBorder),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = LXTextSecondary),
-                                modifier = Modifier.fillMaxHeight()
+                                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 36.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                                     contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(14.dp)
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "Releases",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    text = RELEASE_GITHUB_ACTION_LABEL,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                                     maxLines = 1,
-                                    softWrap = false
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -6231,7 +5063,7 @@ private fun AboutContent(
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                    contentDescription = "Open Release Page",
+                                    contentDescription = RELEASE_GITHUB_ACTION_LABEL,
                                     tint = LXPrimaryGreen,
                                     modifier = Modifier.size(18.dp)
                                 )
@@ -6243,22 +5075,25 @@ private fun AboutContent(
                                 color = LXTextPrimary
                             )
 
-                            if (!status.updateInfo.releaseNotes.isNullOrBlank()) {
-                                val cleanNotes = status.updateInfo.releaseNotes
-                                    .replace(Regex("""\*\*([^*]+)\*\*"""), "$1")
-                                    .trim()
-                                    .lines()
-                                    .map { it.trim() }
-                                    .filter { it.isNotBlank() }
-                                    .take(4)
-                                    .joinToString("\n")
-                                if (cleanNotes.isNotBlank()) {
+                            val noteLines = remember(status.updateInfo.releaseNotes) {
+                                formatReleaseNotesLines(status.updateInfo.releaseNotes.orEmpty())
+                            }
+                            if (noteLines.isNotEmpty()) {
+                                var notesExpanded by remember(status.updateInfo.latestVersion) { mutableStateOf(false) }
+                                val displayedNotes = (if (notesExpanded) noteLines else noteLines.take(4)).joinToString("\n")
+                                Text(
+                                    text = displayedNotes,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = LXTextSecondary
+                                )
+                                if (noteLines.size > 4) {
                                     Text(
-                                        text = cleanNotes,
-                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                                        color = LXTextSecondary,
-                                        maxLines = 4,
-                                        overflow = TextOverflow.Ellipsis
+                                        text = if (notesExpanded) "Show less" else "Show more",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = LXPrimaryGreen,
+                                        modifier = Modifier
+                                            .clickable { notesExpanded = !notesExpanded }
+                                            .padding(vertical = 2.dp)
                                     )
                                 }
                             }
@@ -6326,7 +5161,7 @@ private fun AboutContent(
                                     } else "?"
                                     Text(
                                         text = "$downloadedMb / $totalMb",
-                                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                        style = MaterialTheme.typography.labelMedium,
                                         color = LXTextSecondary
                                     )
 
@@ -6335,7 +5170,7 @@ private fun AboutContent(
                                         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                         modifier = Modifier.height(28.dp)
                                     ) {
-                                        Text("Cancel", color = Color(0xFFEF4444), fontSize = 12.sp)
+                                        Text("Cancel", color = com.lx.tracklist.ui.theme.LXErrorRed, style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
                             }
@@ -6345,7 +5180,7 @@ private fun AboutContent(
                                     onClick = { onInstallDownloadedUpdate(context) },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = LXPrimaryGreen,
-                                        contentColor = Color.Black
+                                        contentColor = com.lx.tracklist.ui.theme.LXOnAccent
                                     ),
                                     shape = RoundedCornerShape(8.dp),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -6353,7 +5188,7 @@ private fun AboutContent(
                                 ) {
                                     Icon(Icons.Default.DownloadDone, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(modifier = Modifier.width(8.dp))
-                                    Text("Install Update Now", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                                    Text("Install Update Now", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                                 }
 
                                 Row(
@@ -6372,7 +5207,7 @@ private fun AboutContent(
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
                                             text = "Re-download",
-                                            fontSize = 12.sp,
+                                            style = MaterialTheme.typography.bodySmall,
                                             maxLines = 1,
                                             softWrap = false,
                                             overflow = TextOverflow.Ellipsis
@@ -6389,8 +5224,8 @@ private fun AboutContent(
                                         Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(14.dp))
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
-                                            text = "Release Page",
-                                            fontSize = 12.sp,
+                                            text = RELEASE_GITHUB_ACTION_LABEL,
+                                            style = MaterialTheme.typography.bodySmall,
                                             maxLines = 1,
                                             softWrap = false,
                                             overflow = TextOverflow.Ellipsis
@@ -6404,22 +5239,22 @@ private fun AboutContent(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(8.dp))
-                                        .background(Color(0xFFEF4444).copy(alpha = 0.12f))
-                                        .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                                        .background(com.lx.tracklist.ui.theme.LXErrorRed.copy(alpha = 0.12f))
+                                        .border(1.dp, com.lx.tracklist.ui.theme.LXErrorRed.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
                                         .padding(10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.ErrorOutline,
                                         contentDescription = null,
-                                        tint = Color(0xFFEF4444),
+                                        tint = com.lx.tracklist.ui.theme.LXErrorRed,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
                                         text = "Download failed: ${status.downloadError}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFFEF4444)
+                                        color = com.lx.tracklist.ui.theme.LXErrorRed
                                     )
                                 }
                             }
@@ -6436,7 +5271,7 @@ private fun AboutContent(
                                     },
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = LXPrimaryGreen,
-                                        contentColor = Color.Black
+                                        contentColor = com.lx.tracklist.ui.theme.LXOnAccent
                                     ),
                                     shape = RoundedCornerShape(8.dp),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
@@ -6449,9 +5284,8 @@ private fun AboutContent(
                                     )
                                     Spacer(modifier = Modifier.width(8.dp))
                                     Text(
-                                        text = if (hasApk) "Download & Install (${status.updateInfo.latestVersion})" else "Open Release (${status.updateInfo.latestVersion})",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
+                                        text = if (hasApk) "Download & Install (${status.updateInfo.latestVersion})" else "$RELEASE_GITHUB_ACTION_LABEL (${status.updateInfo.latestVersion})",
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                                         maxLines = 1,
                                         softWrap = false,
                                         overflow = TextOverflow.Ellipsis
@@ -6477,8 +5311,8 @@ private fun AboutContent(
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
-                                            text = "Release Page",
-                                            fontSize = 12.sp,
+                                            text = RELEASE_GITHUB_ACTION_LABEL,
+                                            style = MaterialTheme.typography.bodySmall,
                                             maxLines = 1,
                                             softWrap = false,
                                             overflow = TextOverflow.Ellipsis
@@ -6501,7 +5335,7 @@ private fun AboutContent(
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
                                             text = "Check Again",
-                                            fontSize = 12.sp,
+                                            style = MaterialTheme.typography.bodySmall,
                                             maxLines = 1,
                                             softWrap = false,
                                             overflow = TextOverflow.Ellipsis
@@ -6543,7 +5377,7 @@ private fun AboutContent(
                             }
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                contentDescription = "Open Releases",
+                                contentDescription = RELEASE_GITHUB_ACTION_LABEL,
                                 tint = LXTextSecondary,
                                 modifier = Modifier.size(16.dp)
                             )
@@ -6572,8 +5406,7 @@ private fun AboutContent(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = "Check Again",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis
@@ -6597,9 +5430,8 @@ private fun AboutContent(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "View on GitHub",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    text = RELEASE_GITHUB_ACTION_LABEL,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis
@@ -6613,8 +5445,8 @@ private fun AboutContent(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(Color(0xFFEF4444).copy(alpha = 0.1f))
-                                .border(1.dp, Color(0xFFEF4444).copy(alpha = 0.3f), RoundedCornerShape(8.dp))
+                                .background(com.lx.tracklist.ui.theme.LXErrorRed.copy(alpha = 0.1f))
+                                .border(1.dp, com.lx.tracklist.ui.theme.LXErrorRed.copy(alpha = 0.3f), RoundedCornerShape(8.dp))
                                 .clickable { openUrl(status.fallbackUrl) }
                                 .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -6623,18 +5455,18 @@ private fun AboutContent(
                             Icon(
                                 imageVector = Icons.Default.ErrorOutline,
                                 contentDescription = null,
-                                tint = Color(0xFFEF4444),
+                                tint = com.lx.tracklist.ui.theme.LXErrorRed,
                                 modifier = Modifier.size(20.dp)
                             )
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Update check failed",
                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
-                                    color = Color(0xFFEF4444)
+                                    color = com.lx.tracklist.ui.theme.LXErrorRed
                                 )
                                 Text(
                                     text = status.message,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                    style = MaterialTheme.typography.labelMedium,
                                     color = LXTextSecondary
                                 )
                             }
@@ -6665,8 +5497,7 @@ private fun AboutContent(
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
                                     text = "Retry",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis
@@ -6690,9 +5521,8 @@ private fun AboutContent(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "Open GitHub",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    text = RELEASE_GITHUB_ACTION_LABEL,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
                                     maxLines = 1,
                                     softWrap = false,
                                     overflow = TextOverflow.Ellipsis
@@ -6735,7 +5565,7 @@ private fun AboutContent(
                 )
 
                 InfoRow(label = "Custom Categories", value = "${state.customCategories.size} created")
-                InfoRow(label = "Import Strategy", value = state.selectedConflictStrategy.name)
+                InfoRow(label = "Conflict Resolution", value = state.selectedConflictStrategy.name)
             }
         }
 
@@ -6765,8 +5595,7 @@ private fun StorageLocationItem(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall.copy(
-                    fontWeight = FontWeight.SemiBold,
-                    fontSize = 11.sp
+                    fontWeight = FontWeight.SemiBold
                 ),
                 color = LXTextSecondary
             )
@@ -6774,7 +5603,6 @@ private fun StorageLocationItem(
                 text = path,
                 style = MaterialTheme.typography.bodySmall.copy(
                     fontFamily = FontFamily.Monospace,
-                    fontSize = 11.sp,
                     fontWeight = FontWeight.Medium
                 ),
                 color = LXPrimaryGreen,
@@ -6819,7 +5647,7 @@ private fun ChangeStorageLocationDialog(
         }
     }
 
-    AlertDialog(
+    LXDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
@@ -6869,7 +5697,7 @@ private fun ChangeStorageLocationDialog(
                     ) {
                         Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Pick Folder", fontSize = 12.sp)
+                        Text("Pick Folder", style = MaterialTheme.typography.bodySmall)
                     }
 
                     if (!isDefault) {
@@ -6880,7 +5708,7 @@ private fun ChangeStorageLocationDialog(
                             border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
                             shape = RoundedCornerShape(8.dp)
                         ) {
-                            Text("Reset Default", fontSize = 12.sp)
+                            Text("Reset Default", style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -6893,7 +5721,7 @@ private fun ChangeStorageLocationDialog(
                     onConfirm(finalPath)
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen, contentColor = LXBackgroundBlack),
-                shape = RoundedCornerShape(8.dp)
+                shape = RoundedCornerShape(10.dp)
             ) {
                 Text("Save", fontWeight = FontWeight.Bold)
             }
@@ -6902,9 +5730,7 @@ private fun ChangeStorageLocationDialog(
             TextButton(onClick = onDismiss) {
                 Text("Cancel", color = LXTextSecondary)
             }
-        },
-        containerColor = LXSurfaceElevated,
-        shape = RoundedCornerShape(16.dp)
+        }
     )
 }
 
@@ -7016,7 +5842,7 @@ private fun ExportGuidesContent(
                             Icon(
                                 imageVector = Icons.Default.LiveTv,
                                 contentDescription = null,
-                                tint = Color(0xFF4DA8DA),
+                                tint = com.lx.tracklist.ui.theme.LXInfoBlue,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -7166,7 +5992,7 @@ private fun ExportGuidesContent(
                 GuideStepItem(
                     number = "4",
                     title = "Import into LX Track List",
-                    description = "Go to Backup & Storage in this app, tap 'Pick & Import File' (or drop the file into /LXTrackList/input), and your entries will be imported automatically."
+                    description = ImportGuideCopy.MAL_IMPORT_STEP
                 )
             }
         }
@@ -7223,7 +6049,7 @@ private fun ExportGuidesContent(
                             .padding(horizontal = 8.dp, vertical = 4.dp)
                     ) {
                         Text(
-                            text = "JSON",
+                            text = ImportGuideCopy.ANILIST_FORMAT_BADGE,
                             color = Color(0xFF02A9FF),
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             maxLines = 1,
@@ -7233,12 +6059,12 @@ private fun ExportGuidesContent(
                 }
 
                 Text(
-                    text = "AniList allows exporting your full anime and manga tracking history via their Data Exchange settings.",
+                    text = ImportGuideCopy.ANILIST_OVERVIEW,
                     style = MaterialTheme.typography.bodyMedium,
                     color = LXTextSecondary
                 )
 
-                val anilistUrl = "https://anilist.co/settings/data-exchange"
+                val anilistUrl = ImportGuideCopy.ANILIST_EXCHANGE_URL
                 val isAnilistCopied = copiedUrl == anilistUrl
 
                 Column(
@@ -7251,7 +6077,7 @@ private fun ExportGuidesContent(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "AniList Data Exchange URL:",
+                        text = "AniList Import / Settings URL:",
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = LXTextSecondary
                     )
@@ -7332,9 +6158,9 @@ private fun ExportGuidesContent(
                     color = LXTextPrimary
                 )
 
-                GuideStepItem(number = "1", title = "Log in to AniList", description = "Navigate to Settings > Data Exchange.")
-                GuideStepItem(number = "2", title = "Request Data Export", description = "Click the 'Export' button to generate your data archive.")
-                GuideStepItem(number = "3", title = "Download & Import", description = "Download the .json export file and select it in LX Track List under Backup & Storage.")
+                GuideStepItem(number = "1", title = "Log in to AniList", description = ImportGuideCopy.ANILIST_STEP_1)
+                GuideStepItem(number = "2", title = "Export MAL-Compatible XML", description = ImportGuideCopy.ANILIST_STEP_2)
+                GuideStepItem(number = "3", title = "Download & Import", description = ImportGuideCopy.ANILIST_STEP_3)
             }
         }
 
@@ -7400,7 +6226,7 @@ private fun ExportGuidesContent(
                 }
 
                 Text(
-                    text = "Export your entire manga and comic reading library directly from the Tachiyomi, Mihon, or Aniyomi app.",
+                    text = ImportGuideCopy.TACHIYOMI_OVERVIEW,
                     style = MaterialTheme.typography.bodyMedium,
                     color = LXTextSecondary
                 )
@@ -7411,9 +6237,9 @@ private fun ExportGuidesContent(
                     color = LXTextPrimary
                 )
 
-                GuideStepItem(number = "1", title = "Open App Settings", description = "In Tachiyomi or Mihon, go to More > Settings > Data and storage.")
+                GuideStepItem(number = "1", title = "Open App Settings", description = "In Tachiyomi, Mihon, or Aniyomi, go to More > Settings > Data and storage.")
                 GuideStepItem(number = "2", title = "Create Backup", description = "Tap 'Create backup' and save the .tachibk backup file to your device.")
-                GuideStepItem(number = "3", title = "Import into LX Track List", description = "In Backup & Storage, tap 'Pick & Import File' and choose your .tachibk file. Your manga titles, read chapters, and custom categories will be seamlessly imported.")
+                GuideStepItem(number = "3", title = "Import into LX Track List", description = ImportGuideCopy.TACHIYOMI_IMPORT_STEP)
             }
         }
 
@@ -7479,7 +6305,7 @@ private fun ExportGuidesContent(
                 }
 
                 Text(
-                    text = "You can also import custom CSV files or previously exported LX Track List JSON backups. Supported columns in CSV include: title, mediaType, status, score, currentEpisodes, totalEpisodes, description, user comments, tags, and startDate.",
+                    text = "You can also import custom CSV files or previously exported LX Track List JSON backups. Supported CSV columns: title, alternateTitle, mediaType, customCategory, subCategory, status, score, externalScore, progress, currentEpisodes, totalEpisodes, totalSeasons, currentChapters, totalChapters, currentVolumes, totalVolumes, currentPages, totalPages, trackingUnit, platforms, gameProgressPercent, runtime/duration, hours, originalLanguage, priority, startDate, finishDate, releaseDate (yyyy-MM-dd), isFavorite, coverUrl, description, user_comments, and tags.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = LXTextSecondary
                 )
@@ -7530,6 +6356,28 @@ private fun ExportGuidesContent(
 
         Spacer(modifier = Modifier.height(16.dp))
     }
+}
+
+internal const val RELEASE_GITHUB_ACTION_LABEL = "View Release on GitHub"
+
+internal object ImportGuideCopy {
+    const val PICK_FILE_BUTTON_LABEL = "Import File\u2026"
+    const val ANILIST_FORMAT_BADGE = "MAL XML"
+    const val ANILIST_EXCHANGE_URL = "https://anilist.co/settings/import"
+    const val MAL_IMPORT_STEP =
+        "Go to Backup & Restore in this app, tap '$PICK_FILE_BUTTON_LABEL' (or drop the file into /LXTrackList/input), and your entries will be imported automatically."
+    const val ANILIST_OVERVIEW =
+        "AniList Settings does not provide a native MAL-XML list export (its GDPR data dump is a raw JSON archive without readable titles). Export your AniList anime and manga lists as MAL-compatible XML and import the .xml / .xml.gz file."
+    const val ANILIST_STEP_1 =
+        "Open your AniList profile / Data & Import settings (or connect an AniList XML exporter tool using your username)."
+    const val ANILIST_STEP_2 =
+        "Generate a MAL-compatible .xml or .xml.gz export of your Anime & Manga lists rather than the raw AniList GDPR JSON archive."
+    const val ANILIST_STEP_3 =
+        "Go to Backup & Restore in LX Track List, tap '$PICK_FILE_BUTTON_LABEL' (or drop the .xml/.xml.gz file into /LXTrackList/input) to import it via the MAL XML importer."
+    const val TACHIYOMI_OVERVIEW =
+        "Export your manga and comic reading library directly from Tachiyomi, Mihon, or Aniyomi (Aniyomi: manga library only)."
+    const val TACHIYOMI_IMPORT_STEP =
+        "In Backup & Restore, tap '$PICK_FILE_BUTTON_LABEL' and choose your .tachibk file. Your manga titles, read chapters, and Tachiyomi categories will be imported as subcategories."
 }
 
 @Composable
@@ -7669,7 +6517,7 @@ private fun SecurityContent(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.weight(1f).height(48.dp)
                 ) {
-                    Text("Change Passkey", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Text("Change Passkey", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold))
                 }
 
                 OutlinedButton(
@@ -7679,7 +6527,7 @@ private fun SecurityContent(
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier.weight(1f).height(48.dp)
                 ) {
-                    Text("Remove Passkey", fontWeight = FontWeight.Medium, fontSize = 13.sp)
+                    Text("Remove Passkey", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium))
                 }
             }
         }
@@ -7720,6 +6568,7 @@ private fun SecurityContent(
         if (showSetPasskeyDialog) {
             SetPasskeyDialog(
                 profileName = activeUser.name,
+                isChanging = hasPasskey,
                 onSave = { newPin ->
                     onUpdatePassKey(newPin)
                     showSetPasskeyDialog = false
@@ -7735,6 +6584,7 @@ private fun SecurityContent(
 @Composable
 private fun SetPasskeyDialog(
     profileName: String,
+    isChanging: Boolean = false,
     onSave: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -7742,20 +6592,24 @@ private fun SetPasskeyDialog(
     var confirmPin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
+    LXDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Default.Lock, contentDescription = null, tint = LXPrimaryGreen)
-                Text("Set 4-Digit Passkey", color = LXTextPrimary, fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (isChanging) "Change Passkey" else "Set 4-Digit Passkey",
+                    color = LXTextPrimary,
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    "Choose a 4-digit PIN for profile \"$profileName\".",
+                    "Choose a 4-digit passkey for profile \"$profileName\".",
                     color = LXTextSecondary,
-                    fontSize = 13.sp
+                    style = MaterialTheme.typography.bodyMedium
                 )
 
                 OutlinedTextField(
@@ -7765,7 +6619,7 @@ private fun SetPasskeyDialog(
                         pin = digits
                         error = null
                     },
-                    label = { Text("4-Digit PIN") },
+                    label = { Text(if (isChanging) "New 4-Digit Passkey" else "4-Digit Passkey") },
                     placeholder = { Text("e.g. 1234") },
                     singleLine = true,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
@@ -7789,8 +6643,8 @@ private fun SetPasskeyDialog(
                         confirmPin = digits
                         error = null
                     },
-                    label = { Text("Confirm 4-Digit PIN") },
-                    placeholder = { Text("Re-enter PIN") },
+                    label = { Text("Confirm 4-Digit Passkey") },
+                    placeholder = { Text("Re-enter passkey") },
                     singleLine = true,
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                         keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword
@@ -7807,7 +6661,7 @@ private fun SetPasskeyDialog(
                 )
 
                 if (error != null) {
-                    Text(text = error ?: "", color = LXErrorRed, fontSize = 12.sp)
+                    Text(text = error ?: "", color = LXErrorRed, style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
@@ -7815,14 +6669,15 @@ private fun SetPasskeyDialog(
             Button(
                 onClick = {
                     if (pin.length != 4) {
-                        error = "PIN must be exactly 4 digits"
+                        error = "Passkey must be exactly 4 digits"
                     } else if (pin != confirmPin) {
-                        error = "PINs do not match"
+                        error = "Passkeys do not match"
                     } else {
                         onSave(pin)
                     }
                 },
                 enabled = pin.length == 4 && confirmPin.length == 4,
+                shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen, contentColor = LXBackgroundBlack)
             ) {
                 Text("Save Passkey", fontWeight = FontWeight.Bold)
@@ -7832,8 +6687,6 @@ private fun SetPasskeyDialog(
             TextButton(onClick = onDismiss) {
                 Text("Cancel", color = LXTextSecondary)
             }
-        },
-        containerColor = LXSurfaceBlack,
-        shape = RoundedCornerShape(12.dp)
+        }
     )
 }

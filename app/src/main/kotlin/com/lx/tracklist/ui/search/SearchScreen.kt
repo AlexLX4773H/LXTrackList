@@ -1,5 +1,7 @@
 package com.lx.tracklist.ui.search
 
+import com.lx.tracklist.ui.theme.badge
+
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -56,7 +58,6 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Tv
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -89,6 +90,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.ui.platform.LocalUriHandler
 import com.lx.tracklist.data.model.ExternalSources
+import com.lx.tracklist.ui.components.getCategoryIcon
 import com.lx.tracklist.util.ExternalLinkHelper
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -134,8 +136,11 @@ import com.lx.tracklist.data.remote.buildGameDescriptionWithMetadata
 import com.lx.tracklist.data.remote.buildMovieTvDescriptionWithMetadata
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import com.lx.tracklist.ui.components.LXBadge
+import com.lx.tracklist.ui.components.LXDialog
 import com.lx.tracklist.ui.components.LXOpenMenu
 import com.lx.tracklist.ui.components.UserAvatarButton
+import com.lx.tracklist.ui.settings.GameAttributionBanner
 import com.lx.tracklist.ui.theme.LXBackgroundBlack
 import com.lx.tracklist.ui.theme.LXBorder
 import com.lx.tracklist.ui.theme.LXPrimaryGreen
@@ -144,6 +149,7 @@ import com.lx.tracklist.ui.theme.LXSurfaceBlack
 import com.lx.tracklist.ui.theme.LXSurfaceElevated
 import com.lx.tracklist.ui.theme.LXTextPrimary
 import com.lx.tracklist.ui.theme.LXTextSecondary
+import com.lx.tracklist.ui.theme.LocalLXColors
 import com.lx.tracklist.ui.theme.ThemeManager
 import java.util.Locale
 
@@ -305,17 +311,7 @@ fun SearchScreen(
             val isSlime = ThemeManager.isSlimeTheme
 
             // Search Input Field
-            val searchPlaceholder = when (state.selectedCategory) {
-                SearchCategory.ANIME -> "Search anime titles on MyAnimeList..."
-                SearchCategory.MANGA -> "Search manga titles on MAL / MangaDex..."
-                SearchCategory.MANHWA -> "Search manhwa titles on MangaDex..."
-                SearchCategory.MOVIES -> "Search movies on TMDB..."
-                SearchCategory.TV_SHOWS -> "Search TV shows on TMDB..."
-                SearchCategory.BOOKS -> "Search books by title, author, or ISBN..."
-                SearchCategory.LIGHT_NOVELS -> "Search light novels & web novels..."
-                SearchCategory.GAMES -> "Search games on IGDB / RAWG..."
-                SearchCategory.MUSIC -> "Search songs, albums, or artists..."
-            }
+            val searchPlaceholder = formatSearchPlaceholder(state.selectedCategory)
 
             if (isSlime) {
                 Box(
@@ -518,11 +514,13 @@ fun SearchScreen(
                             label = {
                                 Text(
                                     text = "${category.displayName} (${category.sourceName})",
-                                    fontSize = 12.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                    )
                                 )
                             },
-                            modifier = Modifier.height(34.dp),
+                            modifier = Modifier.height(32.dp),
+                            shape = RoundedCornerShape(8.dp),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = LXPrimaryGreen,
                                 selectedLabelColor = LXBackgroundBlack,
@@ -539,8 +537,13 @@ fun SearchScreen(
                 }
             }
 
-            // TMDB / Jikan Attribution Strip (hidden when discovery results are active)
-            if (state.activeDiscoveryFilter == null) {
+            // Source / Attribution Strip
+            if (state.selectedCategory == SearchCategory.GAMES) {
+                GameAttributionBanner(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                    containerColor = LocalLXColors.current.surface
+                )
+            } else if (state.activeDiscoveryFilter == null) {
                 if (state.selectedCategory == SearchCategory.MOVIES || state.selectedCategory == SearchCategory.TV_SHOWS) {
                     Row(
                         modifier = Modifier
@@ -559,27 +562,18 @@ fun SearchScreen(
                         )
                         Text(
                             text = TmdbConfig.ATTRIBUTION_TEXT,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                            style = MaterialTheme.typography.labelMedium,
                             color = LXTextSecondary.copy(alpha = 0.75f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
                 } else {
-                    val hasMangaDex = state.results.any { ExternalSources.canonical(it.externalSource, it.externalId) == ExternalSources.MANGADEX }
-                    val isAniListBackup = state.results.isNotEmpty() && state.results.all {
-                        ExternalSources.canonical(it.scoreSource ?: it.rawJikanDetails?.sourceProvider) == ExternalSources.ANILIST
-                    }
-                    val attributionText = when {
-                        state.selectedCategory == SearchCategory.GAMES -> "Results from IGDB (RAWG fallback)"
-                        state.selectedCategory == SearchCategory.MUSIC -> "Results from iTunes & MusicBrainz"
-                        state.selectedCategory == SearchCategory.BOOKS -> "Results from Google Books (Open Library fallback)"
-                        state.selectedCategory == SearchCategory.LIGHT_NOVELS -> "Results from AniList (Jikan/MAL fallback)"
-                        hasMangaDex -> "Results from MangaDex (with MAL/AniList backup)"
-                        isAniListBackup -> "Results fetched from AniList (MAL backup)"
-                        state.selectedCategory == SearchCategory.MANHWA -> "Results fetched from MangaDex / AniList"
-                        else -> "Results fetched from MyAnimeList"
-                    }
+                    val attributionText = formatSearchAttribution(
+                        category = state.selectedCategory,
+                        results = state.results,
+                        activeDiscoveryFilter = state.activeDiscoveryFilter
+                    )
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -598,7 +592,7 @@ fun SearchScreen(
                         )
                         Text(
                             text = attributionText,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                            style = MaterialTheme.typography.labelMedium,
                             color = LXTextSecondary.copy(alpha = 0.75f)
                         )
                     }
@@ -696,6 +690,7 @@ fun SearchScreen(
                     val excTags = filter.excludedTags
                     val incPlatforms = filter.includedPlatforms
                     val excPlatforms = filter.excludedPlatforms
+                    val constraintNotice = resolveDiscoveryTextSearchNotice(filter, state.query)
                     if (incTags.isNotEmpty() || excTags.isNotEmpty() || incPlatforms.isNotEmpty() || excPlatforms.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(6.dp))
                         LazyRow(
@@ -739,6 +734,16 @@ fun SearchScreen(
                                 }
                             }
                         }
+                    }
+                    if (constraintNotice != null) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = constraintNotice,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LXScoreGold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -805,10 +810,7 @@ fun SearchScreen(
                             text = if (activeDiscovery != null) {
                                 "Try selecting another season, year, or sort order from the menu (☰)."
                             } else if (state.query.isBlank()) {
-                                val seasonalHint = if (state.selectedCategory in listOf(SearchCategory.ANIME, SearchCategory.MOVIES, SearchCategory.TV_SHOWS, SearchCategory.GAMES)) {
-                                    " Tap ☰ at the top left to explore seasonal & discovery lists."
-                                } else ""
-                                "Type at least 2 characters to discover and add entries directly to your library.$seasonalHint"
+                                formatSearchInitialHint()
                             } else {
                                 "Try searching by alternate title, romaji, or English name."
                             },
@@ -843,7 +845,7 @@ fun SearchScreen(
                             )
                         }
 
-                        if (state.canLoadMore) {
+                        if (state.canLoadMore && supportsSearchPagination(state.selectedCategory, state.activeDiscoveryFilter)) {
                             item(key = "load_more_footer") {
                                 Box(
                                     modifier = Modifier
@@ -865,7 +867,7 @@ fun SearchScreen(
                                             colors = ButtonDefaults.outlinedButtonColors(contentColor = LXPrimaryGreen),
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .height(44.dp)
+                                                .height(48.dp)
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.Refresh,
@@ -926,14 +928,7 @@ private fun SearchResultCard(
                     )
                 } else {
                     Icon(
-                        imageVector = when (item.mediaType) {
-                            MediaType.MOVIE -> Icons.Default.Movie
-                            MediaType.SHOW -> Icons.Default.Tv
-                            MediaType.BOOK -> Icons.Default.Book
-                            MediaType.GAME -> Icons.Default.SportsEsports
-                            MediaType.MUSIC -> Icons.Default.MusicNote
-                            else -> Icons.Default.Search
-                        },
+                        imageVector = getCategoryIcon(item.mediaType),
                         contentDescription = null,
                         tint = LXTextSecondary.copy(alpha = 0.5f),
                         modifier = Modifier.size(28.dp)
@@ -961,8 +956,7 @@ private fun SearchResultCard(
                             Text(
                                 text = String.format(Locale.US, "%.2f", item.score).trimEnd('0').trimEnd('.'),
                                 color = LXScoreGold,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
+                                style = MaterialTheme.typography.badge
                             )
                         }
                     }
@@ -988,63 +982,34 @@ private fun SearchResultCard(
                     if (!item.alternateTitle.isNullOrBlank() && !item.alternateTitle.equals(item.title, ignoreCase = true)) {
                         Text(
                             text = item.alternateTitle,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                            style = MaterialTheme.typography.labelMedium,
                             color = LXTextSecondary.copy(alpha = 0.7f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                     }
 
-                    // Metadata row: Year • Status • Units
-                    val metaParts = mutableListOf<String>()
-                    item.releaseYear?.let { metaParts.add(it) }
-                    if (item.mediaType == MediaType.BOOK && !item.author.isNullOrBlank()) {
-                        metaParts.add(item.author)
-                    } else {
-                        item.statusText?.let { metaParts.add(it) }
+                    // Unified PAR-09 subtitle: "<creatorRole>: <creator> • <year> • <primary units>"
+                    formatSearchCardSubtitle(item)?.let { subtitleText ->
+                        Text(
+                            text = subtitleText,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = LXTextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
+
                     if (item.mediaType == MediaType.GAME && item.gamePlatforms.isNotEmpty()) {
                         val platSummary = if (item.gamePlatforms.size <= 2) {
                             item.gamePlatforms.joinToString(" • ")
                         } else {
                             "${item.gamePlatforms.take(2).joinToString(" • ")} +${item.gamePlatforms.size - 2}"
                         }
-                        metaParts.add(platSummary)
-                    }
-                    item.totalUnits?.takeIf { it > 0 }?.let {
-                        val unitLabel = when (item.mediaType) {
-                            MediaType.ANIME -> if (it == 1) "1 Ep" else "$it Eps"
-                            MediaType.MANGA, MediaType.MANHWA -> if (it == 1) "1 Ch" else "$it Chs"
-                            MediaType.SHOW -> if (it == 1) "1 Ep" else "$it Eps"
-                            MediaType.BOOK -> if (item.isLightNovelResult()) {
-                                if (it == 1) "1 Ch" else "$it Chs"
-                            } else {
-                                if (it == 1) "1 page" else "$it pages"
-                            }
-                            MediaType.MOVIE -> null
-                            MediaType.GAME -> null
-                            MediaType.MUSIC -> null
-                        }
-                        if (unitLabel != null) metaParts.add(unitLabel)
-                    }
-                    if (item.isLightNovelResult()) {
-                        item.totalVolumes?.takeIf { it > 0 }?.let {
-                            metaParts.add(if (it == 1) "1 Vol" else "$it Vols")
-                        }
-                    }
-                    item.durationMinutes?.takeIf { it > 0 }?.let {
-                        if (item.mediaType == MediaType.MUSIC) {
-                            metaParts.add(MediaEntry.formatMusicDuration(it))
-                        } else {
-                            metaParts.add("${it}m")
-                        }
-                    }
-
-                    if (metaParts.isNotEmpty()) {
                         Text(
-                            text = metaParts.joinToString(" • "),
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
-                            color = LXTextSecondary,
+                            text = platSummary,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = LXTextSecondary.copy(alpha = 0.85f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -1054,7 +1019,7 @@ private fun SearchResultCard(
                     item.originalLanguageWithFlag?.let { langText ->
                         Text(
                             text = langText,
-                            style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                            style = MaterialTheme.typography.labelMedium,
                             color = LXTextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -1067,9 +1032,18 @@ private fun SearchResultCard(
                 // Action Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = if (item.mediaType == MediaType.MUSIC) Arrangement.SpaceBetween else Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    if (item.mediaType == MediaType.MUSIC) {
+                        val lxColors = LocalLXColors.current
+                        val musicSourceLabel = ExternalSources.canonical(item.externalSource, item.externalId)
+                            ?: item.externalSource
+                        LXBadge(
+                            text = musicSourceLabel,
+                            color = if (musicSourceLabel == ExternalSources.APPLE_MUSIC) lxColors.primary else lxColors.info
+                        )
+                    }
                     if (item.webUrl != null) {
                         val isTmdb = item.externalSource.equals("TMDB", ignoreCase = true)
                         val isMusic = item.mediaType == MediaType.MUSIC
@@ -1168,8 +1142,7 @@ private fun SearchResultCard(
                                 Text(
                                     text = "In Library (${item.existingStatus?.getDisplayLabel(item.mediaType) ?: "Saved"})",
                                     color = LXPrimaryGreen,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                                 )
                             }
                         }
@@ -1188,8 +1161,7 @@ private fun SearchResultCard(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = "Add to Library",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                             )
                         }
                     }
@@ -1212,7 +1184,7 @@ private fun AddToLibraryDialog(
     var selectedCustomCategory by remember { mutableStateOf<String?>(null) }
     var selectedSubCategory by remember { mutableStateOf<String?>(null) }
 
-    AlertDialog(
+    LXDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
@@ -1251,7 +1223,7 @@ private fun AddToLibraryDialog(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${if (item.isLightNovelResult()) "Light Novel" else item.mediaType.displayName} • ${item.externalSource}",
+                            text = "${item.singleItemCategoryLabel()} • ${item.externalSource}",
                             style = MaterialTheme.typography.bodySmall,
                             color = LXPrimaryGreen
                         )
@@ -1281,8 +1253,9 @@ private fun AddToLibraryDialog(
                                 Text(
                                     text = status.getDisplayLabel(item.mediaType),
                                     color = if (isSelected) LXBackgroundBlack else LXTextPrimary,
-                                    fontSize = 12.sp,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                    ),
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 )
                             }
@@ -1311,9 +1284,9 @@ private fun AddToLibraryDialog(
                                 modifier = Modifier.clickable { selectedCustomCategory = null }
                             ) {
                                 Text(
-                                    text = "Standard (${item.mediaType.displayName})",
+                                    text = "Standard (${item.singleItemCategoryLabel()})",
                                     color = if (selectedCustomCategory == null) LXBackgroundBlack else LXTextPrimary,
-                                    fontSize = 12.sp,
+                                    style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 )
                             }
@@ -1328,7 +1301,7 @@ private fun AddToLibraryDialog(
                                     Text(
                                         text = cat,
                                         color = if (isSelected) LXBackgroundBlack else LXTextPrimary,
-                                        fontSize = 12.sp,
+                                        style = MaterialTheme.typography.bodySmall,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     )
                                 }
@@ -1343,6 +1316,7 @@ private fun AddToLibraryDialog(
                 onClick = {
                     onConfirm(selectedStatus, selectedCustomCategory, selectedSubCategory)
                 },
+                shape = RoundedCornerShape(10.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = LXPrimaryGreen,
                     contentColor = LXBackgroundBlack
@@ -1355,9 +1329,7 @@ private fun AddToLibraryDialog(
             TextButton(onClick = onDismiss) {
                 Text("Cancel", color = LXTextSecondary)
             }
-        },
-        containerColor = LXSurfaceElevated,
-        shape = RoundedCornerShape(14.dp)
+        }
     )
 }
 
@@ -1438,6 +1410,7 @@ private fun SearchResultDetailSheet(
             (detailedDuration == null || detailedImdbId == null || detailedMovieStudios.isEmpty())) {
             val tmdbId = item.externalId.toLongOrNull()
             if (tmdbId != null) {
+                isLoadingDetails = true
                 withContext(Dispatchers.IO) {
                     try {
                         val movieDetails = TmdbApiClient.fetchMovieDetails(tmdbId, context).getOrNull()
@@ -1462,6 +1435,7 @@ private fun SearchResultDetailSheet(
                             }
                         }
                     } catch (_: Exception) {}
+                    isLoadingDetails = false
                 }
             }
         } else if (item.mediaType == MediaType.BOOK && (detailedSynopsis.isNullOrBlank() || detailedSynopsis == item.title || detailedSynopsis!!.startsWith("Author:"))) {
@@ -1600,14 +1574,7 @@ private fun SearchResultDetailSheet(
                         )
                     } else {
                         Icon(
-                            imageVector = when (item.mediaType) {
-                                MediaType.MOVIE -> Icons.Default.Movie
-                                MediaType.SHOW -> Icons.Default.Tv
-                                MediaType.BOOK -> Icons.Default.Book
-                                MediaType.GAME -> Icons.Default.SportsEsports
-                                MediaType.MUSIC -> Icons.Default.MusicNote
-                                else -> Icons.Default.Search
-                            },
+                            imageVector = getCategoryIcon(item.mediaType),
                             contentDescription = null,
                             tint = LXTextSecondary.copy(alpha = 0.5f),
                             modifier = Modifier.size(36.dp)
@@ -1662,10 +1629,9 @@ private fun SearchResultDetailSheet(
                             color = LXPrimaryGreen.copy(alpha = 0.15f)
                         ) {
                             Text(
-                                text = item.statusText ?: item.mediaType.displayName,
+                                text = item.statusText ?: item.singleItemCategoryLabel(),
                                 color = LXPrimaryGreen,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
@@ -1678,7 +1644,7 @@ private fun SearchResultDetailSheet(
                                 Text(
                                     text = item.releaseYear,
                                     color = LXTextSecondary,
-                                    fontSize = 11.sp,
+                                    style = MaterialTheme.typography.labelMedium,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
@@ -1703,8 +1669,7 @@ private fun SearchResultDetailSheet(
                                     Text(
                                         text = "${String.format(Locale.US, "%.2f", item.score).trimEnd('0').trimEnd('.')} (${item.scoreSource ?: item.externalSource})",
                                         color = LXScoreGold,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
                                     )
                                 }
                             }
@@ -1720,71 +1685,19 @@ private fun SearchResultDetailSheet(
                             Text(
                                 text = langText,
                                 color = LXTextSecondary,
-                                fontSize = 11.sp,
+                                style = MaterialTheme.typography.labelMedium,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
                     }
 
-                    val seasons = detailedSeasons ?: item.totalVolumes
-                    val episodes = detailedEpisodes ?: item.totalUnits
-                    val duration = detailedDuration ?: item.durationMinutes
-
-                    // Units/Episodes/Runtime
-                    val unitsInfo = when (item.mediaType) {
-                        MediaType.SHOW -> {
-                            val seasonText = seasons?.takeIf { it > 0 }?.let { if (it == 1) "1 Season" else "$it Seasons" }
-                            val epText = episodes?.takeIf { it > 0 }?.let { if (it == 1) "1 Episode" else "$it Episodes" }
-                            when {
-                                seasonText != null && epText != null -> "$seasonText • $epText"
-                                seasonText != null -> seasonText
-                                epText != null -> epText
-                                isLoadingDetails -> "Loading details..."
-                                else -> null
-                            }
-                        }
-                        MediaType.ANIME -> {
-                            val eps = episodes?.takeIf { it > 0 }?.let { "$it Episodes" } ?: "Episodes unknown"
-                            val dur = duration?.takeIf { it > 0 }?.let { " • ${it}m/ep" } ?: ""
-                            eps + dur
-                        }
-                        MediaType.MOVIE -> {
-                            duration?.takeIf { it > 0 }?.let { "${it}m runtime" }
-                        }
-                        MediaType.MANGA, MediaType.MANHWA -> {
-                            val chs = item.totalUnits?.takeIf { it > 0 }?.let { "$it Chapters" } ?: "Ongoing"
-                            val vols = item.totalVolumes?.takeIf { it > 0 }?.let { " • $it Volumes" } ?: ""
-                            chs + vols
-                        }
-                        MediaType.BOOK -> if (item.isLightNovelResult()) {
-                            val chs = (item.rawBookDetails?.totalChapters ?: item.totalUnits)?.takeIf { it > 0 }?.let {
-                                if (it == 1) "1 Ch" else "$it Chs"
-                            }
-                            val vols = item.totalVolumes?.takeIf { it > 0 }?.let {
-                                if (it == 1) "1 Vol" else "$it Vols"
-                            }
-                            listOfNotNull(chs, vols).joinToString(" • ").ifBlank { "Chapters unknown" }
-                        } else {
-                            val pages = item.totalUnits?.takeIf { it > 0 }?.let { if (it == 1) "1 Page" else "$it Pages" }
-                            val vols = item.totalVolumes?.takeIf { it > 0 }?.let { if (it == 1) "1 Volume" else "$it Volumes" }
-                            val chs = item.rawBookDetails?.totalChapters?.takeIf { it > 0 }?.let { if (it == 1) "1 Chapter" else "$it Chapters" }
-                            listOfNotNull(pages, vols, chs).joinToString(" • ").ifBlank { "Pages unknown" }
-                        }
-                        MediaType.GAME -> {
-                            val plats = if (item.gamePlatforms.isNotEmpty()) item.gamePlatforms.joinToString(" • ") else null
-                            plats ?: "Game"
-                        }
-                        MediaType.MUSIC -> {
-                            val dur = duration?.takeIf { it > 0 }?.let { MediaEntry.formatMusicDuration(it) }
-                            val album = item.albumName
-                            when {
-                                album != null && dur != null -> "$album • $dur"
-                                album != null -> album
-                                dur != null -> dur
-                                else -> "Track"
-                            }
-                        }
-                    }
+                    val unitsInfo = formatSearchPreviewUnits(
+                        item = item,
+                        detailedSeasons = detailedSeasons,
+                        detailedEpisodes = detailedEpisodes,
+                        detailedDuration = detailedDuration,
+                        isLoadingDetails = isLoadingDetails
+                    )
                     if (!unitsInfo.isNullOrBlank()) {
                         Text(
                             text = unitsInfo,
@@ -1795,12 +1708,14 @@ private fun SearchResultDetailSheet(
                 }
             }
 
-            // Book Metadata Card (Authors, Publisher, ISBN)
+            // Book / Manga / Manhwa Metadata Card (Authors, Publisher, ISBN)
             val displayAuthor = detailedAuthor ?: item.author ?: item.rawBookDetails?.authorString ?: item.rawJikanDetails?.authors
             val displayPublisher = detailedPublisher ?: item.publisher ?: item.rawBookDetails?.publisher
             val displayIsbn = detailedIsbn ?: item.isbn ?: item.rawBookDetails?.primaryIsbn ?: item.rawJikanDetails?.isbn
 
-            if (item.mediaType == MediaType.BOOK && (!displayAuthor.isNullOrBlank() || !displayPublisher.isNullOrBlank() || !displayIsbn.isNullOrBlank())) {
+            if ((item.mediaType == MediaType.BOOK || item.mediaType == MediaType.MANGA || item.mediaType == MediaType.MANHWA) &&
+                (!displayAuthor.isNullOrBlank() || !displayPublisher.isNullOrBlank() || !displayIsbn.isNullOrBlank())
+            ) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = LXSurfaceElevated),
@@ -2060,7 +1975,7 @@ private fun SearchResultDetailSheet(
                             Text(
                                 text = "#$tag",
                                 color = LXTextSecondary,
-                                fontSize = 11.sp,
+                                style = MaterialTheme.typography.labelMedium,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
                             )
                         }
@@ -2137,7 +2052,7 @@ private fun SearchResultDetailSheet(
                     )
                     Text(
                         text = "This product uses the TMDB API but is not endorsed or certified by TMDB.",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                        style = MaterialTheme.typography.labelSmall,
                         color = LXTextSecondary.copy(alpha = 0.6f)
                     )
                 }
@@ -2159,7 +2074,7 @@ private fun SearchResultDetailSheet(
                     )
                     Text(
                         text = "Book metadata and covers provided by Google Books.",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                        style = MaterialTheme.typography.labelSmall,
                         color = LXTextSecondary.copy(alpha = 0.7f)
                     )
                 }
@@ -2181,7 +2096,7 @@ private fun SearchResultDetailSheet(
                     )
                     Text(
                         text = "Book metadata and covers provided by Open Library (Internet Archive).",
-                        style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                        style = MaterialTheme.typography.labelSmall,
                         color = LXTextSecondary.copy(alpha = 0.7f)
                     )
                 }
@@ -2295,8 +2210,7 @@ private fun SearchResultDetailSheet(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
                                 text = if (openOptions.size > 1) "Open ▾" else "Open",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                 maxLines = 1,
                                 softWrap = false,
                                 overflow = TextOverflow.Ellipsis
@@ -2342,8 +2256,7 @@ private fun SearchResultDetailSheet(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "In Library (${item.existingStatus?.getDisplayLabel(item.mediaType) ?: "Saved"})",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -2364,8 +2277,7 @@ private fun SearchResultDetailSheet(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = "Add to Library",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
                             maxLines = 1
                         )
                     }
@@ -2384,9 +2296,9 @@ private fun SearchFilterChipPill(
     isIncluded: Boolean,
     onRemove: () -> Unit
 ) {
-    val bgColor = if (isIncluded) LXPrimaryGreen.copy(alpha = 0.15f) else Color(0xFFEF4444).copy(alpha = 0.15f)
-    val borderColor = if (isIncluded) LXPrimaryGreen.copy(alpha = 0.5f) else Color(0xFFEF4444).copy(alpha = 0.5f)
-    val textColor = if (isIncluded) LXPrimaryGreen else Color(0xFFEF4444)
+    val bgColor = if (isIncluded) LXPrimaryGreen.copy(alpha = 0.15f) else com.lx.tracklist.ui.theme.LXErrorRed.copy(alpha = 0.15f)
+    val borderColor = if (isIncluded) LXPrimaryGreen.copy(alpha = 0.5f) else com.lx.tracklist.ui.theme.LXErrorRed.copy(alpha = 0.5f)
+    val textColor = if (isIncluded) LXPrimaryGreen else com.lx.tracklist.ui.theme.LXErrorRed
 
     Row(
         modifier = Modifier
@@ -2399,8 +2311,7 @@ private fun SearchFilterChipPill(
     ) {
         Text(
             text = label,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
+            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
             color = textColor
         )
         Icon(
@@ -2413,3 +2324,9 @@ private fun SearchFilterChipPill(
         )
     }
 }
+
+/**
+ * Returns the Search empty-state discovery hint pointing to the top-right ☰ button for every category.
+ */
+internal fun formatSearchInitialHint(): String =
+    "Type at least 2 characters to discover and add entries directly to your library. Tap ☰ at the top right to explore seasonal & discovery lists."

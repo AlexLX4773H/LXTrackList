@@ -85,7 +85,8 @@ class DiscoveryFeatureTest {
             mode = AnimeDiscoveryMode.MOST_POPULAR,
             sortOrder = AnimeSortOrder.POPULARITY
         )
-        assertEquals("🔥 Most Popular • Most Popular", popFilter.label)
+        // WRD-18: Drop duplicate sort suffix when mode already states Most Popular
+        assertEquals("🔥 Most Popular", popFilter.label)
 
         // 2. Mode with tags (+Action, -Ecchi)
         val tagFilter = DiscoveryFilter.Anime(
@@ -96,7 +97,8 @@ class DiscoveryFeatureTest {
             includedTags = setOf("Action", "Isekai"),
             excludedTags = setOf("Ecchi")
         )
-        assertEquals("🍂 Fall 2026 • Most Popular • +2 / -1 tags", tagFilter.label)
+        // WRD-11: Standardized include/exclude tag summary with Unicode minus
+        assertEquals("🍂 Fall 2026 • Most Popular • +2 / \u22121 tags", tagFilter.label)
     }
 
     @Test
@@ -197,10 +199,10 @@ class DiscoveryFeatureTest {
         assertEquals("🗓️", TmdbDiscoveryMode.BY_YEAR.iconEmoji)
         assertEquals("🔥", TmdbDiscoveryMode.MOST_POPULAR.iconEmoji)
 
-        // Movie genres
+        // Movie genres (WRD-24: Sci-Fi)
         assertEquals(28, TmdbTagRegistry.getMovieGenreId("Action"))
         assertEquals(35, TmdbTagRegistry.getMovieGenreId("Comedy"))
-        assertEquals(878, TmdbTagRegistry.getMovieGenreId("Science Fiction"))
+        assertEquals(878, TmdbTagRegistry.getMovieGenreId("Sci-Fi"))
         assertEquals(27, TmdbTagRegistry.getMovieGenreId("Horror"))
 
         // TV genres
@@ -215,19 +217,19 @@ class DiscoveryFeatureTest {
         val tvGenreNames = TmdbTagRegistry.tvGenres.map { it.name.lowercase() }
         assertEquals(tvGenreNames.sorted(), tvGenreNames)
 
-        // Filter search
+        // Filter search (WRD-24)
         val filtered = TmdbTagRegistry.filterMovieGenres("sci")
-        assertTrue(filtered.any { it.name == "Science Fiction" })
+        assertTrue(filtered.any { it.name == "Sci-Fi" })
     }
 
     @Test
     fun testTmdbDiscoveryFilterLabels() {
-        // Most Popular Movie
+        // Most Popular Movie (WRD-18: drops duplicate "• Most Popular")
         val popMovie = DiscoveryFilter.Movie(
             mode = TmdbDiscoveryMode.MOST_POPULAR,
             sortOrder = TmdbMovieSort.POPULARITY
         )
-        assertEquals("🔥 Most Popular Movies • Most Popular", popMovie.label)
+        assertEquals("🔥 Most Popular Movies", popMovie.label)
 
         // By Year Movie with tags (+Action, -Horror)
         val tagMovie = DiscoveryFilter.Movie(
@@ -237,15 +239,16 @@ class DiscoveryFeatureTest {
             includedTags = setOf("Action"),
             excludedTags = setOf("Horror")
         )
-        assertEquals("🎬 Movies 2026 • Most Popular • +1 / -1 tags", tagMovie.label)
+        // WRD-11: Standardized include/exclude tag summary with Unicode minus
+        assertEquals("🎬 Movies 2026 • Most Popular • +1 / \u22121 tags", tagMovie.label)
 
-        // Most Popular TV with tags (+Drama)
+        // Most Popular TV with tags (+Drama) (WRD-18)
         val popTv = DiscoveryFilter.Tv(
             mode = TmdbDiscoveryMode.MOST_POPULAR,
             sortOrder = TmdbTvSort.POPULARITY,
             includedTags = setOf("Drama")
         )
-        assertEquals("🔥 Most Popular TV • Most Popular • +1 tags", popTv.label)
+        assertEquals("🔥 Most Popular TV Shows • +1 tags", popTv.label)
     }
 
     @Test
@@ -262,7 +265,7 @@ class DiscoveryFeatureTest {
         assertNotNull(fantasy)
         assertEquals("fantasy", fantasy?.subjectQuery)
 
-        val scifi = BookTagRegistry.findGenre("Science Fiction")
+        val scifi = BookTagRegistry.findGenre("Sci-Fi")
         assertNotNull(scifi)
         assertEquals("science_fiction", scifi?.subjectQuery)
 
@@ -296,7 +299,8 @@ class DiscoveryFeatureTest {
             excludedTags = setOf("Romance")
         )
         assertEquals("2020–2024", rangeManga.yearText)
-        assertEquals("📖 Manga 2020–2024 • Most Popular • +2 / -1 tags", rangeManga.label)
+        // WRD-11: Standardized include/exclude tag summary with Unicode minus
+        assertEquals("📖 Manga 2020–2024 • Most Popular • +2 / \u22121 tags", rangeManga.label)
 
         // Single year
         val singleYearManga = DiscoveryFilter.Manga(
@@ -314,7 +318,7 @@ class DiscoveryFeatureTest {
             mode = ContentDiscoveryMode.MOST_POPULAR,
             sortOrder = MangaSortOrder.POPULARITY
         )
-        assertEquals("🔥 Most Popular Manga • Most Popular", popManga.label)
+        assertEquals("🔥 Most Popular Manga", popManga.label)
     }
 
     @Test
@@ -352,7 +356,7 @@ class DiscoveryFeatureTest {
             mode = ContentDiscoveryMode.MOST_POPULAR,
             sortOrder = MangaSortOrder.POPULARITY
         )
-        assertEquals("🔥 Most Popular Light Novels • Most Popular", popLN.label)
+        assertEquals("🔥 Most Popular Light Novels", popLN.label)
     }
 
     @Test
@@ -362,17 +366,18 @@ class DiscoveryFeatureTest {
             startYear = 2015,
             endYear = 2020,
             sortOrder = BookSortOrder.RATING,
-            includedTags = setOf("Science Fiction"),
+            includedTags = setOf("Sci-Fi"),
             excludedTags = setOf("Horror")
         )
         assertEquals("2015–2020", rangeBook.yearText)
-        assertEquals("📚 Books 2015–2020 • Highest Rated • +1 / -1 tags", rangeBook.label)
+        // WRD-11: Standardized include/exclude tag summary with Unicode minus
+        assertEquals("📚 Books 2015–2020 • Highest Rated • +1 / \u22121 tags", rangeBook.label)
 
         val popBook = DiscoveryFilter.Book(
             mode = ContentDiscoveryMode.MOST_POPULAR,
             sortOrder = BookSortOrder.POPULARITY
         )
-        assertEquals("🔥 Most Popular Books • Most Popular", popBook.label)
+        assertEquals("🔥 Most Popular Books", popBook.label)
     }
 
     @Test
@@ -573,70 +578,70 @@ class DiscoveryFeatureTest {
             sortOrder = TmdbTvSort.POPULARITY,
             originalLanguage = "th"
         )
-        assertEquals("🔥 Most Popular TV • Most Popular • 🇹🇭 Thai", tvFilter.label)
+        assertEquals("🔥 Most Popular TV Shows • 🇹🇭 Thai", tvFilter.label)
 
         val animeFilter = DiscoveryFilter.Anime(
             mode = AnimeDiscoveryMode.MOST_POPULAR,
             sortOrder = AnimeSortOrder.POPULARITY,
             originalLanguage = "ja"
         )
-        assertEquals("🔥 Most Popular • Most Popular • 🇯🇵 Japanese", animeFilter.label)
+        assertEquals("🔥 Most Popular • 🇯🇵 Japanese", animeFilter.label)
 
         val movieFilter = DiscoveryFilter.Movie(
             mode = TmdbDiscoveryMode.MOST_POPULAR,
             sortOrder = TmdbMovieSort.POPULARITY,
             originalLanguage = "fr"
         )
-        assertEquals("🔥 Most Popular Movies • Most Popular • 🇫🇷 French", movieFilter.label)
+        assertEquals("🔥 Most Popular Movies • 🇫🇷 French", movieFilter.label)
 
         val mangaFilter = DiscoveryFilter.Manga(
             mode = ContentDiscoveryMode.MOST_POPULAR,
             sortOrder = MangaSortOrder.POPULARITY,
             originalLanguage = "zh"
         )
-        assertEquals("🔥 Most Popular Manga • Most Popular • 🇨🇳 Chinese", mangaFilter.label)
+        assertEquals("🔥 Most Popular Manga • 🇨🇳 Chinese", mangaFilter.label)
 
         val manhwaFilter = DiscoveryFilter.Manhwa(
             mode = ContentDiscoveryMode.MOST_POPULAR,
             sortOrder = MangaSortOrder.POPULARITY,
             originalLanguage = "ko"
         )
-        assertEquals("🔥 Most Popular Manhwa • Most Popular • 🇰🇷 Korean", manhwaFilter.label)
+        assertEquals("🔥 Most Popular Manhwa • 🇰🇷 Korean", manhwaFilter.label)
 
         val lnFilter = DiscoveryFilter.LightNovel(
             mode = ContentDiscoveryMode.MOST_POPULAR,
             sortOrder = MangaSortOrder.POPULARITY,
             originalLanguage = "ja"
         )
-        assertEquals("🔥 Most Popular Light Novels • Most Popular • 🇯🇵 Japanese", lnFilter.label)
+        assertEquals("🔥 Most Popular Light Novels • 🇯🇵 Japanese", lnFilter.label)
 
         val bookFilter = DiscoveryFilter.Book(
             mode = ContentDiscoveryMode.MOST_POPULAR,
             sortOrder = BookSortOrder.POPULARITY,
             originalLanguage = "en"
         )
-        assertEquals("🔥 Most Popular Books • Most Popular • 🇺🇸 English", bookFilter.label)
+        assertEquals("🔥 Most Popular Books • 🇺🇸 English", bookFilter.label)
 
         val movieMalayalam = DiscoveryFilter.Movie(
             mode = TmdbDiscoveryMode.MOST_POPULAR,
             sortOrder = TmdbMovieSort.POPULARITY,
             originalLanguage = "ml"
         )
-        assertEquals("🔥 Most Popular Movies • Most Popular • 🇮🇳 Malayalam", movieMalayalam.label)
+        assertEquals("🔥 Most Popular Movies • 🇮🇳 Malayalam", movieMalayalam.label)
 
         val tvTamil = DiscoveryFilter.Tv(
             mode = TmdbDiscoveryMode.MOST_POPULAR,
             sortOrder = TmdbTvSort.POPULARITY,
             originalLanguage = "ta"
         )
-        assertEquals("🔥 Most Popular TV • Most Popular • 🇮🇳 Tamil", tvTamil.label)
+        assertEquals("🔥 Most Popular TV Shows • 🇮🇳 Tamil", tvTamil.label)
 
         val bookTelugu = DiscoveryFilter.Book(
             mode = ContentDiscoveryMode.MOST_POPULAR,
             sortOrder = BookSortOrder.POPULARITY,
             originalLanguage = "te"
         )
-        assertEquals("🔥 Most Popular Books • Most Popular • 🇮🇳 Telugu", bookTelugu.label)
+        assertEquals("🔥 Most Popular Books • 🇮🇳 Telugu", bookTelugu.label)
     }
 
     @Test
@@ -671,7 +676,7 @@ class DiscoveryFeatureTest {
             sortOrder = TmdbMovieSort.POPULARITY,
             originalLanguages = setOf("th", "ko")
         )
-        assertEquals("🔥 Most Popular Movies • Most Popular • 🇹🇭 Thai, 🇰🇷 Korean", multiFilter.label)
+        assertEquals("🔥 Most Popular Movies • 🇹🇭 Thai, 🇰🇷 Korean", multiFilter.label)
         assertEquals("th", multiFilter.originalLanguage) // Backwards compatible first element getter
         assertEquals(setOf("th", "ko"), multiFilter.originalLanguages)
     }
@@ -753,8 +758,9 @@ class DiscoveryFeatureTest {
         assertTrue(GamePlatformRegistry.matchesPlatform("Mobile", "iOS"))
         assertTrue(GamePlatformRegistry.matchesPlatform("PS", "PlayStation 5"))
         assertTrue(GamePlatformRegistry.matchesPlatform("PS", "PlayStation 4"))
-        assertTrue(GamePlatformRegistry.matchesPlatform("XBox", "Xbox Series X/S"))
-        assertTrue(GamePlatformRegistry.matchesPlatform("XBox", "Xbox One"))
+        // WRD-06: canonical Xbox umbrella ID updated to "Xbox" (legacy "XBox" also resolves case-insensitively)
+        assertTrue(GamePlatformRegistry.matchesPlatform("Xbox", "Xbox Series X/S"))
+        assertTrue(GamePlatformRegistry.matchesPlatform("Xbox", "Xbox One"))
 
         assertFalse(GamePlatformRegistry.matchesPlatform("PC", "PlayStation 5"))
         assertFalse(GamePlatformRegistry.matchesPlatform("Switch", "Xbox One"))
@@ -830,7 +836,7 @@ class DiscoveryFeatureTest {
         )
         assertEquals(setOf("PC", "Switch"), gameFilter.includedPlatforms)
         assertEquals(setOf("Mobile"), gameFilter.excludedPlatforms)
-        assertEquals("🔥 Most Popular Games • Most Popular • PC, Switch", gameFilter.label)
+        assertEquals("🔥 Most Popular Games • PC, Switch", gameFilter.label)
 
         val singlePlatformFilter = DiscoveryFilter.Game(
             mode = ContentDiscoveryMode.BY_YEAR,
@@ -1140,6 +1146,9 @@ class DiscoveryFeatureTest {
 
     @Test
     fun testGameSyncNeedsSync() {
+        val syncedAt = 1_750_000_000_000L
+        val oneHourLater = syncedAt + 60L * 60_000L
+        val twoDaysLater = syncedAt + 48L * 60L * 60_000L
         val fullyPopulated = MediaEntry(
             id = 1L,
             userId = 1L,
@@ -1150,26 +1159,36 @@ class DiscoveryFeatureTest {
             externalSource = "IGDB",
             coverImageUri = "https://images.igdb.com/portal.jpg",
             gamePlatforms = "PC, PlayStation 3",
+            creator = "Valve",
+            tags = "Puzzle",
             externalScore = 9.0f,
             durationMinutes = 180,
             airedStartDate = 1191974400000L,
             description = "A puzzle-platform game.",
-            relatedEntriesJson = "[]"
+            relatedEntriesJson = "[]",
+            lastMetadataSyncAt = syncedAt
         )
-        assertFalse(GameSyncManager.needsSync(fullyPopulated, forceRefresh = false))
-        assertTrue(GameSyncManager.needsSync(fullyPopulated, forceRefresh = true))
+        assertFalse(GameSyncManager.needsSync(fullyPopulated, forceRefresh = false, now = oneHourLater))
+        assertFalse(GameSyncManager.needsSync(fullyPopulated, forceRefresh = false, now = twoDaysLater))
+        assertTrue(GameSyncManager.needsSync(fullyPopulated, forceRefresh = true, now = oneHourLater))
 
+        // JOB-05: Entries never synced yet always need sync
+        assertTrue(GameSyncManager.needsSync(fullyPopulated.copy(lastMetadataSyncAt = null), forceRefresh = false, now = oneHourLater))
+
+        // JOB-05: Missing optional/unavailable fields (score, duration, related) do not re-trigger Fetch Missing
+        assertFalse(GameSyncManager.needsSync(fullyPopulated.copy(externalScore = null), forceRefresh = false, now = twoDaysLater))
+        assertFalse(GameSyncManager.needsSync(fullyPopulated.copy(durationMinutes = 0), forceRefresh = false, now = twoDaysLater))
+        assertFalse(GameSyncManager.needsSync(fullyPopulated.copy(relatedEntriesJson = null), forceRefresh = false, now = twoDaysLater))
+
+        // JOB-05: Recently synced (< 24h) entries settle on second Fetch Missing; after 24h missing essential fields re-sync
         val missingCover = fullyPopulated.copy(coverImageUri = null)
-        assertTrue(GameSyncManager.needsSync(missingCover, forceRefresh = false))
+        assertFalse(GameSyncManager.needsSync(missingCover, forceRefresh = false, now = oneHourLater))
+        assertTrue(GameSyncManager.needsSync(missingCover, forceRefresh = false, now = twoDaysLater))
 
-        val missingPlatforms = fullyPopulated.copy(gamePlatforms = null)
-        assertTrue(GameSyncManager.needsSync(missingPlatforms, forceRefresh = false))
-
-        val missingScore = fullyPopulated.copy(externalScore = null)
-        assertTrue(GameSyncManager.needsSync(missingScore, forceRefresh = false))
-
-        val missingDuration = fullyPopulated.copy(durationMinutes = 0)
-        assertTrue(GameSyncManager.needsSync(missingDuration, forceRefresh = false))
+        assertTrue(GameSyncManager.needsSync(fullyPopulated.copy(gamePlatforms = null), forceRefresh = false, now = twoDaysLater))
+        assertTrue(GameSyncManager.needsSync(fullyPopulated.copy(creator = null), forceRefresh = false, now = twoDaysLater))
+        assertTrue(GameSyncManager.needsSync(fullyPopulated.copy(tags = ""), forceRefresh = false, now = twoDaysLater))
+        assertTrue(GameSyncManager.needsSync(fullyPopulated.copy(description = null), forceRefresh = false, now = twoDaysLater))
     }
 
     @Test

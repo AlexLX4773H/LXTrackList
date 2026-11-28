@@ -15,8 +15,11 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.lx.tracklist.MainActivity
 import com.lx.tracklist.R
+import com.lx.tracklist.data.remote.SyncJob
 
 object NotificationHelper {
+
+    internal var onCompleteNotificationForTest: ((title: String, isCancelled: Boolean) -> Unit)? = null
 
     const val CHANNEL_IMPORT_EXPORT = "channel_import_export"
     const val CHANNEL_JIKAN_SYNC = "jikan_sync_channel"
@@ -25,6 +28,7 @@ object NotificationHelper {
     const val CHANNEL_GAME_SYNC = "game_sync_channel"
     const val CHANNEL_MUSIC_SYNC = "music_sync_channel"
     const val CHANNEL_TACHIYOMI_RESOLVE = "tachiyomi_resolve_channel"
+    const val CHANNEL_MAL_ACCOUNT = "mal_account_sync_channel"
     const val CHANNEL_SYNC_SERVICE = "sync_service_channel"
 
     const val NOTIFICATION_ID_IMPORT = 47010
@@ -34,6 +38,7 @@ object NotificationHelper {
     const val NOTIFICATION_ID_GAME = 47012
     const val NOTIFICATION_ID_MUSIC = 47013
     const val NOTIFICATION_ID_TACHIYOMI = 47009
+    const val NOTIFICATION_ID_MAL_ACCOUNT = 47014
     const val NOTIFICATION_ID_SYNC_SERVICE = 47000
 
     fun initNotificationChannels(context: Context) {
@@ -51,50 +56,58 @@ object NotificationHelper {
 
             val jikanChannel = NotificationChannel(
                 CHANNEL_JIKAN_SYNC,
-                "MyAnimeList (Jikan) Sync",
+                SyncJob.JIKAN.displayName,
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Shows real-time progress and completion when syncing posters and metadata from MyAnimeList"
+                description = "Shows completion updates for ${SyncJob.JIKAN.displayName}"
             }
 
             val tmdbChannel = NotificationChannel(
                 CHANNEL_TMDB_SYNC,
-                "The Movie Database (TMDB) Sync",
+                SyncJob.TMDB.displayName,
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Shows real-time progress and completion when syncing posters and metadata from TMDB"
+                description = "Shows completion updates for ${SyncJob.TMDB.displayName}"
             }
 
             val bookChannel = NotificationChannel(
                 CHANNEL_BOOK_SYNC,
-                "Books / Novels Sync",
+                SyncJob.BOOKS.displayName,
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Shows real-time progress and completion when syncing covers and metadata from Google Books and Open Library"
+                description = "Shows completion updates for ${SyncJob.BOOKS.displayName}"
             }
 
             val gameChannel = NotificationChannel(
                 CHANNEL_GAME_SYNC,
-                "Games Sync",
+                SyncJob.GAMES.displayName,
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Shows real-time progress and completion when syncing covers and metadata from IGDB and RAWG"
+                description = "Shows completion updates for ${SyncJob.GAMES.displayName}"
             }
 
             val musicChannel = NotificationChannel(
                 CHANNEL_MUSIC_SYNC,
-                "Music Sync",
+                SyncJob.MUSIC.displayName,
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Shows real-time progress and completion when syncing album art, metadata, and related tracks for Music"
+                description = "Shows completion updates for ${SyncJob.MUSIC.displayName}"
             }
 
             val tachiyomiChannel = NotificationChannel(
                 CHANNEL_TACHIYOMI_RESOLVE,
-                "Tachiyomi ID Resolution",
+                SyncJob.RESOLVE_IDS.displayName,
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Shows real-time progress and report generation when resolving Tachiyomi imports to official external IDs"
+                description = "Shows completion and report updates for ${SyncJob.RESOLVE_IDS.displayName}"
+            }
+
+            val malAccountChannel = NotificationChannel(
+                CHANNEL_MAL_ACCOUNT,
+                SyncJob.MAL_ACCOUNT.displayName,
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Shows completion updates for ${SyncJob.MAL_ACCOUNT.displayName}"
             }
 
             val syncServiceChannel = NotificationChannel(
@@ -113,6 +126,7 @@ object NotificationHelper {
             manager.createNotificationChannel(gameChannel)
             manager.createNotificationChannel(musicChannel)
             manager.createNotificationChannel(tachiyomiChannel)
+            manager.createNotificationChannel(malAccountChannel)
             manager.createNotificationChannel(syncServiceChannel)
         }
     }
@@ -273,37 +287,6 @@ object NotificationHelper {
         return builder.build()
     }
 
-    fun showJikanSyncProgress(
-        context: Context,
-        completed: Int,
-        total: Int,
-        currentTitle: String,
-        profileName: String? = null
-    ) {
-        if (!hasNotificationPermission(context)) return
-        if (com.lx.tracklist.data.remote.SyncForegroundService.isAnySyncRunning()) return
-
-        try {
-            val pendingIntent = getMainActivityPendingIntent(context)
-            val prefix = if (!profileName.isNullOrBlank()) "[$profileName] " else ""
-            val text = if (currentTitle.isNotBlank()) "Fetching: $currentTitle" else "Updating MAL entries..."
-
-            val builder = NotificationCompat.Builder(context, CHANNEL_JIKAN_SYNC)
-                .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("${prefix}Syncing MAL Metadata ($completed/$total)")
-                .setContentText(text)
-                .setProgress(total, completed, false)
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .setContentIntent(pendingIntent)
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-
-            getLargeIcon(context)?.let { builder.setLargeIcon(it) }
-
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_JIKAN, builder.build())
-        } catch (_: Exception) {}
-    }
-
     fun showJikanSyncComplete(
         context: Context,
         completed: Int,
@@ -314,29 +297,31 @@ object NotificationHelper {
         isCancelled: Boolean,
         profileName: String? = null
     ) {
+        val prefix = if (!profileName.isNullOrBlank()) "[$profileName] " else ""
+        val jobName = SyncJob.JIKAN.displayName
+        onCompleteNotificationForTest?.invoke("$prefix$jobName${if (isCancelled) " canceled" else ""}", isCancelled)
         if (!hasNotificationPermission(context)) return
 
         try {
             val pendingIntent = getMainActivityPendingIntent(context)
-            val prefix = if (!profileName.isNullOrBlank()) "[$profileName] " else ""
             val title: String
             val content: String
             val expanded: String
 
             if (isCancelled) {
-                title = "${prefix}MAL Sync Cancelled"
+                title = "$prefix$jobName canceled"
                 content = "$completed / $total completed ($updated updated)"
-                expanded = "Metadata sync was cancelled by user.\n• Profile: ${profileName ?: "Active"}\n• Processed: $completed / $total\n• Updated: $updated entries"
+                expanded = "Metadata sync was canceled by user.\n• Profile: ${profileName ?: "Active"}\n• Processed: $completed / $total\n• Updated: $updated entries"
             } else if (total == 0) {
-                title = "${prefix}MAL Sync"
-                content = if (lastError != null) lastError else "All MAL entries are already up to date"
-                expanded = if (lastError != null) lastError else "All entries with MyAnimeList source already have posters and details."
+                title = "$prefix$jobName"
+                content = if (lastError != null) lastError else "All anime & manga entries are already up to date"
+                expanded = if (lastError != null) lastError else "All anime and manga entries already have posters and details."
             } else if (failed == 0) {
-                title = "${prefix}MAL Sync Completed"
-                content = "Updated $updated MAL entries with posters & details"
-                expanded = "Successfully synced $total entries for ${profileName ?: "profile"} from MyAnimeList!\n• Updated: $updated entries with high-res posters & runtimes"
+                title = "$prefix$jobName completed"
+                content = "Updated $updated entries with posters & details"
+                expanded = "Successfully synced $total entries for ${profileName ?: "profile"} from MyAnimeList, AniList, MangaDex & Kitsu.\n• Updated: $updated entries with high-res posters & runtimes"
             } else {
-                title = "${prefix}MAL Sync Finished"
+                title = "$prefix$jobName finished"
                 content = "$updated updated, $failed failed"
                 expanded = "Sync finished for ${profileName ?: "profile"} with issues:\n• Updated: $updated entries\n• Failed: $failed entries${if (!lastError.isNullOrBlank()) "\n• Note: $lastError" else ""}"
             }
@@ -355,37 +340,6 @@ object NotificationHelper {
             getLargeIcon(context)?.let { builder.setLargeIcon(it) }
 
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_JIKAN, builder.build())
-        } catch (_: Exception) {}
-    }
-
-    fun showTmdbSyncProgress(
-        context: Context,
-        completed: Int,
-        total: Int,
-        currentTitle: String,
-        profileName: String? = null
-    ) {
-        if (!hasNotificationPermission(context)) return
-        if (com.lx.tracklist.data.remote.SyncForegroundService.isAnySyncRunning()) return
-
-        try {
-            val pendingIntent = getMainActivityPendingIntent(context)
-            val prefix = if (!profileName.isNullOrBlank()) "[$profileName] " else ""
-            val text = if (currentTitle.isNotBlank()) "Fetching: $currentTitle" else "Updating TMDB entries..."
-
-            val builder = NotificationCompat.Builder(context, CHANNEL_TMDB_SYNC)
-                .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("${prefix}Syncing TMDB Metadata ($completed/$total)")
-                .setContentText(text)
-                .setProgress(total, completed, false)
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .setContentIntent(pendingIntent)
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-
-            getLargeIcon(context)?.let { builder.setLargeIcon(it) }
-
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_TMDB, builder.build())
         } catch (_: Exception) {}
     }
 
@@ -399,29 +353,31 @@ object NotificationHelper {
         isCancelled: Boolean,
         profileName: String? = null
     ) {
+        val prefix = if (!profileName.isNullOrBlank()) "[$profileName] " else ""
+        val jobName = SyncJob.TMDB.displayName
+        onCompleteNotificationForTest?.invoke("$prefix$jobName${if (isCancelled) " canceled" else ""}", isCancelled)
         if (!hasNotificationPermission(context)) return
 
         try {
             val pendingIntent = getMainActivityPendingIntent(context)
-            val prefix = if (!profileName.isNullOrBlank()) "[$profileName] " else ""
             val title: String
             val content: String
             val expanded: String
 
             if (isCancelled) {
-                title = "${prefix}TMDB Sync Cancelled"
+                title = "$prefix$jobName canceled"
                 content = "$completed / $total completed ($updated updated)"
-                expanded = "Metadata sync was cancelled by user.\n• Profile: ${profileName ?: "Active"}\n• Processed: $completed / $total\n• Updated: $updated entries"
+                expanded = "Metadata sync was canceled by user.\n• Profile: ${profileName ?: "Active"}\n• Processed: $completed / $total\n• Updated: $updated entries"
             } else if (total == 0) {
-                title = "${prefix}TMDB Sync"
-                content = if (lastError != null) lastError else "All TMDB entries are already up to date"
+                title = "$prefix$jobName"
+                content = if (lastError != null) lastError else "All movie & TV entries are already up to date"
                 expanded = if (lastError != null) lastError else "All movie and show entries already have posters and details."
             } else if (failed == 0) {
-                title = "${prefix}TMDB Sync Completed"
+                title = "$prefix$jobName completed"
                 content = "Updated $updated entries with posters & details"
                 expanded = "Successfully synced $total entries for ${profileName ?: "profile"} from The Movie Database!\n• Updated: $updated entries with official posters, runtimes & episode counts"
             } else {
-                title = "${prefix}TMDB Sync Finished"
+                title = "$prefix$jobName finished"
                 content = "$updated updated, $failed failed"
                 expanded = "Sync finished for ${profileName ?: "profile"} with issues:\n• Updated: $updated entries\n• Failed: $failed entries${if (!lastError.isNullOrBlank()) "\n• Note: $lastError" else ""}"
             }
@@ -443,37 +399,6 @@ object NotificationHelper {
         } catch (_: Exception) {}
     }
 
-    fun showBookSyncProgress(
-        context: Context,
-        completed: Int,
-        total: Int,
-        currentTitle: String,
-        profileName: String? = null
-    ) {
-        if (!hasNotificationPermission(context)) return
-        if (com.lx.tracklist.data.remote.SyncForegroundService.isAnySyncRunning()) return
-
-        try {
-            val pendingIntent = getMainActivityPendingIntent(context)
-            val prefix = if (!profileName.isNullOrBlank()) "[$profileName] " else ""
-            val text = if (currentTitle.isNotBlank()) "Fetching: $currentTitle" else "Updating Book entries..."
-
-            val builder = NotificationCompat.Builder(context, CHANNEL_BOOK_SYNC)
-                .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("${prefix}Syncing Books Metadata ($completed/$total)")
-                .setContentText(text)
-                .setProgress(total, completed, false)
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .setContentIntent(pendingIntent)
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-
-            getLargeIcon(context)?.let { builder.setLargeIcon(it) }
-
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_BOOK, builder.build())
-        } catch (_: Exception) {}
-    }
-
     fun showGameSyncComplete(
         context: Context,
         completed: Int,
@@ -482,31 +407,34 @@ object NotificationHelper {
         failed: Int,
         lastError: String?,
         isCancelled: Boolean,
-        profileName: String? = null
+        profileName: String? = null,
+        emptyMessage: String? = null
     ) {
+        val prefix = if (!profileName.isNullOrBlank()) "[$profileName] " else ""
+        val jobName = SyncJob.GAMES.displayName
+        onCompleteNotificationForTest?.invoke("$prefix$jobName${if (isCancelled) " canceled" else ""}", isCancelled)
         if (!hasNotificationPermission(context)) return
 
         try {
             val pendingIntent = getMainActivityPendingIntent(context)
-            val prefix = if (!profileName.isNullOrBlank()) "[$profileName] " else ""
             val title: String
             val content: String
             val expanded: String
 
             if (isCancelled) {
-                title = "${prefix}Games Sync Cancelled"
+                title = "$prefix$jobName canceled"
                 content = "$completed / $total completed ($updated updated)"
-                expanded = "Metadata sync was cancelled by user.\n• Profile: ${profileName ?: "Active"}\n• Processed: $completed / $total\n• Updated: $updated games"
+                expanded = "Metadata sync was canceled by user.\n• Profile: ${profileName ?: "Active"}\n• Processed: $completed / $total\n• Updated: $updated games"
             } else if (total == 0) {
-                title = "${prefix}Games Sync"
-                content = if (lastError != null) lastError else "All game entries are already up to date"
-                expanded = if (lastError != null) lastError else "All game entries already have covers and details."
+                title = "$prefix$jobName"
+                content = lastError ?: emptyMessage ?: "No game entries to sync"
+                expanded = content
             } else if (failed == 0) {
-                title = "${prefix}Games Sync Completed"
+                title = "$prefix$jobName completed"
                 content = "Updated $updated games with covers & details"
                 expanded = "Successfully synced $total games for ${profileName ?: "profile"} from IGDB & RAWG!\n• Updated: $updated games with official covers, platforms, completion times & genres"
             } else {
-                title = "${prefix}Games Sync Finished"
+                title = "$prefix$jobName finished"
                 content = "$updated updated, $failed failed"
                 expanded = "Sync finished for ${profileName ?: "profile"} with issues:\n• Updated: $updated games\n• Failed: $failed games${if (!lastError.isNullOrBlank()) "\n• Note: $lastError" else ""}"
             }
@@ -528,37 +456,6 @@ object NotificationHelper {
         } catch (_: Exception) {}
     }
 
-    fun showMusicSyncProgress(
-        context: Context,
-        completed: Int,
-        total: Int,
-        currentTitle: String,
-        profileName: String? = null
-    ) {
-        if (!hasNotificationPermission(context)) return
-        if (com.lx.tracklist.data.remote.SyncForegroundService.isAnySyncRunning()) return
-
-        try {
-            val pendingIntent = getMainActivityPendingIntent(context)
-            val prefix = if (!profileName.isNullOrBlank()) "[$profileName] " else ""
-            val text = if (currentTitle.isNotBlank()) "Fetching: $currentTitle" else "Updating Music entries..."
-
-            val builder = NotificationCompat.Builder(context, CHANNEL_MUSIC_SYNC)
-                .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("${prefix}Syncing Music Metadata ($completed/$total)")
-                .setContentText(text)
-                .setProgress(total, completed, false)
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .setContentIntent(pendingIntent)
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-
-            getLargeIcon(context)?.let { builder.setLargeIcon(it) }
-
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_MUSIC, builder.build())
-        } catch (_: Exception) {}
-    }
-
     fun showMusicSyncComplete(
         context: Context,
         completed: Int,
@@ -569,29 +466,31 @@ object NotificationHelper {
         isCancelled: Boolean,
         profileName: String? = null
     ) {
+        val prefix = if (!profileName.isNullOrBlank()) "[$profileName] " else ""
+        val jobName = SyncJob.MUSIC.displayName
+        onCompleteNotificationForTest?.invoke("$prefix$jobName${if (isCancelled) " canceled" else ""}", isCancelled)
         if (!hasNotificationPermission(context)) return
 
         try {
             val pendingIntent = getMainActivityPendingIntent(context)
-            val prefix = if (!profileName.isNullOrBlank()) "[$profileName] " else ""
             val title: String
             val content: String
             val expanded: String
 
             if (isCancelled) {
-                title = "${prefix}Music Sync Cancelled"
+                title = "$prefix$jobName canceled"
                 content = "$completed / $total completed ($updated updated)"
-                expanded = "Music metadata sync was cancelled by user.\n• Profile: ${profileName ?: "Active"}\n• Processed: $completed / $total\n• Updated: $updated tracks"
+                expanded = "Music metadata sync was canceled by user.\n• Profile: ${profileName ?: "Active"}\n• Processed: $completed / $total\n• Updated: $updated tracks"
             } else if (total == 0) {
-                title = "${prefix}Music Sync"
+                title = "$prefix$jobName"
                 content = if (lastError != null) lastError else "All music tracks are already up to date"
                 expanded = if (lastError != null) lastError else "All music entries already have album art, metadata, and related tracks."
             } else if (failed == 0) {
-                title = "${prefix}Music Sync Completed"
+                title = "$prefix$jobName completed"
                 content = "Updated $updated tracks with covers & album info"
                 expanded = "Successfully synced $total tracks for ${profileName ?: "profile"} from Apple Music & MusicBrainz!\n• Updated: $updated tracks with album art, genres, dates & related album tracks"
             } else {
-                title = "${prefix}Music Sync Finished"
+                title = "$prefix$jobName finished"
                 content = "$updated updated, $failed failed"
                 expanded = "Sync finished for ${profileName ?: "profile"} with issues:\n• Updated: $updated tracks\n• Failed: $failed tracks${if (!lastError.isNullOrBlank()) "\n• Note: $lastError" else ""}"
             }
@@ -623,29 +522,31 @@ object NotificationHelper {
         isCancelled: Boolean,
         profileName: String? = null
     ) {
+        val prefix = if (!profileName.isNullOrBlank()) "[$profileName] " else ""
+        val jobName = SyncJob.BOOKS.displayName
+        onCompleteNotificationForTest?.invoke("$prefix$jobName${if (isCancelled) " canceled" else ""}", isCancelled)
         if (!hasNotificationPermission(context)) return
 
         try {
             val pendingIntent = getMainActivityPendingIntent(context)
-            val prefix = if (!profileName.isNullOrBlank()) "[$profileName] " else ""
             val title: String
             val content: String
             val expanded: String
 
             if (isCancelled) {
-                title = "${prefix}Books Sync Cancelled"
+                title = "$prefix$jobName canceled"
                 content = "$completed / $total completed ($updated updated)"
-                expanded = "Metadata sync was cancelled by user.\n• Profile: ${profileName ?: "Active"}\n• Processed: $completed / $total\n• Updated: $updated entries"
+                expanded = "Metadata sync was canceled by user.\n• Profile: ${profileName ?: "Active"}\n• Processed: $completed / $total\n• Updated: $updated entries"
             } else if (total == 0) {
-                title = "${prefix}Books Sync"
+                title = "$prefix$jobName"
                 content = if (lastError != null) lastError else "All book entries are already up to date"
                 expanded = if (lastError != null) lastError else "All book and novel entries already have covers and details."
             } else if (failed == 0) {
-                title = "${prefix}Books Sync Completed"
+                title = "$prefix$jobName completed"
                 content = "Updated $updated entries with covers & details"
                 expanded = "Successfully synced $total entries for ${profileName ?: "profile"} from Google Books & Open Library!\n• Updated: $updated entries with high-res covers, pages & descriptions"
             } else {
-                title = "${prefix}Books Sync Finished"
+                title = "$prefix$jobName finished"
                 content = "$updated updated, $failed failed"
                 expanded = "Sync finished for ${profileName ?: "profile"} with issues:\n• Updated: $updated entries\n• Failed: $failed entries${if (!lastError.isNullOrBlank()) "\n• Note: $lastError" else ""}"
             }
@@ -667,37 +568,6 @@ object NotificationHelper {
         } catch (_: Exception) {}
     }
 
-    fun showTachiyomiResolveProgress(
-        context: Context,
-        completed: Int,
-        total: Int,
-        currentTitle: String,
-        profileName: String? = null
-    ) {
-        if (!hasNotificationPermission(context)) return
-        if (com.lx.tracklist.data.remote.SyncForegroundService.isAnySyncRunning()) return
-
-        try {
-            val pendingIntent = getMainActivityPendingIntent(context)
-            val prefix = if (!profileName.isNullOrBlank()) "[$profileName] " else ""
-            val text = if (currentTitle.isNotBlank()) "Resolving: $currentTitle" else "Matching titles across databases..."
-
-            val builder = NotificationCompat.Builder(context, CHANNEL_TACHIYOMI_RESOLVE)
-                .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("${prefix}Resolving IDs ($completed/$total)")
-                .setContentText(text)
-                .setProgress(total, completed, false)
-                .setOngoing(true)
-                .setOnlyAlertOnce(true)
-                .setContentIntent(pendingIntent)
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-
-            getLargeIcon(context)?.let { builder.setLargeIcon(it) }
-
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_TACHIYOMI, builder.build())
-        } catch (_: Exception) {}
-    }
-
     fun showTachiyomiResolveComplete(
         context: Context,
         completed: Int,
@@ -709,25 +579,27 @@ object NotificationHelper {
         isCancelled: Boolean,
         profileName: String? = null
     ) {
+        val prefix = if (!profileName.isNullOrBlank()) "[$profileName] " else ""
+        val jobName = SyncJob.RESOLVE_IDS.displayName
+        onCompleteNotificationForTest?.invoke("$prefix$jobName${if (isCancelled) " canceled" else ""}", isCancelled)
         if (!hasNotificationPermission(context)) return
 
         try {
             val pendingIntent = getMainActivityPendingIntent(context)
-            val prefix = if (!profileName.isNullOrBlank()) "[$profileName] " else ""
             val title: String
             val content: String
             val expanded: String
 
             if (isCancelled) {
-                title = "${prefix}ID Resolution Cancelled"
+                title = "$prefix$jobName canceled"
                 content = "$completed / $total processed ($resolved linked)"
-                expanded = "ID resolution was cancelled by user.\n• Processed: $completed / $total\n• Linked: $resolved\n• Skipped: $skipped"
+                expanded = "ID resolution was canceled by user.\n• Processed: $completed / $total\n• Linked: $resolved\n• Skipped: $skipped"
             } else if (total == 0) {
-                title = "${prefix}ID Resolution"
+                title = "$prefix$jobName"
                 content = "No entries needed ID resolution"
                 expanded = "All selected or library entries already have official external IDs linked."
             } else {
-                title = "${prefix}ID Resolution Finished"
+                title = "$prefix$jobName finished"
                 content = "$resolved linked, $skipped skipped${if (failed > 0) ", $failed failed" else ""}"
                 val reportLine = if (!reportPath.isNullOrBlank()) "\n• Report saved: $reportPath" else ""
                 expanded = "Resolution summary for ${profileName ?: "profile"}:\n• Processed: $completed / $total\n• Successfully Linked: $resolved\n• Skipped (No Exact Match): $skipped${if (failed > 0) "\n• Errors: $failed" else ""}$reportLine"
@@ -747,6 +619,55 @@ object NotificationHelper {
             getLargeIcon(context)?.let { builder.setLargeIcon(it) }
 
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_TACHIYOMI, builder.build())
+        } catch (_: Exception) {}
+    }
+
+    fun showMalAccountSyncComplete(
+        context: Context,
+        totalCount: Int,
+        summaryMessage: String? = null,
+        errorMessage: String? = null,
+        isCancelled: Boolean = false,
+        profileName: String? = null
+    ) {
+        val prefix = if (!profileName.isNullOrBlank()) "[$profileName] " else ""
+        val jobName = SyncJob.MAL_ACCOUNT.displayName
+        onCompleteNotificationForTest?.invoke("$prefix$jobName${if (isCancelled) " canceled" else ""}", isCancelled)
+        if (!hasNotificationPermission(context)) return
+
+        try {
+            val pendingIntent = getMainActivityPendingIntent(context)
+            val title: String
+            val content: String
+            when {
+                isCancelled -> {
+                    title = "$prefix$jobName canceled"
+                    content = summaryMessage ?: "MyAnimeList sync was canceled by user."
+                }
+                !errorMessage.isNullOrBlank() -> {
+                    title = "$prefix$jobName failed"
+                    content = errorMessage
+                }
+                else -> {
+                    title = "$prefix$jobName completed"
+                    content = summaryMessage ?: "Synced $totalCount entries from MyAnimeList"
+                }
+            }
+
+            val builder = NotificationCompat.Builder(context, CHANNEL_MAL_ACCOUNT)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(title)
+                .setContentText(content)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(content))
+                .setProgress(0, 0, false)
+                .setOngoing(false)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+
+            getLargeIcon(context)?.let { builder.setLargeIcon(it) }
+
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_MAL_ACCOUNT, builder.build())
         } catch (_: Exception) {}
     }
 }

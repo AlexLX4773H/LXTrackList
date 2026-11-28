@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.collection.LruCache
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.AnnotatedString
@@ -15,16 +16,17 @@ import com.lx.tracklist.data.remote.ITunesApiClient
 import com.lx.tracklist.data.remote.KitsuApiClient
 import com.lx.tracklist.data.remote.MusicBrainzApiClient
 import com.lx.tracklist.data.remote.MusicMetadataManager
+import com.lx.tracklist.data.remote.TmdbDnsHelper
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.net.HttpURLConnection
-import java.net.URL
+import okhttp3.Request
 import java.net.URLDecoder
 import java.net.URLEncoder
-import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.TimeUnit
 
 object ExternalLinkHelper {
 
@@ -37,9 +39,29 @@ object ExternalLinkHelper {
         val webUrl: String?
     )
 
-    private val kitsuCache = ConcurrentHashMap<String, String>()
-    private val spotifyHintCache = ConcurrentHashMap<String, SpotifyLookupHint>()
-    private val spotifyTrackCache = ConcurrentHashMap<String, String>()
+    internal const val MAX_CACHE_ENTRIES = 200
+
+    private val helperScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val kitsuCache = LruCache<String, String>(MAX_CACHE_ENTRIES)
+    private val spotifyHintCache = LruCache<String, SpotifyLookupHint>(MAX_CACHE_ENTRIES)
+    private val spotifyTrackCache = LruCache<String, String>(MAX_CACHE_ENTRIES)
+
+    internal fun clearCachesForTest() {
+        kitsuCache.evictAll()
+        spotifyHintCache.evictAll()
+        spotifyTrackCache.evictAll()
+    }
+
+    internal fun cacheKitsuResolvedSlug(cacheKey: String, mediaType: String, resolvedSlug: String?): String? {
+        val cleanSlug = resolvedSlug?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        val url = "https://kitsu.app/$mediaType/$cleanSlug"
+        kitsuCache.put(cacheKey, url)
+        return url
+    }
+
+    internal fun getCachedKitsuUrl(cacheKey: String): String? = kitsuCache[cacheKey]
+
+    internal fun getKitsuCacheSize(): Int = kitsuCache.size()
 
     private fun encodeUrlParam(value: String): String {
         return try {
@@ -53,13 +75,15 @@ object ExternalLinkHelper {
         url: String?,
         uriHandler: UriHandler,
         context: Context,
-        clipboardManager: ClipboardManager? = null
+        clipboardManager: ClipboardManager? = null,
+        scope: CoroutineScope = helperScope
     ) {
         if (url.isNullOrBlank()) return
+        val appContext = context.applicationContext ?: context
 
         // Intercept kitsu-resolve scheme
         if (url.startsWith("kitsu-resolve://", ignoreCase = true)) {
-            resolveAndOpenKitsu(url, uriHandler, context, clipboardManager)
+            resolveAndOpenKitsu(url, uriHandler, appContext, clipboardManager, scope)
             return
         }
 
@@ -74,7 +98,7 @@ object ExternalLinkHelper {
             val target = cleanUrl.substringAfterLast('/')
             if (target.all { it.isDigit() } && target.isNotBlank()) {
                 val type = if (isAnime) "anime" else "manga"
-                resolveAndOpenKitsu("kitsu-resolve://$type?kitsuId=$target", uriHandler, context, clipboardManager)
+                resolveAndOpenKitsu("kitsu-resolve://$type?kitsuId=$target", uriHandler, appContext, clipboardManager, scope)
                 return
             }
         }
@@ -87,7 +111,7 @@ object ExternalLinkHelper {
             extractSpotifyTrackId(url)
         } else null
         if (directSpotifyTrackId != null) {
-            openSpotifyTrack(directSpotifyTrackId, uriHandler, context, clipboardManager)
+            openSpotifyTrack(directSpotifyTrackId, uriHandler, appContext, clipboardManager)
             return
         }
 
@@ -97,11 +121,11 @@ object ExternalLinkHelper {
             url.startsWith("https://open.spotify.com/search/", ignoreCase = true) ||
             url.startsWith("http://open.spotify.com/search/", ignoreCase = true)
         ) {
-            resolveAndOpenSpotify(url, uriHandler, context, clipboardManager)
+            resolveAndOpenSpotify(url, uriHandler, appContext, clipboardManager, scope)
             return
         }
 
-        openExternalUri(url, uriHandler, context, clipboardManager)
+        openExternalUri(url, uriHandler, appContext, clipboardManager)
     }
 
     private fun openExternalUri(
@@ -133,8 +157,10 @@ object ExternalLinkHelper {
         uriString: String,
         uriHandler: UriHandler,
         context: Context,
-        clipboardManager: ClipboardManager?
+        clipboardManager: ClipboardManager?,
+        scope: CoroutineScope = helperScope
     ) {
+        val appContext = context.applicationContext ?: context
         val parsedUri = Uri.parse(uriString)
         val isAnime = parsedUri.host.equals("anime", ignoreCase = true) || uriString.contains("/anime")
         val mediaType = if (isAnime) "anime" else "manga"
@@ -145,13 +171,13 @@ object ExternalLinkHelper {
         val cacheKey = "$mediaType:$malId:$title:$kitsuId"
         val cachedUrl = kitsuCache[cacheKey]
         if (!cachedUrl.isNullOrBlank()) {
-            openResolvedUri(cachedUrl, uriHandler, context, clipboardManager)
+            openResolvedUri(cachedUrl, uriHandler, appContext, clipboardManager)
             return
         }
 
-        Toast.makeText(context, "Opening on Kitsu...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(appContext, "Opening on Kitsu...", Toast.LENGTH_SHORT).show()
 
-        CoroutineScope(Dispatchers.IO).launch {
+        scope.launch {
             var resolvedSlug: String? = null
 
             // 1. If numeric kitsuId provided, lookup directly from Kitsu API
@@ -172,20 +198,17 @@ object ExternalLinkHelper {
                 resolvedSlug = KitsuApiClient.lookupSlugByTitle(cleanTitle, isAnime)
             }
 
-            // 4. Construct final URL:
-            val finalUrl = if (!resolvedSlug.isNullOrBlank()) {
-                "https://kitsu.app/$mediaType/$resolvedSlug"
-            } else {
+            // 4. Construct final URL; never cache the Google search fallback so later opens retry.
+            val cachedResolvedUrl = cacheKitsuResolvedSlug(cacheKey, mediaType, resolvedSlug)
+            val finalUrl = cachedResolvedUrl ?: run {
                 val cleanTitle = title
                     .replace(Regex("\\((TV|ONA|OVA|Movie|Special|Dub|Sub)\\)", RegexOption.IGNORE_CASE), "")
                     .trim()
                 "https://www.google.com/search?q=site:kitsu.app/$mediaType+${encodeUrlParam(cleanTitle)}"
             }
 
-            kitsuCache[cacheKey] = finalUrl
-
             withContext(Dispatchers.Main) {
-                openResolvedUri(finalUrl, uriHandler, context, clipboardManager)
+                openResolvedUri(finalUrl, uriHandler, appContext, clipboardManager)
             }
         }
     }
@@ -274,7 +297,7 @@ object ExternalLinkHelper {
         }
         list.add(
             ExternalOpenOption(
-                title = "IMDb ⭐",
+                title = "IMDb",
                 subtitle = if (!imdbId.isNullOrBlank()) "Direct title ($imdbId)" else "Search title on IMDb",
                 url = buildImdbUrl(title, imdbId),
                 color = 0xFFF5C518
@@ -282,7 +305,7 @@ object ExternalLinkHelper {
         )
         list.add(
             ExternalOpenOption(
-                title = "Rotten Tomatoes 🍅",
+                title = "Rotten Tomatoes",
                 subtitle = "Search on Rotten Tomatoes",
                 url = buildRottenTomatoesUrl(title),
                 color = 0xFFFF523B
@@ -500,7 +523,7 @@ object ExternalLinkHelper {
         // 3. Goodreads
         list.add(
             ExternalOpenOption(
-                title = "Goodreads 📚",
+                title = "Goodreads",
                 subtitle = "goodreads.com",
                 url = "https://www.goodreads.com/search?q=$encodedTitle",
                 color = 0xFFD6C097
@@ -594,6 +617,129 @@ object ExternalLinkHelper {
         }
     }
 
+    fun buildIgdbOpenUrl(
+        title: String,
+        externalId: String?,
+        externalSource: String?,
+        siteOrWebUrl: String? = null
+    ): String {
+        val cleanUrl = siteOrWebUrl?.trim()?.takeIf { it.isNotBlank() }
+        if (cleanUrl != null && cleanUrl.contains("igdb.com/games/", ignoreCase = true)) {
+            val tail = cleanUrl.substringAfter("igdb.com/games/", "")
+                .substringBefore('?')
+                .substringBefore('#')
+                .trimEnd('/')
+            if (tail.isNotEmpty() && !tail.all { it.isDigit() }) {
+                return cleanUrl
+            }
+        }
+        val cleanId = externalId?.trim()?.takeIf { it.isNotBlank() }
+        if (ExternalSources.canonical(externalSource, cleanId) == ExternalSources.IGDB &&
+            cleanId != null && !cleanId.all { it.isDigit() }
+        ) {
+            return "https://www.igdb.com/games/$cleanId"
+        }
+        val encodedTitle = safeUrlEncode(title.trim())
+        return "https://www.igdb.com/search?utf8=%E2%9C%93&q=$encodedTitle"
+    }
+
+    fun buildGamePrimaryUrl(
+        title: String,
+        externalId: String?,
+        externalSource: String?,
+        siteUrl: String? = null
+    ): String {
+        val canon = ExternalSources.canonical(externalSource, externalId)
+        return if (canon == ExternalSources.RAWG) {
+            siteUrl?.trim()?.takeIf { it.isNotBlank() } ?: "https://rawg.io/games/${externalId.orEmpty()}"
+        } else {
+            buildIgdbOpenUrl(title, externalId, externalSource, siteUrl)
+        }
+    }
+
+    fun buildMalOrBookSyncResultOpenOptions(
+        mediaType: com.lx.tracklist.data.model.MediaType,
+        title: String,
+        externalId: String?,
+        externalSource: String?,
+        directMalId: Long? = null,
+        directAniListId: Long? = null,
+        directSiteUrl: String? = null,
+        webUrl: String? = null
+    ): List<ExternalOpenOption> {
+        val canon = ExternalSources.canonical(externalSource, externalId)
+        return when {
+            mediaType == com.lx.tracklist.data.model.MediaType.ANIME -> buildAnimeOpenOptions(
+                title = title,
+                externalId = externalId,
+                externalSource = externalSource,
+                directMalId = directMalId,
+                directAniListId = directAniListId,
+                directSiteUrl = directSiteUrl,
+                webUrl = webUrl
+            )
+            mediaType == com.lx.tracklist.data.model.MediaType.MANGA ||
+                mediaType == com.lx.tracklist.data.model.MediaType.MANHWA -> buildMangaOpenOptions(
+                title = title,
+                externalId = externalId,
+                externalSource = externalSource,
+                directMalId = directMalId,
+                directAniListId = directAniListId,
+                directSiteUrl = directSiteUrl,
+                webUrl = webUrl
+            )
+            mediaType == com.lx.tracklist.data.model.MediaType.BOOK -> {
+                val isLightNovelSource = canon == ExternalSources.ANILIST ||
+                    canon == ExternalSources.MAL ||
+                    canon == ExternalSources.MANGADEX ||
+                    canon == ExternalSources.KITSU ||
+                    canon == ExternalSources.TACHIYOMI
+                if (isLightNovelSource) {
+                    buildLightNovelOpenOptions(
+                        title = title,
+                        externalId = externalId,
+                        externalSource = externalSource,
+                        directMalId = directMalId,
+                        directAniListId = directAniListId,
+                        directSiteUrl = directSiteUrl,
+                        webUrl = webUrl
+                    )
+                } else {
+                    buildBookOpenOptions(
+                        title = title,
+                        externalId = externalId,
+                        externalSource = externalSource,
+                        webUrl = webUrl
+                    )
+                }
+            }
+            mediaType == com.lx.tracklist.data.model.MediaType.MOVIE ||
+                mediaType == com.lx.tracklist.data.model.MediaType.SHOW -> {
+                if (canon == ExternalSources.TMDB && !externalId.isNullOrBlank()) {
+                    buildTmdbOpenOptions(
+                        title = title,
+                        tmdbId = externalId,
+                        isMovie = mediaType == com.lx.tracklist.data.model.MediaType.MOVIE,
+                        webUrl = webUrl
+                    )
+                } else if (canon == ExternalSources.MAL || canon == ExternalSources.ANILIST || canon == ExternalSources.KITSU) {
+                    buildAnimeOpenOptions(
+                        title = title,
+                        externalId = externalId,
+                        externalSource = externalSource,
+                        directMalId = directMalId,
+                        directAniListId = directAniListId,
+                        directSiteUrl = directSiteUrl,
+                        webUrl = webUrl
+                    )
+                } else {
+                    webUrl?.let { listOf(ExternalOpenOption("Open in Browser", it, it)) } ?: emptyList()
+                }
+            }
+            else -> webUrl?.let { listOf(ExternalOpenOption("Open in Browser", it, it)) } ?: emptyList()
+        }
+    }
+
     fun buildGameOpenOptions(
         title: String,
         externalId: String?,
@@ -603,13 +749,8 @@ object ExternalLinkHelper {
         val list = mutableListOf<ExternalOpenOption>()
         val encodedTitle = safeUrlEncode(title.trim())
 
-        // 1. IGDB
-        val igdbUrl = when {
-            externalSource.equals("IGDB", ignoreCase = true) && !externalId.isNullOrBlank() ->
-                webUrl ?: "https://www.igdb.com/games/$externalId"
-            webUrl != null && webUrl.contains("igdb.com", ignoreCase = true) -> webUrl
-            else -> "https://www.igdb.com/search?utf8=✓&q=$encodedTitle"
-        }
+        // 1. IGDB (never route by bare numeric ID — use slug URL if known, else title search)
+        val igdbUrl = buildIgdbOpenUrl(title, externalId, externalSource, webUrl)
         list.add(
             ExternalOpenOption(
                 title = "IGDB",
@@ -708,13 +849,6 @@ object ExternalLinkHelper {
         return "$a|$t"
     }
 
-    private fun <K, V> ConcurrentHashMap<K, V>.putBounded(key: K, value: V, maxSize: Int = 200) {
-        if (size >= maxSize && !containsKey(key)) {
-            clear()
-        }
-        put(key, value)
-    }
-
     private fun parseSpotifyResolveUrl(url: String): SpotifyLookupHint? {
         val queryPart = url.substringAfter('?', "")
         if (queryPart.isBlank()) return null
@@ -746,8 +880,10 @@ object ExternalLinkHelper {
         url: String,
         uriHandler: UriHandler,
         context: Context,
-        clipboardManager: ClipboardManager?
+        clipboardManager: ClipboardManager?,
+        scope: CoroutineScope = helperScope
     ) {
+        val appContext = context.applicationContext ?: context
         val hintFromResolve = if (url.startsWith("spotify-resolve://", ignoreCase = true)) {
             parseSpotifyResolveUrl(url)
         } else null
@@ -775,29 +911,29 @@ object ExternalLinkHelper {
         }
 
         if (query.isBlank() && hint == null) {
-            openExternalUri(url, uriHandler, context, clipboardManager)
+            openExternalUri(url, uriHandler, appContext, clipboardManager)
             return
         }
 
         val cacheKey = buildSpotifyCacheKey(hint?.title ?: query, hint?.artist)
         val cachedTrackId = spotifyTrackCache[cacheKey]
         if (cachedTrackId != null) {
-            openSpotifyTrack(cachedTrackId, uriHandler, context, clipboardManager)
+            openSpotifyTrack(cachedTrackId, uriHandler, appContext, clipboardManager)
             return
         }
 
-        Toast.makeText(context, "Finding Spotify track...", Toast.LENGTH_SHORT).show()
+        Toast.makeText(appContext, "Finding Spotify track...", Toast.LENGTH_SHORT).show()
 
-        CoroutineScope(Dispatchers.IO).launch {
+        scope.launch {
             val resolvedTrackId = resolveSpotifyTrackId(hint, query)
             if (resolvedTrackId != null) {
-                spotifyTrackCache.putBounded(cacheKey, resolvedTrackId)
+                spotifyTrackCache.put(cacheKey, resolvedTrackId)
             }
             withContext(Dispatchers.Main) {
                 if (resolvedTrackId != null) {
-                    openSpotifyTrack(resolvedTrackId, uriHandler, context, clipboardManager)
+                    openSpotifyTrack(resolvedTrackId, uriHandler, appContext, clipboardManager)
                 } else {
-                    openSpotifySearchFallback(query, uriHandler, context, clipboardManager)
+                    openSpotifySearchFallback(query, uriHandler, appContext, clipboardManager)
                 }
             }
         }
@@ -892,35 +1028,37 @@ object ExternalLinkHelper {
     private fun httpGetString(
         urlStr: String,
         timeoutMs: Int = 4500,
-        userAgent: String = "LXTrackList/1.0",
+        userAgent: String = TmdbDnsHelper.USER_AGENT,
         maxChars: Int = 262144
     ): String? {
-        var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(urlStr).openConnection() as? HttpURLConnection) ?: return null
-            conn.requestMethod = "GET"
-            conn.connectTimeout = timeoutMs
-            conn.readTimeout = timeoutMs
-            conn.instanceFollowRedirects = true
-            conn.setRequestProperty("User-Agent", userAgent)
-            conn.setRequestProperty("Accept", "application/json,text/html,*/*")
-            if (conn.responseCode !in 200..299) return null
-            conn.inputStream.bufferedReader().use { reader ->
-                val buffer = CharArray(8192)
-                val sb = StringBuilder()
-                var total = 0
-                while (total < maxChars) {
-                    val read = reader.read(buffer)
-                    if (read <= 0) break
-                    sb.append(buffer, 0, minOf(read, maxChars - total))
-                    total += read
+            val client = TmdbDnsHelper.newClientBuilder()
+                .connectTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+                .readTimeout(timeoutMs.toLong(), TimeUnit.MILLISECONDS)
+                .build()
+            val request = Request.Builder()
+                .url(urlStr)
+                .header("User-Agent", userAgent)
+                .header("Accept", "application/json,text/html,*/*")
+                .build()
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return null
+                val reader = response.body?.charStream() ?: return null
+                reader.use {
+                    val buffer = CharArray(8192)
+                    val sb = StringBuilder()
+                    var total = 0
+                    while (total < maxChars) {
+                        val read = it.read(buffer)
+                        if (read <= 0) break
+                        sb.append(buffer, 0, minOf(read, maxChars - total))
+                        total += read
+                    }
+                    sb.toString()
                 }
-                sb.toString()
             }
         } catch (_: Exception) {
             null
-        } finally {
-            conn?.disconnect()
         }
     }
 
@@ -992,7 +1130,7 @@ object ExternalLinkHelper {
         }
         list.add(
             ExternalOpenOption(
-                title = "MusicBrainz 🎵",
+                title = "MusicBrainz",
                 subtitle = "musicbrainz.org",
                 url = mbUrl,
                 color = 0xFFBA478F
@@ -1006,7 +1144,7 @@ object ExternalLinkHelper {
         }
         list.add(
             ExternalOpenOption(
-                title = "Apple Music 🍎",
+                title = "Apple Music",
                 subtitle = "music.apple.com",
                 url = appleMusicUrl,
                 color = 0xFFFC3C44
@@ -1028,15 +1166,15 @@ object ExternalLinkHelper {
                 externalSource = externalSource?.trim()?.takeIf { it.isNotBlank() },
                 webUrl = webUrl?.trim()?.takeIf { it.isNotBlank() }
             )
-            spotifyHintCache.putBounded(spotifySearchUrl, hint)
+            spotifyHintCache.put(spotifySearchUrl, hint)
             if (query.isNotBlank()) {
-                spotifyHintCache.putBounded(query.lowercase(), hint)
+                spotifyHintCache.put(query.lowercase(), hint)
             }
             spotifySearchUrl
         }
         list.add(
             ExternalOpenOption(
-                title = "Spotify 🎧",
+                title = "Spotify",
                 subtitle = if (knownTrackId != null) "open.spotify.com/track" else "open.spotify.com",
                 url = spotifyUrl,
                 color = 0xFF1DB954
@@ -1046,7 +1184,7 @@ object ExternalLinkHelper {
         // 4. YouTube Music
         list.add(
             ExternalOpenOption(
-                title = "YouTube Music ▶️",
+                title = "YouTube Music",
                 subtitle = "music.youtube.com",
                 url = "https://music.youtube.com/search?q=$encodedQuery",
                 color = 0xFFFF0000

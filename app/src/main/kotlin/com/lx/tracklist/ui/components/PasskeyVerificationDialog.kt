@@ -21,7 +21,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -46,6 +45,7 @@ import com.lx.tracklist.ui.theme.LXBackgroundBlack
 import com.lx.tracklist.ui.theme.LXBorder
 import com.lx.tracklist.ui.theme.LXErrorRed
 import com.lx.tracklist.ui.theme.LXPrimaryGreen
+import com.lx.tracklist.ui.theme.LXSurfaceBlack
 import com.lx.tracklist.ui.theme.LXSurfaceElevated
 import com.lx.tracklist.ui.theme.LXTextPrimary
 import com.lx.tracklist.ui.theme.LXTextSecondary
@@ -61,6 +61,8 @@ fun PasskeyVerificationDialog(
     dismissButtonText: String = "Cancel",
     onSecondaryAction: (() -> Unit)? = null,
     secondaryActionText: String? = null,
+    properties: androidx.compose.ui.window.DialogProperties = androidx.compose.ui.window.DialogProperties(),
+    onExplicitDismiss: (() -> Unit)? = null,
     onSuccess: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -130,8 +132,9 @@ fun PasskeyVerificationDialog(
         errorMessage = null
     }
 
-    AlertDialog(
+    LXDialog(
         onDismissRequest = onDismiss,
+        properties = properties,
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -216,15 +219,14 @@ fun PasskeyVerificationDialog(
                         Text(
                             text = "Cooldown active: try again in ${cooldownSecondsRemaining}s",
                             color = LXErrorRed,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
+                            style = MaterialTheme.typography.labelLarge
                         )
                     }
                 } else if (errorMessage != null) {
                     Text(
                         text = errorMessage ?: "",
                         color = LXErrorRed,
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         textAlign = TextAlign.Center
                     )
                 } else if (!isCompactHeight) {
@@ -262,8 +264,7 @@ fun PasskeyVerificationDialog(
                                         ) {
                                             Text(
                                                 text = "CLEAR",
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
+                                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                                 color = if (!isCooldownActive && enteredDigits.isNotEmpty()) LXTextSecondary else LXTextSecondary.copy(alpha = 0.3f)
                                             )
                                         }
@@ -291,7 +292,7 @@ fun PasskeyVerificationDialog(
                                             modifier = Modifier
                                                 .size(keySize)
                                                 .clip(CircleShape)
-                                                .background(if (isCooldownActive) LXBackgroundBlack.copy(alpha = 0.4f) else LXSurfaceElevated)
+                                                .background(if (isCooldownActive) LXBackgroundBlack.copy(alpha = 0.4f) else LXSurfaceBlack)
                                                 .border(1.dp, if (isCooldownActive) LXBorder.copy(alpha = 0.3f) else LXBorder, CircleShape)
                                                 .clickable(enabled = !isCooldownActive) {
                                                     handleDigitPress(key)
@@ -321,12 +322,10 @@ fun PasskeyVerificationDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            TextButton(onClick = onExplicitDismiss ?: onDismiss) {
                 Text(dismissButtonText, color = LXTextSecondary)
             }
-        },
-        containerColor = LXBackgroundBlack,
-        shape = RoundedCornerShape(16.dp)
+        }
     )
 }
 

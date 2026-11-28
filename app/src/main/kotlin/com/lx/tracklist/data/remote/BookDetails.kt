@@ -5,6 +5,7 @@ import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaStatus
 import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.data.model.TrackingUnit
+import com.lx.tracklist.ui.search.OriginalLanguageRegistry
 
 data class BookDetails(
     val id: String,
@@ -87,14 +88,14 @@ data class BookDetails(
             synopsis = buildDescriptionWithMetadata(), // Author, ISBN, Publisher appended to description
             isAiring = false,
             externalScore = averageScore,
-            externalScoreSource = sourceProvider,
+            externalScoreSource = if (averageScore != null) (scoreSource ?: ExternalSources.canonical(sourceProvider) ?: sourceProvider) else null,
             type = if (isNovelOrLN) "Light Novel" else "Book",
             sourceProvider = sourceProvider,
             url = infoUrl,
             totalPages = pageCount?.takeIf { it > 0 },
             isbn = primaryIsbn,
             authors = authorString.takeIf { it.isNotBlank() },
-            originalLanguage = language
+            originalLanguage = OriginalLanguageRegistry.normalizeToIso6391(language)
         )
     }
 
@@ -117,6 +118,7 @@ data class BookDetails(
             userId = userId,
             title = title,
             alternateTitle = subtitle,
+            creator = authorString.takeIf { it.isNotBlank() },
             mediaType = MediaType.BOOK,
             status = status,
             customCategory = customCategory,
@@ -124,7 +126,7 @@ data class BookDetails(
             externalId = id,
             externalSource = sourceProvider,
             externalScore = averageScore,
-            externalScoreSource = sourceProvider,
+            externalScoreSource = if (averageScore != null) (scoreSource ?: ExternalSources.canonical(sourceProvider) ?: sourceProvider) else null,
             coverImageUri = coverUrl,
             totalPages = pageCount ?: 0,
             totalVolumes = totalVolumes ?: 0,
@@ -134,23 +136,11 @@ data class BookDetails(
             description = buildDescriptionWithMetadata(),
             airedStartDate = publishEpoch,
             airedEndDate = publishEpoch,
+            originalLanguage = OriginalLanguageRegistry.normalizeToIso6391(language),
             isAiring = false
         )
     }
 
-    private fun parsePublishDateEpoch(dateStr: String?): Long? {
-        if (dateStr.isNullOrBlank()) return null
-        return try {
-            val parts = dateStr.split("-")
-            val cal = java.util.Calendar.getInstance()
-            cal.clear()
-            val year = parts.getOrNull(0)?.toIntOrNull() ?: return null
-            val month = parts.getOrNull(1)?.toIntOrNull()?.minus(1) ?: 0
-            val day = parts.getOrNull(2)?.toIntOrNull() ?: 1
-            cal.set(year, month, day)
-            cal.timeInMillis
-        } catch (_: Exception) {
-            null
-        }
-    }
+    private fun parsePublishDateEpoch(dateStr: String?): Long? =
+        com.lx.tracklist.util.DateFormats.parseFlexibleDateOnly(dateStr)
 }

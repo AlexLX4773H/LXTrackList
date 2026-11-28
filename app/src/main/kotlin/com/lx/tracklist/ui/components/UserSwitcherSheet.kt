@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -142,38 +141,22 @@ fun UserSwitcherSheet(
 
     // Delete Profile Confirmation Dialog
     if (userToDelete != null) {
-        AlertDialog(
-            onDismissRequest = { userToDelete = null },
-            title = { Text("Delete Profile?", color = LXTextPrimary, fontWeight = FontWeight.Bold) },
-            text = {
-                Text(
-                    "Are you sure you want to delete profile \"${userToDelete?.name}\"? All their tracked media will also be removed.",
-                    color = LXTextSecondary
-                )
+        LXConfirmDialog(
+            title = "Delete Profile?",
+            message = "Are you sure you want to delete profile \"${userToDelete?.name}\"? All their tracked media will also be removed.",
+            confirmText = "Delete",
+            onConfirm = {
+                userToDelete?.let { onDeleteUser(it) }
+                userToDelete = null
             },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        userToDelete?.let { onDeleteUser(it) }
-                        userToDelete = null
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = LXErrorRed)
-                ) {
-                    Text("Delete", color = Color.White)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { userToDelete = null }) {
-                    Text("Cancel", color = LXTextSecondary)
-                }
-            },
-            containerColor = LXSurfaceElevated
+            onDismiss = { userToDelete = null },
+            destructive = true
         )
     }
 
     // Edit Profile Dialog
     if (userToEdit != null) {
-        AlertDialog(
+        LXDialog(
             onDismissRequest = { userToEdit = null },
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -222,9 +205,8 @@ fun UserSwitcherSheet(
                             } else {
                                 Text(
                                     text = editUserName.take(1).uppercase().ifBlank { "?" },
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 24.sp,
-                                    color = if (isColorDark(color)) Color.White else Color.Black
+                                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = com.lx.tracklist.ui.theme.contrastTextOn(color)
                                 )
                             }
                         }
@@ -241,12 +223,12 @@ fun UserSwitcherSheet(
                             ) {
                                 Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (!editAvatarUri.isNullOrBlank()) "Change Photo" else "Choose Photo", fontSize = 12.sp)
+                                Text(if (!editAvatarUri.isNullOrBlank()) "Change Photo" else "Choose Photo", style = MaterialTheme.typography.bodySmall)
                             }
 
                             if (!editAvatarUri.isNullOrBlank()) {
                                 TextButton(onClick = { editAvatarUri = null }) {
-                                    Text("Remove Photo", color = LXErrorRed, fontSize = 11.sp)
+                                    Text("Remove Photo", color = LXErrorRed, style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                         }
@@ -282,7 +264,7 @@ fun UserSwitcherSheet(
                                     .background(color)
                                     .border(
                                         width = if (isChosen) 3.dp else 1.dp,
-                                        color = if (isChosen) Color.White else Color.Transparent,
+                                        color = if (isChosen) LXTextPrimary else Color.Transparent,
                                         shape = CircleShape
                                     )
                                     .clickable { editAvatarColor = hex },
@@ -292,7 +274,7 @@ fun UserSwitcherSheet(
                                     Icon(
                                         imageVector = Icons.Default.Check,
                                         contentDescription = null,
-                                        tint = if (isColorDark(color)) Color.White else Color.Black,
+                                        tint = com.lx.tracklist.ui.theme.contrastTextOn(color),
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -311,7 +293,7 @@ fun UserSwitcherSheet(
                                         .background(color)
                                         .border(
                                             width = if (isChosen) 3.dp else 1.dp,
-                                            color = if (isChosen) Color.White else Color.Transparent,
+                                            color = if (isChosen) LXTextPrimary else Color.Transparent,
                                             shape = CircleShape
                                         )
                                         .clickable {
@@ -327,7 +309,7 @@ fun UserSwitcherSheet(
                                         Icon(
                                             imageVector = Icons.Default.Check,
                                             contentDescription = null,
-                                            tint = if (isColorDark(color)) Color.White else Color.Black,
+                                            tint = com.lx.tracklist.ui.theme.contrastTextOn(color),
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -378,7 +360,7 @@ fun UserSwitcherSheet(
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen, contentColor = LXBackgroundBlack),
-                    shape = RoundedCornerShape(8.dp)
+                    shape = RoundedCornerShape(10.dp)
                 ) {
                     Text("Save Changes", fontWeight = FontWeight.Bold)
                 }
@@ -390,8 +372,7 @@ fun UserSwitcherSheet(
                 }) {
                     Text("Cancel", color = LXTextSecondary)
                 }
-            },
-            containerColor = LXSurfaceElevated
+            }
         )
     }
 
@@ -513,9 +494,8 @@ fun UserSwitcherSheet(
                             } else {
                                 Text(
                                     text = newUserName.take(1).uppercase().ifBlank { "?" },
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 22.sp,
-                                    color = if (isColorDark(color)) Color.White else Color.Black
+                                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = com.lx.tracklist.ui.theme.contrastTextOn(color)
                                 )
                             }
                         }
@@ -532,12 +512,12 @@ fun UserSwitcherSheet(
                             ) {
                                 Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text(if (!newAvatarUri.isNullOrBlank()) "Change Photo" else "Choose Photo", fontSize = 12.sp)
+                                Text(if (!newAvatarUri.isNullOrBlank()) "Change Photo" else "Choose Photo", style = MaterialTheme.typography.bodySmall)
                             }
 
                             if (!newAvatarUri.isNullOrBlank()) {
                                 TextButton(onClick = { newAvatarUri = null }) {
-                                    Text("Remove Photo", color = LXErrorRed, fontSize = 11.sp)
+                                    Text("Remove Photo", color = LXErrorRed, style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                         }
@@ -574,7 +554,7 @@ fun UserSwitcherSheet(
                                     .background(color)
                                     .border(
                                         width = if (isChosen) 3.dp else 1.dp,
-                                        color = if (isChosen) Color.White else Color.Transparent,
+                                        color = if (isChosen) LXTextPrimary else Color.Transparent,
                                         shape = CircleShape
                                     )
                                     .clickable { selectedColor = hex },
@@ -584,7 +564,7 @@ fun UserSwitcherSheet(
                                     Icon(
                                         imageVector = Icons.Default.Check,
                                         contentDescription = null,
-                                        tint = if (isColorDark(color)) Color.White else Color.Black,
+                                        tint = com.lx.tracklist.ui.theme.contrastTextOn(color),
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -603,7 +583,7 @@ fun UserSwitcherSheet(
                                         .background(color)
                                         .border(
                                             width = if (isChosen) 3.dp else 1.dp,
-                                            color = if (isChosen) Color.White else Color.Transparent,
+                                            color = if (isChosen) LXTextPrimary else Color.Transparent,
                                             shape = CircleShape
                                         )
                                         .clickable {
@@ -619,7 +599,7 @@ fun UserSwitcherSheet(
                                         Icon(
                                             imageVector = Icons.Default.Check,
                                             contentDescription = null,
-                                            tint = if (isColorDark(color)) Color.White else Color.Black,
+                                            tint = com.lx.tracklist.ui.theme.contrastTextOn(color),
                                             modifier = Modifier.size(16.dp)
                                         )
                                     }
@@ -659,7 +639,7 @@ fun UserSwitcherSheet(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Protect with 4-Digit Passkey", style = MaterialTheme.typography.labelMedium, color = LXTextPrimary)
-                            Text("Requires passkey when switching to this profile", style = MaterialTheme.typography.bodySmall, color = LXTextSecondary, fontSize = 11.sp)
+                            Text("Requires passkey when switching to this profile", style = MaterialTheme.typography.labelMedium, color = LXTextSecondary)
                         }
                         androidx.compose.material3.Switch(
                             checked = isProtectWithPasskey,
@@ -683,7 +663,7 @@ fun UserSwitcherSheet(
                                 val digits = input.filter { it.isDigit() }.take(4)
                                 newPasskey = digits
                             },
-                            placeholder = { Text("4-digit PIN (e.g. 1234)", color = LXTextSecondary) },
+                            placeholder = { Text("4-digit passkey (e.g. 1234)", color = LXTextSecondary) },
                             singleLine = true,
                             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
                                 keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword
@@ -699,9 +679,9 @@ fun UserSwitcherSheet(
                             ),
                             supportingText = {
                                 if (newPasskey.isNotEmpty() && newPasskey.length < 4) {
-                                    Text("${newPasskey.length}/4 digits entered", color = LXErrorRed, fontSize = 11.sp)
+                                    Text("${newPasskey.length}/4 digits entered", color = LXErrorRed, style = MaterialTheme.typography.labelMedium)
                                 } else if (newPasskey.length == 4) {
-                                    Text("4-digit passkey set", color = LXPrimaryGreen, fontSize = 11.sp)
+                                    Text("4-digit passkey set", color = LXPrimaryGreen, style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                         )
@@ -805,9 +785,8 @@ fun UserSwitcherSheet(
                                 } else {
                                     Text(
                                         text = user.name.take(1).uppercase(),
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 16.sp,
-                                        color = if (isColorDark(avatarColor)) Color.White else Color.Black
+                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = com.lx.tracklist.ui.theme.contrastTextOn(avatarColor)
                                     )
                                 }
                             }
@@ -833,9 +812,9 @@ fun UserSwitcherSheet(
                                     }
                                 }
                                 if (isActive) {
-                                    Text("Active Profile", fontSize = 11.sp, color = LXPrimaryGreen)
+                                    Text("Active Profile", style = MaterialTheme.typography.labelMedium, color = LXPrimaryGreen)
                                 } else if (!user.passKey.isNullOrBlank()) {
-                                    Text("Passkey Protected", fontSize = 11.sp, color = LXTextSecondary)
+                                    Text("Passkey Protected", style = MaterialTheme.typography.labelMedium, color = LXTextSecondary)
                                 }
                             }
                         }
@@ -927,7 +906,7 @@ private fun CustomAvatarColorDialog(
         mutableStateOf(hex)
     }
 
-    AlertDialog(
+    LXDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier.fillMaxWidth(0.92f),
@@ -974,17 +953,15 @@ private fun CustomAvatarColorDialog(
                     containerColor = LXPrimaryGreen,
                     contentColor = LXBackgroundBlack
                 ),
-                shape = RoundedCornerShape(8.dp)
-            ) {
-                Text("Select Color", fontWeight = FontWeight.Bold)
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Select Color", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel", color = LXTextSecondary)
+                }
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = LXTextSecondary)
-            }
-        },
-        containerColor = LXSurfaceElevated,
-        shape = RoundedCornerShape(16.dp)
-    )
+        )
 }

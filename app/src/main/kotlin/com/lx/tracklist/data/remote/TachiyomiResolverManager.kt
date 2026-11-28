@@ -23,14 +23,17 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 import java.io.File
 import java.io.FileOutputStream
 import java.text.Normalizer
@@ -94,13 +97,16 @@ data class FailedItemReport(
 object TachiyomiResolverManager {
 
     private const val TAG = "TachiyomiResolver"
-    private const val RATE_LIMIT_DELAY_MS = 450L
     private val gson: Gson = GsonBuilder().setPrettyPrinting().create()
 
     private val _resolveState = MutableStateFlow(TachiyomiResolveProgress())
     val resolveState: StateFlow<TachiyomiResolveProgress> = _resolveState.asStateFlow()
 
+    private val _lastResult = MutableStateFlow<SyncResult?>(null)
+    val lastResult: StateFlow<SyncResult?> = _lastResult.asStateFlow()
+
     private var resolveJob: Job? = null
+    private val cancelNotified = AtomicBoolean(false)
     private val scope = CoroutineScope(Dispatchers.IO)
 
     fun isEligibleTachiyomiEntry(entry: MediaEntry): Boolean {
@@ -402,61 +408,72 @@ object TachiyomiResolverManager {
         val profileId = targetProfileId ?: repository.activeUser.value.id
         val profileName = targetProfileName ?: repository.activeUser.value.name
 
-        if (_resolveState.value.isRunning) {
-            if (_resolveState.value.profileId == profileId) {
-                return
-            } else {
-                cancelResolution(context)
+        synchronized(this) {
+            if (_resolveState.value.isRunning) {
+                if (_resolveState.value.profileId == profileId) {
+                    return
+                } else {
+                    cancelResolution(context)
+                }
             }
-        }
-
-        resolveJob = scope.launch {
-            SyncForegroundService.start(context)
-            NotificationHelper.initNotificationChannels(context)
-
-            val allEntries = repository.getAllEntriesForUserSync(profileId)
-            val pool = if (targetEntryIds != null) {
-                allEntries.filter { targetEntryIds.contains(it.id) }
-            } else {
-                allEntries
-            }
-
-            val (eligible, preSkippedReports) = partitionResolutionEntries(pool, hasTargetSelection = targetEntryIds != null)
-            val total = eligible.size + preSkippedReports.size
-
-            val resolvedItems = mutableListOf<ResolvedItemReport>()
-            val skippedItems = mutableListOf<SkippedItemReport>().apply {
-                addAll(preSkippedReports)
-            }
-            val failedItems = mutableListOf<FailedItemReport>()
-
+            cancelNotified.set(false)
             _resolveState.value = TachiyomiResolveProgress(
                 isRunning = true,
                 profileId = profileId,
                 profileName = profileName,
-                totalCount = total,
-                completedCount = preSkippedReports.size,
-                pendingCount = eligible.size,
-                skippedCount = preSkippedReports.size,
-                statusMessage = if (total > 0) "Starting ID resolution ($total items)..." else "No entries found."
+                statusMessage = "Scanning library for ID resolution..."
             )
+        }
 
-            if (total == 0) {
-                _resolveState.update { it.copy(isRunning = false, isCompleted = true, statusMessage = "No entries needed ID resolution.") }
-                NotificationHelper.showTachiyomiResolveComplete(
-                    context = context,
-                    completed = 0,
-                    total = 0,
-                    resolved = 0,
-                    skipped = 0,
-                    failed = 0,
-                    reportPath = null,
-                    isCancelled = false,
-                    profileName = profileName
-                )
-                SyncForegroundService.checkAndStop(context)
-                return@launch
-            }
+        resolveJob = scope.launch {
+            SyncForegroundService.start(context, profileName)
+            NotificationHelper.initNotificationChannels(context)
+            try {
+                val allEntries = repository.getAllEntriesForUserSync(profileId)
+                val pool = if (targetEntryIds != null) {
+                    allEntries.filter { targetEntryIds.contains(it.id) }
+                } else {
+                    allEntries
+                }
+
+                val (eligible, preSkippedReports) = partitionResolutionEntries(pool, hasTargetSelection = targetEntryIds != null)
+                val total = eligible.size + preSkippedReports.size
+
+                val resolvedItems = mutableListOf<ResolvedItemReport>()
+                val skippedItems = mutableListOf<SkippedItemReport>().apply {
+                    addAll(preSkippedReports)
+                }
+                val failedItems = mutableListOf<FailedItemReport>()
+
+                _resolveState.update {
+                    it.copy(
+                        totalCount = total,
+                        completedCount = preSkippedReports.size,
+                        pendingCount = eligible.size,
+                        skippedCount = preSkippedReports.size,
+                        statusMessage = if (total > 0) "Starting ID resolution ($total items)..." else "No entries found."
+                    )
+                }
+
+                if (total == 0) {
+                    _resolveState.update { it.copy(isRunning = false, isCompleted = true, statusMessage = "No entries needed ID resolution.") }
+                    _lastResult.value = SyncJobReadiness.buildSyncResult(
+                        skipped = preSkippedReports.size,
+                        emptyOrInfoMessage = "No entries needed ID resolution."
+                    )
+                    NotificationHelper.showTachiyomiResolveComplete(
+                        context = context,
+                        completed = 0,
+                        total = 0,
+                        resolved = 0,
+                        skipped = 0,
+                        failed = 0,
+                        reportPath = null,
+                        isCancelled = false,
+                        profileName = profileName
+                    )
+                    return@launch
+                }
 
             var completed = preSkippedReports.size
             var resolvedCount = 0
@@ -471,7 +488,8 @@ object TachiyomiResolverManager {
             val mutex = Mutex()
 
             var index = 0
-            while (index < eligible.size && resolveJob?.isCancelled != true) {
+            while (index < eligible.size) {
+                coroutineContext.ensureActive()
                 val batchSize = currentBatchSize.coerceIn(minBatchSize, maxBatchSize)
                 val chunk = eligible.subList(index, minOf(index + batchSize, eligible.size))
 
@@ -487,7 +505,7 @@ object TachiyomiResolverManager {
                 val chunkResults = coroutineScope {
                     chunk.map { entry ->
                         async {
-                            if (resolveJob?.isCancelled == true) return@async null
+                            coroutineContext.ensureActive()
                             try {
                                 val outcome = matchAndResolveEntry(entry, repository, context)
                                 mutex.withLock {
@@ -513,7 +531,6 @@ object TachiyomiResolverManager {
                                             currentTitle = entry.title
                                         )
                                     }
-                                    NotificationHelper.showTachiyomiResolveProgress(context, completed, total, entry.title, profileName)
                                 }
                                 Pair(entry, outcome)
                             } catch (e: CancellationException) {
@@ -542,7 +559,6 @@ object TachiyomiResolverManager {
                                             currentTitle = entry.title
                                         )
                                     }
-                                    NotificationHelper.showTachiyomiResolveProgress(context, completed, total, entry.title, profileName)
                                 }
                                 Pair(entry, failedOutcome)
                             }
@@ -580,7 +596,7 @@ object TachiyomiResolverManager {
                 }
             }
 
-            val isCancelled = resolveJob?.isCancelled == true
+            val isCancelled = !coroutineContext.isActive
 
             // Generate report in LXTrackList/data folder
             val reportPath = try {
@@ -603,47 +619,111 @@ object TachiyomiResolverManager {
                     isRunning = false,
                     isCompleted = true,
                     lastReportPath = reportPath,
-                    statusMessage = if (isCancelled) "Resolution cancelled." else "Resolution complete ($resolvedCount linked, $skippedCount skipped)."
+                    statusMessage = if (isCancelled) "Resolution canceled." else "Resolution complete ($resolvedCount linked, $skippedCount skipped)."
                 )
             }
 
-            NotificationHelper.showTachiyomiResolveComplete(
-                context = context,
-                completed = completed,
-                total = total,
-                resolved = resolvedCount,
-                skipped = skippedCount,
+            _lastResult.value = SyncJobReadiness.buildSyncResult(
+                updated = resolvedCount,
                 failed = failedCount,
-                reportPath = reportPath,
-                isCancelled = isCancelled,
-                profileName = profileName
+                skipped = skippedCount,
+                total = total,
+                emptyOrInfoMessage = if (resolvedCount == 0 && failedCount == 0 && skippedCount == 0) "No entries needed ID resolution." else null,
+                isCancelled = isCancelled
             )
-            SyncForegroundService.checkAndStop(context)
+            if (!isCancelled || cancelNotified.compareAndSet(false, true)) {
+                NotificationHelper.showTachiyomiResolveComplete(
+                    context = context,
+                    completed = completed,
+                    total = total,
+                    resolved = resolvedCount,
+                    skipped = skippedCount,
+                    failed = failedCount,
+                    reportPath = reportPath,
+                    isCancelled = isCancelled,
+                    profileName = profileName
+                )
+            }
+            } catch (e: CancellationException) {
+                val cur = _resolveState.value
+                val wasRunning = cur.isRunning
+                _resolveState.update { it.copy(isRunning = false, statusMessage = "Canceled") }
+                if (wasRunning) {
+                    _lastResult.value = SyncJobReadiness.buildSyncResult(isCancelled = true, emptyOrInfoMessage = "Resolution canceled")
+                    if (cancelNotified.compareAndSet(false, true)) {
+                        NotificationHelper.showTachiyomiResolveComplete(
+                            context = context,
+                            completed = cur.completedCount,
+                            total = cur.totalCount,
+                            resolved = cur.resolvedCount,
+                            skipped = cur.skippedCount,
+                            failed = cur.failedCount,
+                            reportPath = cur.lastReportPath,
+                            isCancelled = true,
+                            profileName = profileName
+                        )
+                    }
+                }
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "ID resolution failed", e)
+                _resolveState.update {
+                    it.copy(
+                        isRunning = false,
+                        isCompleted = true,
+                        statusMessage = "ID resolution error: ${e.message ?: "Unknown error"}"
+                    )
+                }
+                _lastResult.value = SyncResult(
+                    finishedAt = System.currentTimeMillis(),
+                    message = e.message ?: "ID resolution failed",
+                    isError = true
+                )
+            } finally {
+                SyncForegroundService.checkAndStop(context)
+            }
         }
     }
 
-    fun cancelResolution(context: Context) {
-        resolveJob?.cancel()
+    fun cancelResolution(context: Context? = null) {
+        val job = resolveJob
         resolveJob = null
         val cur = _resolveState.value
+        val wasRunning = cur.isRunning || job?.isActive == true
+        job?.cancel()
+        if (!wasRunning) return
+
+        _lastResult.value = SyncJobReadiness.buildSyncResult(
+            updated = cur.resolvedCount,
+            failed = cur.failedCount,
+            skipped = cur.skippedCount,
+            total = cur.totalCount,
+            isCancelled = true,
+            emptyOrInfoMessage = "Resolution canceled"
+        )
         _resolveState.update {
             it.copy(
                 isRunning = false,
-                statusMessage = "Cancelled"
+                statusMessage = "Canceled"
             )
         }
-        NotificationHelper.showTachiyomiResolveComplete(
-            context = context,
-            completed = cur.completedCount,
-            total = cur.totalCount,
-            resolved = cur.resolvedCount,
-            skipped = cur.skippedCount,
-            failed = cur.failedCount,
-            reportPath = cur.lastReportPath,
-            isCancelled = true,
-            profileName = cur.profileName
-        )
-        SyncForegroundService.checkAndStop(context)
+        val ctx = context ?: runCatching { com.lx.tracklist.LXApplication.instance }.getOrNull()
+        if (ctx != null) {
+            if (cancelNotified.compareAndSet(false, true)) {
+                NotificationHelper.showTachiyomiResolveComplete(
+                    context = ctx,
+                    completed = cur.completedCount,
+                    total = cur.totalCount,
+                    resolved = cur.resolvedCount,
+                    skipped = cur.skippedCount,
+                    failed = cur.failedCount,
+                    reportPath = cur.lastReportPath,
+                    isCancelled = true,
+                    profileName = cur.profileName
+                )
+            }
+            SyncForegroundService.checkAndStop(ctx)
+        }
     }
 
     private data class ResolvedJikanMatch(
@@ -1296,13 +1376,7 @@ object TachiyomiResolverManager {
             }
 
             val publishEpoch = book.publishedDate?.let { dateStr ->
-                try {
-                    when (dateStr.length) {
-                        4 -> SimpleDateFormat("yyyy", Locale.US).parse(dateStr)?.time
-                        7 -> SimpleDateFormat("yyyy-MM", Locale.US).parse(dateStr)?.time
-                        else -> SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(dateStr)?.time
-                    }
-                } catch (_: Exception) { null }
+                com.lx.tracklist.util.DateFormats.parseFlexibleDateOnly(dateStr)
             }
 
             val targetUnit = when {
@@ -1313,6 +1387,13 @@ object TachiyomiResolverManager {
             }
 
             val canonicalBookSource = ExternalSources.canonical(book.sourceProvider) ?: book.sourceProvider
+            val (pairedBookScore, pairedBookScoreSrc) = SyncJobReadiness.resolveScorePair(
+                existingScore = entry.externalScore,
+                existingScoreSource = entry.externalScoreSource,
+                incomingScore = book.averageScore,
+                incomingScoreSource = book.scoreSource ?: canonicalBookSource,
+                forceRefresh = false
+            )
             val updatedEntry = entry.copy(
                 title = entry.title,
                 alternateTitle = allAlts.joinToString("\n").takeIf { it.isNotBlank() } ?: entry.alternateTitle,
@@ -1326,13 +1407,11 @@ object TachiyomiResolverManager {
                 trackingUnit = targetUnit,
                 airedStartDate = publishEpoch ?: entry.airedStartDate,
                 airedEndDate = publishEpoch ?: entry.airedEndDate ?: entry.airedStartDate,
-                externalScore = book.averageScore ?: entry.externalScore,
-                externalScoreSource = if (book.averageScore != null) {
-                    (book.scoreSource ?: canonicalBookSource).let { ExternalSources.canonical(it) ?: it }
-                } else entry.externalScoreSource,
+                externalScore = pairedBookScore,
+                externalScoreSource = pairedBookScoreSrc,
                 description = if ((entry.description ?: entry.notes).isNullOrBlank() && !book.description.isNullOrBlank()) book.description else (entry.description ?: entry.notes),
                 tags = if (entry.tags.isNullOrBlank() && book.categories.isNotEmpty()) book.categories.joinToString(", ") else entry.tags,
-                originalLanguage = book.language ?: entry.originalLanguage,
+                originalLanguage = com.lx.tracklist.ui.search.OriginalLanguageRegistry.resolveFillIfBlank(entry.originalLanguage, book.language),
                 updatedAt = System.currentTimeMillis()
             )
 
@@ -1507,7 +1586,13 @@ object TachiyomiResolverManager {
             }
 
             val canonicalGameSource = ExternalSources.canonical(game.externalSource, game.externalId) ?: game.externalSource
-            val canonicalRatingSource = game.ratingSource?.let { ExternalSources.canonical(it) ?: it }
+            val (pairedGameScore, pairedGameScoreSrc) = SyncJobReadiness.resolveScorePair(
+                existingScore = entry.externalScore,
+                existingScoreSource = entry.externalScoreSource,
+                incomingScore = game.rating,
+                incomingScoreSource = game.ratingSource,
+                forceRefresh = false
+            )
             val updatedEntry = entry.copy(
                 title = entry.title,
                 alternateTitle = allAlts.joinToString("\n").takeIf { it.isNotBlank() } ?: entry.alternateTitle,
@@ -1521,8 +1606,8 @@ object TachiyomiResolverManager {
                     game.completionTimeMinutes ?: entry.durationMinutes
                 } else entry.durationMinutes,
                 airedStartDate = game.releaseDateMillis ?: entry.airedStartDate,
-                externalScore = game.rating ?: entry.externalScore,
-                externalScoreSource = canonicalRatingSource,
+                externalScore = pairedGameScore,
+                externalScoreSource = pairedGameScoreSrc,
                 description = if ((entry.description ?: entry.notes).isNullOrBlank() && !game.summary.isNullOrBlank()) game.buildDescriptionWithMetadata() else (entry.description ?: entry.notes),
                 tags = if (entry.tags.isNullOrBlank() && game.genres.isNotEmpty()) game.genres.joinToString(", ") else entry.tags,
                 updatedAt = System.currentTimeMillis()
@@ -1532,11 +1617,12 @@ object TachiyomiResolverManager {
 
             val titleChanged = false
 
-            val webUrl = if (game.externalSource.equals("RAWG", ignoreCase = true)) {
-                "https://rawg.io/games/${game.externalId}"
-            } else {
-                "https://www.igdb.com/games/${game.externalId}"
-            }
+            val webUrl = com.lx.tracklist.util.ExternalLinkHelper.buildGamePrimaryUrl(
+                title = game.title,
+                externalId = game.externalId,
+                externalSource = game.externalSource,
+                siteUrl = game.siteUrl
+            )
 
             return ResolutionOutcome.Success(
                 ResolvedItemReport(
@@ -1625,7 +1711,13 @@ object TachiyomiResolverManager {
         }
 
         val canonicalMatchSource = ExternalSources.canonical(matchSource, matchExternalId) ?: matchSource
-        val canonicalScoreSource = matchDetails.externalScoreSource?.let { ExternalSources.canonical(it) ?: it } ?: canonicalMatchSource
+        val (pairedMangaScore, pairedMangaScoreSrc) = SyncJobReadiness.resolveScorePair(
+            existingScore = entry.externalScore,
+            existingScoreSource = entry.externalScoreSource,
+            incomingScore = matchDetails.externalScore,
+            incomingScoreSource = matchDetails.externalScoreSource ?: canonicalMatchSource,
+            forceRefresh = false
+        )
         val updatedEntry = entry.copy(
             title = entry.title,
             alternateTitle = allAlts.joinToString("\n").takeIf { it.isNotBlank() } ?: entry.alternateTitle,
@@ -1637,12 +1729,12 @@ object TachiyomiResolverManager {
             totalVolumes = if (matchDetails.totalVolumes != null && matchDetails.totalVolumes > 0 && entry.totalVolumes == 0) matchDetails.totalVolumes else entry.totalVolumes,
             airedStartDate = matchDetails.airedStartDate ?: entry.airedStartDate,
             airedEndDate = matchDetails.airedEndDate ?: entry.airedEndDate,
-            externalScore = matchDetails.externalScore ?: entry.externalScore,
-            externalScoreSource = canonicalScoreSource,
+            externalScore = pairedMangaScore,
+            externalScoreSource = pairedMangaScoreSrc,
             tags = if (entry.tags.isNullOrBlank() && !matchDetails.tags.isNullOrBlank()) matchDetails.tags else entry.tags,
             description = finalDesc,
             isAiring = matchDetails.isAiring ?: entry.isAiring,
-            originalLanguage = matchDetails.originalLanguage ?: entry.originalLanguage,
+            originalLanguage = com.lx.tracklist.ui.search.OriginalLanguageRegistry.resolveFillIfBlank(entry.originalLanguage, matchDetails.originalLanguage),
             updatedAt = System.currentTimeMillis()
         )
 
@@ -1931,6 +2023,14 @@ object TachiyomiResolverManager {
             MediaEntry.formatSeasonEpisodes(matchDetails.seasonEpisodes) ?: entry.seasonEpisodesJson
         } else entry.seasonEpisodesJson
 
+        val (pairedTmdbScore, pairedTmdbScoreSrc) = SyncJobReadiness.resolveScorePair(
+            existingScore = entry.externalScore,
+            existingScoreSource = entry.externalScoreSource,
+            incomingScore = matchDetails.externalScore,
+            incomingScoreSource = ExternalSources.TMDB,
+            forceRefresh = false
+        )
+
         val updatedEntry = entry.copy(
             title = entry.title,
             alternateTitle = allAlts.joinToString("\n").takeIf { it.isNotBlank() } ?: entry.alternateTitle,
@@ -1941,16 +2041,24 @@ object TachiyomiResolverManager {
             durationMinutes = duration,
             episodeLengthMinutes = episodeLength,
             totalEpisodes = episodes,
+            airedEpisodes = if (!isMovie && matchDetails.airedEpisodes != null && matchDetails.airedEpisodes > 0) matchDetails.airedEpisodes else entry.airedEpisodes,
+            nextAiringEpoch = if (!isMovie) {
+                if (matchDetails.isAiring == false) null else (matchDetails.nextAiringEpoch ?: entry.nextAiringEpoch)
+            } else {
+                entry.nextAiringEpoch
+            },
             totalSeasons = seasonsCount,
             seasonEpisodesJson = seasonEpsJson,
             airedStartDate = matchDetails.airedStartDate ?: entry.airedStartDate,
             airedEndDate = matchDetails.airedEndDate ?: entry.airedEndDate,
-            externalScore = matchDetails.externalScore ?: entry.externalScore,
-            externalScoreSource = "TMDB",
+            externalScore = pairedTmdbScore,
+            externalScoreSource = pairedTmdbScoreSrc,
             tags = if (entry.tags.isNullOrBlank() && !matchDetails.tags.isNullOrBlank()) matchDetails.tags else entry.tags,
             description = if ((entry.description ?: entry.notes).isNullOrBlank() && !matchDetails.synopsis.isNullOrBlank()) matchDetails.buildDescriptionWithMetadata() else (entry.description ?: entry.notes),
             isAiring = matchDetails.isAiring ?: entry.isAiring,
-            originalLanguage = matchDetails.originalLanguage ?: entry.originalLanguage,
+            movieSeriesName = if (isMovie && !matchDetails.movieSeriesName.isNullOrBlank() && entry.movieSeriesName.isNullOrBlank()) matchDetails.movieSeriesName else entry.movieSeriesName,
+            movieSeriesNumber = if (isMovie && (matchDetails.movieSeriesNumber ?: 0) > 0 && (entry.movieSeriesNumber ?: 0) <= 0) matchDetails.movieSeriesNumber else entry.movieSeriesNumber,
+            originalLanguage = com.lx.tracklist.ui.search.OriginalLanguageRegistry.resolveFillIfBlank(entry.originalLanguage, matchDetails.originalLanguage),
             updatedAt = System.currentTimeMillis()
         )
 
@@ -2124,7 +2232,13 @@ object TachiyomiResolverManager {
         }
 
         val canonicalMatchSource = ExternalSources.canonical(matchSource, matchExternalId) ?: matchSource
-        val canonicalScoreSource = matchDetails.externalScoreSource?.let { ExternalSources.canonical(it) ?: it } ?: canonicalMatchSource
+        val (pairedAnimeScore, pairedAnimeScoreSrc) = SyncJobReadiness.resolveScorePair(
+            existingScore = entry.externalScore,
+            existingScoreSource = entry.externalScoreSource,
+            incomingScore = matchDetails.externalScore,
+            incomingScoreSource = matchDetails.externalScoreSource ?: canonicalMatchSource,
+            forceRefresh = false
+        )
         val updatedEntry = entry.copy(
             title = entry.title,
             alternateTitle = allAlts.joinToString("\n").takeIf { it.isNotBlank() } ?: entry.alternateTitle,
@@ -2137,12 +2251,12 @@ object TachiyomiResolverManager {
             episodeLengthMinutes = if (matchDetails.durationMinutes != null && matchDetails.durationMinutes > 0 && (entry.episodeLengthMinutes == null || entry.episodeLengthMinutes == 0)) matchDetails.durationMinutes else entry.episodeLengthMinutes,
             airedStartDate = matchDetails.airedStartDate ?: entry.airedStartDate,
             airedEndDate = matchDetails.airedEndDate ?: entry.airedEndDate,
-            externalScore = matchDetails.externalScore ?: entry.externalScore,
-            externalScoreSource = canonicalScoreSource,
+            externalScore = pairedAnimeScore,
+            externalScoreSource = pairedAnimeScoreSrc,
             tags = if (entry.tags.isNullOrBlank() && !matchDetails.tags.isNullOrBlank()) matchDetails.tags else entry.tags,
             description = if ((entry.description ?: entry.notes).isNullOrBlank() && !matchDetails.synopsis.isNullOrBlank()) matchDetails.synopsis else (entry.description ?: entry.notes),
             isAiring = matchDetails.isAiring ?: entry.isAiring,
-            originalLanguage = matchDetails.originalLanguage ?: entry.originalLanguage,
+            originalLanguage = com.lx.tracklist.ui.search.OriginalLanguageRegistry.resolveFillIfBlank(entry.originalLanguage, matchDetails.originalLanguage),
             updatedAt = System.currentTimeMillis()
         )
 

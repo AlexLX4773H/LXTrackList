@@ -13,6 +13,7 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
 import java.util.zip.GZIPInputStream
+import javax.xml.XMLConstants
 import javax.xml.parsers.DocumentBuilderFactory
 
 object MalXmlImporter {
@@ -31,8 +32,16 @@ object MalXmlImporter {
         }
 
         val entries = mutableListOf<MediaEntry>()
-        val factory = DocumentBuilderFactory.newInstance()
-        factory.isNamespaceAware = false
+        val factory = DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = false
+            isXIncludeAware = false
+            isExpandEntityReferences = false
+            runCatching { setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
+            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+            runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+            runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
+        }
         val builder = factory.newDocumentBuilder()
         val doc = builder.parse(stream)
 
@@ -79,24 +88,26 @@ object MalXmlImporter {
         val rewatchCount = map["my_times_watched"]?.toIntOrNull() ?: 0
         val isRewatching = map["my_rewatching"]?.trim() == "1"
         val comments = map["my_comments"]?.trim()?.takeIf { it.isNotBlank() }
-        val tags = map["my_tags"]?.trim()?.takeIf { it.isNotBlank() }
-
-        val mediaType = if (seriesType.equals("Movie", ignoreCase = true)) {
-            MediaType.MOVIE
+        val isMovie = seriesType.equals("Movie", ignoreCase = true)
+        val parsedTags = map["my_tags"]?.split(",")?.map { it.trim() }?.filter { it.isNotBlank() }.orEmpty()
+        val tags = if (isMovie && parsedTags.none { it.equals("Movie", ignoreCase = true) }) {
+            (listOf("Movie") + parsedTags).joinToString(", ")
         } else {
-            MediaType.ANIME
+            map["my_tags"]?.trim()?.takeIf { it.isNotBlank() }
         }
+        val priority = map["my_priority"]?.trim()?.takeIf { it.isNotBlank() }
+            ?.let { Priority.fromString(it) } ?: Priority.MEDIUM
 
         return MediaEntry(
             title = title,
-            mediaType = mediaType,
+            mediaType = MediaType.ANIME,
             status = status,
             score = score,
             currentEpisodes = watchedEpisodes,
             totalEpisodes = totalEpisodes,
             userComments = comments,
             tags = tags,
-            priority = Priority.MEDIUM,
+            priority = priority,
             startDate = startDate,
             finishDate = finishDate,
             airedStartDate = airedStartDate,
@@ -131,12 +142,20 @@ object MalXmlImporter {
         val rawSeriesStatus = map["manga_status"]?.trim() ?: ""
         val isPublishing = rawSeriesStatus == "1" || rawSeriesStatus.contains("Publishing", ignoreCase = true)
         val rawMangaType = map["manga_type"] ?: map["series_type"]
+        val normalizedMangaType = rawMangaType?.trim()?.lowercase(Locale.ROOT)
         val isNovel = MediaEntry.isLightNovelTypeToken(rawMangaType)
+        val mediaType = when {
+            isNovel -> MediaType.BOOK
+            normalizedMangaType == "manhwa" || normalizedMangaType == "oel" -> MediaType.MANHWA
+            else -> MediaType.MANGA
+        }
 
         val rewatchCount = map["my_times_read"]?.toIntOrNull() ?: 0
-        val isRewatching = map["my_rereadingg"]?.trim() == "1"
+        val isRewatching = (map["my_rereadingg"] ?: map["my_rereading"])?.trim() == "1"
         val comments = map["my_comments"]?.trim()?.takeIf { it.isNotBlank() }
         val tags = map["my_tags"]?.trim()?.takeIf { it.isNotBlank() }
+        val priority = map["my_priority"]?.trim()?.takeIf { it.isNotBlank() }
+            ?.let { Priority.fromString(it) } ?: Priority.MEDIUM
 
         val trackingUnit = if (isNovel) {
             TrackingUnit.CHAPTERS
@@ -150,7 +169,7 @@ object MalXmlImporter {
 
         return MediaEntry(
             title = title,
-            mediaType = if (isNovel) MediaType.BOOK else MediaType.MANGA,
+            mediaType = mediaType,
             subCategory = if (isNovel) "Light Novel" else null,
             status = status,
             score = score,
@@ -161,7 +180,7 @@ object MalXmlImporter {
             trackingUnit = trackingUnit,
             userComments = comments,
             tags = tags,
-            priority = Priority.MEDIUM,
+            priority = priority,
             startDate = startDate,
             finishDate = finishDate,
             airedStartDate = airedStartDate,

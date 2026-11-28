@@ -36,6 +36,9 @@ class MusicSyncAndLinksTest {
 
     @Test
     fun `music sync needsSync detects missing fields and force refresh`() {
+        val syncedAt = 1_750_000_000_000L
+        val oneHourLater = syncedAt + 60L * 60_000L
+        val twoDaysLater = syncedAt + 48L * 60L * 60_000L
         val completeEntry = MediaEntry(
             title = "Papercut",
             mediaType = MediaType.MUSIC,
@@ -50,16 +53,27 @@ class MusicSyncAndLinksTest {
             durationMinutes = 184,
             airedStartDate = 972370800000L,
             tags = "Rock",
-            originalLanguage = "English",
-            relatedEntriesJson = "[{\"externalId\":\"528436020\",\"title\":\"One Step Closer\"}]"
+            originalLanguage = "en",
+            relatedEntriesJson = "[{\"externalId\":\"528436020\",\"title\":\"One Step Closer\"}]",
+            lastMetadataSyncAt = syncedAt
         )
 
-        assertFalse(MusicSyncManager.needsSync(completeEntry, forceRefresh = false))
-        assertTrue(MusicSyncManager.needsSync(completeEntry, forceRefresh = true))
-        assertTrue(MusicSyncManager.needsSync(completeEntry.copy(relatedEntriesJson = null), forceRefresh = false))
-        assertTrue(MusicSyncManager.needsSync(completeEntry.copy(musicAlbumId = null), forceRefresh = false))
-        assertTrue(MusicSyncManager.needsSync(completeEntry.copy(airedStartDate = null), forceRefresh = false))
-        assertTrue(MusicSyncManager.needsSync(completeEntry.copy(tags = ""), forceRefresh = false))
+        assertFalse(MusicSyncManager.needsSync(completeEntry, forceRefresh = false, now = oneHourLater))
+        assertFalse(MusicSyncManager.needsSync(completeEntry, forceRefresh = false, now = twoDaysLater))
+        assertTrue(MusicSyncManager.needsSync(completeEntry, forceRefresh = true, now = oneHourLater))
+
+        // JOB-05: Unsynced entries need initial sync; optional fields do not re-trigger after sync
+        assertTrue(MusicSyncManager.needsSync(completeEntry.copy(lastMetadataSyncAt = null), forceRefresh = false, now = oneHourLater))
+        assertFalse(MusicSyncManager.needsSync(completeEntry.copy(relatedEntriesJson = null), forceRefresh = false, now = twoDaysLater))
+        assertFalse(MusicSyncManager.needsSync(completeEntry.copy(musicAlbumId = null), forceRefresh = false, now = twoDaysLater))
+        assertFalse(MusicSyncManager.needsSync(completeEntry.copy(airedStartDate = null), forceRefresh = false, now = twoDaysLater))
+        assertFalse(MusicSyncManager.needsSync(completeEntry.copy(tags = ""), forceRefresh = false, now = twoDaysLater))
+
+        // Essential Music fields re-sync after 24h settle window, never immediately on repeat run
+        assertFalse(MusicSyncManager.needsSync(completeEntry.copy(coverImageUri = null), forceRefresh = false, now = oneHourLater))
+        assertTrue(MusicSyncManager.needsSync(completeEntry.copy(coverImageUri = null), forceRefresh = false, now = twoDaysLater))
+        assertTrue(MusicSyncManager.needsSync(completeEntry.copy(creator = null), forceRefresh = false, now = twoDaysLater))
+        assertTrue(MusicSyncManager.needsSync(completeEntry.copy(durationMinutes = 0), forceRefresh = false, now = twoDaysLater))
     }
 
     @Test

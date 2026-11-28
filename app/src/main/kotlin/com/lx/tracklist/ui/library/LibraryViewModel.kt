@@ -26,6 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
@@ -34,52 +35,52 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
 
+/**
+ * Shared sort-label builder used across both [LibrarySortOption] and Home [SortOption] (WRD-07).
+ * Computes category-aware FND-02 repeat/time labels or neutral All-category labels.
+ */
+internal fun resolveSharedSortDisplayLabel(
+    sortKey: String,
+    defaultDisplayName: String,
+    mediaType: com.lx.tracklist.data.model.MediaType?,
+    customCategoryTitle: String? = null,
+    customCategories: List<com.lx.tracklist.data.model.CustomCategory> = emptyList()
+): String {
+    val resolvedMediaType = if (customCategoryTitle != null) {
+        customCategories.effectiveMediaTypeFor(customCategoryTitle) ?: mediaType
+    } else mediaType
+
+    return when (sortKey) {
+        "REWATCH_DESC" -> resolvedMediaType?.let { "Most ${it.repeatedLabel()}" } ?: "Most Repeated"
+        "TIME_SPENT_DESC" -> resolvedMediaType?.let { "Most Time ${it.consumeVerbPast()}" } ?: "Most Time Spent"
+        "TIME_REMAINING_DESC" -> resolvedMediaType?.let { "Most Time to ${it.consumeVerb()}" } ?: "Most Time Remaining"
+        else -> defaultDisplayName
+    }
+}
+
 enum class LibrarySortOption(val displayName: String) {
     RECENTLY_UPDATED("Recently Updated"),
-    TITLE_ASC("Title (A-Z)"),
-    TITLE_DESC("Title (Z-A)"),
+    TITLE_ASC("Title (A–Z)"),
+    TITLE_DESC("Title (Z–A)"),
     SCORE_DESC("Highest Score"),
     SCORE_ASC("Lowest Score"),
     PROGRESS_DESC("Highest Progress"),
     PROGRESS_ASC("Lowest Progress"),
-    REWATCH_DESC("Most Re-watched/Re-read"),
-    TIME_SPENT_DESC("Most Time Watched / Played / Read"),
-    TIME_REMAINING_DESC("Most Time To Watch / Play / Read");
+    REWATCH_DESC("Most Repeated"),
+    TIME_SPENT_DESC("Most Time Spent"),
+    TIME_REMAINING_DESC("Most Time Remaining");
 
     fun getDisplayLabel(
         mediaType: com.lx.tracklist.data.model.MediaType?,
         customCategoryTitle: String? = null,
         customCategories: List<com.lx.tracklist.data.model.CustomCategory> = emptyList()
-    ): String {
-        val resolvedMediaType = if (customCategoryTitle != null) {
-            customCategories.effectiveMediaTypeFor(customCategoryTitle) ?: mediaType
-        } else mediaType
-
-        return when (this) {
-            REWATCH_DESC -> when {
-                resolvedMediaType?.isListenType == true -> "Most Relistened"
-                resolvedMediaType?.isPlayType == true -> "Most Replayed"
-                resolvedMediaType?.isReadType == true -> "Most Re-read"
-                resolvedMediaType?.isWatchType == true -> "Most Re-watched"
-                else -> "Most Re-watched/Replayed"
-            }
-            TIME_SPENT_DESC -> when {
-                resolvedMediaType?.isListenType == true -> "Most Time Listened"
-                resolvedMediaType?.isPlayType == true -> "Most Time Played"
-                resolvedMediaType?.isReadType == true -> "Most Time Read"
-                resolvedMediaType?.isWatchType == true -> "Most Time Watched"
-                else -> "Most Time Watched / Played / Read"
-            }
-            TIME_REMAINING_DESC -> when {
-                resolvedMediaType?.isListenType == true -> "Most Time To Listen"
-                resolvedMediaType?.isPlayType == true -> "Most Time To Play"
-                resolvedMediaType?.isReadType == true -> "Most Time To Read"
-                resolvedMediaType?.isWatchType == true -> "Most Time To Watch"
-                else -> "Most Time To Watch / Play / Read"
-            }
-            else -> displayName
-        }
-    }
+    ): String = resolveSharedSortDisplayLabel(
+        sortKey = name,
+        defaultDisplayName = displayName,
+        mediaType = mediaType,
+        customCategoryTitle = customCategoryTitle,
+        customCategories = customCategories
+    )
 }
 
 enum class TagSelectionState {
@@ -111,6 +112,137 @@ enum class AiringFilterOption {
         AIRING_ONLY -> NYA_ONLY
         NYA_ONLY -> EXCLUDE
         EXCLUDE -> ALL
+    }
+
+    fun nextFor(category: MediaType?): AiringFilterOption =
+        if (category != null && !category.supportsOngoingAiringFilter()) {
+            when (this) {
+                ALL, AIRING_ONLY -> NYA_ONLY
+                NYA_ONLY -> EXCLUDE
+                EXCLUDE -> ALL
+            }
+        } else {
+            next()
+        }
+}
+
+internal fun MediaType.supportsOngoingAiringFilter(): Boolean =
+    this != MediaType.MOVIE && this != MediaType.GAME && this != MediaType.MUSIC
+
+internal data class AiringFilterUiCopy(
+    val title: String,
+    val subtitle: String,
+    val pillLabel: String,
+    val badgeLabel: String?
+)
+
+internal fun resolveAiringFilterCopy(
+    category: MediaType?,
+    state: AiringFilterOption
+): AiringFilterUiCopy = when (category) {
+    MediaType.ANIME, MediaType.SHOW -> when (state) {
+        AiringFilterOption.ALL -> AiringFilterUiCopy(
+            title = "Airing / Not Yet Aired",
+            subtitle = "Tap: Only Airing → Only Not Yet Aired → Finished → Off",
+            pillLabel = "",
+            badgeLabel = null
+        )
+        AiringFilterOption.AIRING_ONLY -> AiringFilterUiCopy(
+            title = "Airing / Not Yet Aired",
+            subtitle = "Showing Only Currently Airing",
+            pillLabel = "Only",
+            badgeLabel = "+Airing"
+        )
+        AiringFilterOption.NYA_ONLY -> AiringFilterUiCopy(
+            title = "Airing / Not Yet Aired",
+            subtitle = "Showing Only Not Yet Aired",
+            pillLabel = "NYA",
+            badgeLabel = "+NYA"
+        )
+        AiringFilterOption.EXCLUDE -> AiringFilterUiCopy(
+            title = "Airing / Not Yet Aired",
+            subtitle = "Showing Only Finished",
+            pillLabel = "Finished",
+            badgeLabel = "Finished"
+        )
+    }
+    MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> when (state) {
+        AiringFilterOption.ALL -> AiringFilterUiCopy(
+            title = "Publishing / Not Yet Published",
+            subtitle = "Tap: Only Publishing → Only Not Yet Published → Finished → Off",
+            pillLabel = "",
+            badgeLabel = null
+        )
+        AiringFilterOption.AIRING_ONLY -> AiringFilterUiCopy(
+            title = "Publishing / Not Yet Published",
+            subtitle = "Showing Only Currently Publishing",
+            pillLabel = "Only",
+            badgeLabel = "+Publishing"
+        )
+        AiringFilterOption.NYA_ONLY -> AiringFilterUiCopy(
+            title = "Publishing / Not Yet Published",
+            subtitle = "Showing Only Not Yet Published",
+            pillLabel = "NYP",
+            badgeLabel = "+NYP"
+        )
+        AiringFilterOption.EXCLUDE -> AiringFilterUiCopy(
+            title = "Publishing / Not Yet Published",
+            subtitle = "Showing Only Finished",
+            pillLabel = "Finished",
+            badgeLabel = "Finished"
+        )
+    }
+    MediaType.MOVIE, MediaType.GAME, MediaType.MUSIC -> when (state) {
+        AiringFilterOption.ALL -> AiringFilterUiCopy(
+            title = "Unreleased / Released",
+            subtitle = "Tap: Only Unreleased → Only Released → Off",
+            pillLabel = "",
+            badgeLabel = null
+        )
+        AiringFilterOption.AIRING_ONLY -> AiringFilterUiCopy(
+            title = "Unreleased / Released",
+            subtitle = "Showing Only Ongoing",
+            pillLabel = "Only",
+            badgeLabel = "+Ongoing"
+        )
+        AiringFilterOption.NYA_ONLY -> AiringFilterUiCopy(
+            title = "Unreleased / Released",
+            subtitle = "Showing Only Unreleased",
+            pillLabel = "Unreleased",
+            badgeLabel = "+Unreleased"
+        )
+        AiringFilterOption.EXCLUDE -> AiringFilterUiCopy(
+            title = "Unreleased / Released",
+            subtitle = "Showing Only Released",
+            pillLabel = "Released",
+            badgeLabel = "Released"
+        )
+    }
+    null -> when (state) {
+        AiringFilterOption.ALL -> AiringFilterUiCopy(
+            title = "Ongoing / Unreleased",
+            subtitle = "Tap: Only Ongoing → Only Unreleased → Finished → Off",
+            pillLabel = "",
+            badgeLabel = null
+        )
+        AiringFilterOption.AIRING_ONLY -> AiringFilterUiCopy(
+            title = "Ongoing / Unreleased",
+            subtitle = "Showing Only Ongoing",
+            pillLabel = "Ongoing",
+            badgeLabel = "+Ongoing"
+        )
+        AiringFilterOption.NYA_ONLY -> AiringFilterUiCopy(
+            title = "Ongoing / Unreleased",
+            subtitle = "Showing Only Unreleased",
+            pillLabel = "Unreleased",
+            badgeLabel = "+Unreleased"
+        )
+        AiringFilterOption.EXCLUDE -> AiringFilterUiCopy(
+            title = "Ongoing / Unreleased",
+            subtitle = "Showing Only Finished",
+            pillLabel = "Finished",
+            badgeLabel = "Finished"
+        )
     }
 }
 
@@ -154,13 +286,14 @@ data class LibraryUiState(
     val selectedSort: LibrarySortOption = LibrarySortOption.RECENTLY_UPDATED,
     val totalCount: Int = 0,
     val selectedIds: Set<Long> = emptySet(),
+    val isSelectionModeExplicit: Boolean = false,
     val customCategories: List<CustomCategory> = emptyList(),
     val subCategories: List<SubCategory> = emptyList(),
     val isFilterSheetOpen: Boolean = false,
     val isSortMenuOpen: Boolean = false,
     val activeFilterCount: Int = 0
 ) {
-    val isSelectionMode: Boolean get() = selectedIds.isNotEmpty()
+    val isSelectionMode: Boolean get() = isSelectionModeExplicit || selectedIds.isNotEmpty()
     val onlyFavorites: Boolean get() = favoritesFilter == InclusionFilterOption.INCLUDE_ONLY
     val onlyRewatching: Boolean get() = rewatchingFilter == InclusionFilterOption.INCLUDE_ONLY
     val onlyAiring: Boolean get() = airingFilter == AiringFilterOption.AIRING_ONLY
@@ -210,6 +343,7 @@ internal data class LibraryFilterState(
     val coverImageFilter: CoverImageFilterOption = CoverImageFilterOption.ALL,
     val sortOption: LibrarySortOption = LibrarySortOption.RECENTLY_UPDATED,
     val selectedIds: Set<Long> = emptySet(),
+    val isSelectionModeExplicit: Boolean = false,
     val isFilterSheetOpen: Boolean = false,
     val isSortMenuOpen: Boolean = false
 ) {
@@ -232,6 +366,41 @@ internal data class LibraryFilterState(
             if (coverImageFilter != CoverImageFilterOption.ALL) count++
             return count
         }
+}
+
+/**
+ * Updates built-in category filter while keeping built-in/custom category filters mutually exclusive
+ * and clearing any stale subcategory filter when the category changes (PAR-14).
+ */
+internal fun LibraryFilterState.withCategorySelection(category: MediaType?): LibraryFilterState {
+    val categoryChanged = categoryFilter != category || (category != null && customCategoryFilter != null)
+    val resetAiring = category != null && !category.supportsOngoingAiringFilter() && airingFilter == AiringFilterOption.AIRING_ONLY
+    return copy(
+        categoryFilter = category,
+        customCategoryFilter = if (category != null) null else customCategoryFilter,
+        subCategoryFilter = if (categoryChanged) null else subCategoryFilter,
+        airingFilter = if (resetAiring) AiringFilterOption.ALL else airingFilter
+    )
+}
+
+/**
+ * Updates custom category filter while keeping built-in/custom category filters mutually exclusive
+ * and clearing any stale subcategory filter when the category changes (PAR-14).
+ */
+internal fun LibraryFilterState.withCustomCategorySelection(
+    customCat: String?,
+    customCategories: List<CustomCategory> = emptyList()
+): LibraryFilterState {
+    val customChanged = !customCategoryFilter.equals(customCat, ignoreCase = true) ||
+        (customCat != null && categoryFilter != null)
+    val effective = customCat?.let { name -> customCategories.effectiveMediaTypeFor(name) }
+    val resetAiring = effective != null && !effective.supportsOngoingAiringFilter() && airingFilter == AiringFilterOption.AIRING_ONLY
+    return copy(
+        categoryFilter = if (customCat != null) null else categoryFilter,
+        customCategoryFilter = customCat,
+        subCategoryFilter = if (customChanged) null else subCategoryFilter,
+        airingFilter = if (resetAiring) AiringFilterOption.ALL else airingFilter
+    )
 }
 
 internal fun filterLibraryEntries(
@@ -335,28 +504,78 @@ internal fun filterLibraryEntries(
         }
     }
 
-    // Language filter applies across all categories, including GAME entries.
+    // Language filter applies across all categories using stored originalLanguage;
+    // entries with no stored language do not match an include filter (PAR-11).
     if (filter.includedLanguages.isNotEmpty()) {
         list = list.filter { entry ->
-            OriginalLanguageRegistry.matchesAny(filter.includedLanguages, entry.getEffectiveLanguage())
+            OriginalLanguageRegistry.matchesAny(
+                filter.includedLanguages,
+                entry.originalLanguage?.trim()?.takeIf { it.isNotBlank() }
+            )
         }
     }
 
     if (filter.onlyUnrated) {
-        list = list.filter { it.score == null || it.score == 0 }
+        list = list.filter { it.normalizedScore() == null }
     } else if (filter.minScore != null) {
-        list = list.filter { (it.score ?: 0) >= filter.minScore }
+        list = list.filter { (it.normalizedScore() ?: 0) >= filter.minScore }
     }
 
-    if (filter.query.isNotBlank()) {
+    val trimmedQuery = filter.query.trim()
+    if (trimmedQuery.isNotEmpty()) {
         list = list.filter {
-            it.title.contains(filter.query, ignoreCase = true) ||
-                it.getAlternateTitles().any { alt -> alt.contains(filter.query, ignoreCase = true) } ||
-                (it.tags?.contains(filter.query, ignoreCase = true) == true)
+            it.title.contains(trimmedQuery, ignoreCase = true) ||
+                it.getAlternateTitles().any { alt -> alt.contains(trimmedQuery, ignoreCase = true) } ||
+                (it.tags?.contains(trimmedQuery, ignoreCase = true) == true) ||
+                (it.creator?.contains(trimmedQuery, ignoreCase = true) == true) ||
+                (it.movieSeriesName?.contains(trimmedQuery, ignoreCase = true) == true)
         }
     }
 
     return list
+}
+
+internal fun sortLibraryEntries(
+    list: List<MediaEntry>,
+    sortOption: LibrarySortOption
+): List<MediaEntry> = when (sortOption) {
+    LibrarySortOption.RECENTLY_UPDATED -> list.sortedByDescending { it.updatedAt }
+    LibrarySortOption.TITLE_ASC -> list.sortedBy { it.title.lowercase() }
+    LibrarySortOption.TITLE_DESC -> list.sortedByDescending { it.title.lowercase() }
+    LibrarySortOption.SCORE_DESC -> list.sortedWith(
+        compareByDescending<MediaEntry> { it.normalizedScore() ?: -1 }.thenByDescending { it.updatedAt }
+    )
+    LibrarySortOption.SCORE_ASC -> list.sortedWith(
+        compareBy<MediaEntry> { it.normalizedScore() ?: 99 }.thenByDescending { it.updatedAt }
+    )
+    LibrarySortOption.PROGRESS_DESC -> list.sortedByDescending { it.progressFraction }
+    LibrarySortOption.PROGRESS_ASC -> list.sortedBy { it.progressFraction }
+    LibrarySortOption.REWATCH_DESC -> list.sortedByDescending { it.rewatchCount }
+    LibrarySortOption.TIME_SPENT_DESC -> list.sortedWith(
+        compareByDescending<MediaEntry> { it.calculateSpentTimeMinutes() }.thenByDescending { it.updatedAt }
+    )
+    LibrarySortOption.TIME_REMAINING_DESC -> list.sortedWith(
+        compareByDescending<MediaEntry> { it.calculateRemainingTimeMinutes() }.thenByDescending { it.updatedAt }
+    )
+}
+
+internal fun filterBatchSubCategories(
+    subCategories: List<SubCategory>,
+    selectedEntries: List<MediaEntry>
+): List<SubCategory> {
+    if (selectedEntries.isEmpty()) return emptyList()
+    val selectedKeys = selectedEntries.map { entry ->
+        entry.customCategory?.trim()?.takeIf { it.isNotBlank() } ?: entry.mediaType.name
+    }
+    return subCategories
+        .filter { sub -> selectedKeys.any { key -> key.equals(sub.categoryKey, ignoreCase = true) } }
+        .distinctBy { "${it.categoryKey.lowercase(Locale.ROOT)}::${it.name.lowercase(Locale.ROOT)}" }
+        .sortedWith(compareBy({ it.categoryKey.lowercase(Locale.ROOT) }, { it.name.lowercase(Locale.ROOT) }))
+}
+
+internal fun formatSubCategoryKeyLabel(categoryKey: String): String {
+    return MediaType.entries.firstOrNull { it.name.equals(categoryKey, ignoreCase = true) }?.displayName
+        ?: categoryKey
 }
 
 internal fun formatPlatformsBadgeLabel(includedCount: Int, excludedCount: Int): String {
@@ -369,6 +588,98 @@ internal fun formatPlatformsBadgeLabel(includedCount: Int, excludedCount: Int): 
 
 internal fun formatLanguagesBadgeLabel(languages: Set<String>): String {
     return "Language: ${languages.joinToString(", ")}"
+}
+
+/** Visual tone for removable filter badges in the Library strip and filter sheet. */
+enum class FilterBadgeTone {
+    INCLUDE,
+    EXCLUDE,
+    WARNING
+}
+
+/** Label and explicit color tone for a single Library filter badge. */
+data class FilterBadgeSpec(
+    val label: String,
+    val tone: FilterBadgeTone
+)
+
+internal fun formatSubcategoryBadgeLabel(subCategory: String): String = "Subcategory: $subCategory"
+
+internal fun formatScoreBadgeLabel(minScore: Int): String = "★ $minScore+"
+
+internal fun formatTagBadgeLabel(tag: String, excluded: Boolean = false): String =
+    if (excluded) "-$tag" else "+$tag"
+
+internal fun resolveExternalTrackingBadgeSpec(option: InclusionFilterOption): FilterBadgeSpec? = when (option) {
+    InclusionFilterOption.ALL -> null
+    InclusionFilterOption.INCLUDE_ONLY -> FilterBadgeSpec("+Tracked", FilterBadgeTone.INCLUDE)
+    InclusionFilterOption.EXCLUDE -> FilterBadgeSpec("+Untracked", FilterBadgeTone.WARNING)
+}
+
+internal fun resolveValidExternalIdBadgeSpec(option: InclusionFilterOption): FilterBadgeSpec? = when (option) {
+    InclusionFilterOption.ALL -> null
+    InclusionFilterOption.INCLUDE_ONLY -> FilterBadgeSpec("+Valid ID", FilterBadgeTone.INCLUDE)
+    InclusionFilterOption.EXCLUDE -> FilterBadgeSpec("-Valid ID", FilterBadgeTone.EXCLUDE)
+}
+
+internal fun resolveCoverImageBadgeSpec(option: CoverImageFilterOption): FilterBadgeSpec? = when (option) {
+    CoverImageFilterOption.ALL -> null
+    CoverImageFilterOption.HAS_COVER -> FilterBadgeSpec("+Has Cover", FilterBadgeTone.INCLUDE)
+    CoverImageFilterOption.BROKEN_COVER -> FilterBadgeSpec("+Broken Cover", FilterBadgeTone.WARNING)
+    CoverImageFilterOption.NO_COVER -> FilterBadgeSpec("+No Cover", FilterBadgeTone.WARNING)
+}
+
+/** Resets every active Library filter and clears [LibraryFilterState.query]. */
+internal fun LibraryFilterState.resetAll(): LibraryFilterState = copy(
+    query = "",
+    categoryFilter = null,
+    customCategoryFilter = null,
+    subCategoryFilter = null,
+    statusFilter = null,
+    minScore = null,
+    onlyUnrated = false,
+    includedTags = emptySet(),
+    excludedTags = emptySet(),
+    includedPlatforms = emptySet(),
+    excludedPlatforms = emptySet(),
+    includedLanguages = emptySet(),
+    favoritesFilter = InclusionFilterOption.ALL,
+    rewatchingFilter = InclusionFilterOption.ALL,
+    airingFilter = AiringFilterOption.ALL,
+    externalTrackingFilter = InclusionFilterOption.ALL,
+    validExternalIdFilter = InclusionFilterOption.ALL,
+    coverImageFilter = CoverImageFilterOption.ALL
+)
+
+/** Empty-state message and recovery button visibility for Library grid empty results. */
+internal data class LibraryEmptyStateCopy(
+    val message: String,
+    val showClearSearch: Boolean,
+    val showResetFilters: Boolean
+)
+
+/**
+ * Formats WRD-15 Library empty-state copy so search-only misses show `No results for “<query>”`
+ * with a `Clear Search` action instead of dead-ending on filter wording.
+ */
+internal fun resolveLibraryEmptyStateCopy(
+    searchQuery: String,
+    activeFilterCount: Int
+): LibraryEmptyStateCopy {
+    val trimmed = searchQuery.trim()
+    val hasQuery = trimmed.isNotEmpty()
+    val hasFilters = activeFilterCount > 0
+    val message = when {
+        hasQuery && hasFilters -> "No results for \u201C$trimmed\u201D with current filters"
+        hasQuery -> "No results for \u201C$trimmed\u201D"
+        hasFilters -> "No media matches the current filters"
+        else -> "No library entries found"
+    }
+    return LibraryEmptyStateCopy(
+        message = message,
+        showClearSearch = hasQuery,
+        showResetFilters = hasFilters
+    )
 }
 
 /**
@@ -389,6 +700,13 @@ internal fun resolveLibraryStatusLabel(
 class LibraryViewModel(private val repository: MediaRepository) : ViewModel() {
 
     private val _filterState = MutableStateFlow(LibraryFilterState())
+
+    private val _batchFeedbackMessage = MutableStateFlow<String?>(null)
+    val batchFeedbackMessage: StateFlow<String?> = _batchFeedbackMessage.asStateFlow()
+
+    fun clearBatchFeedback() {
+        _batchFeedbackMessage.value = null
+    }
 
     val uiState: StateFlow<LibraryUiState> = combine(
         _filterState,
@@ -414,26 +732,7 @@ class LibraryViewModel(private val repository: MediaRepository) : ViewModel() {
         var list = filterLibraryEntries(allEntries, filter, failedCoverIds)
 
         // 8. Sorting
-        val sortedList = when (filter.sortOption) {
-            LibrarySortOption.RECENTLY_UPDATED -> list.sortedByDescending { it.updatedAt }
-            LibrarySortOption.TITLE_ASC -> list.sortedBy { it.title.lowercase() }
-            LibrarySortOption.TITLE_DESC -> list.sortedByDescending { it.title.lowercase() }
-            LibrarySortOption.SCORE_DESC -> list.sortedWith(
-                compareByDescending<MediaEntry> { it.score ?: -1 }.thenByDescending { it.updatedAt }
-            )
-            LibrarySortOption.SCORE_ASC -> list.sortedWith(
-                compareBy<MediaEntry> { it.score ?: 99 }.thenByDescending { it.updatedAt }
-            )
-            LibrarySortOption.PROGRESS_DESC -> list.sortedByDescending { it.progressFraction }
-            LibrarySortOption.PROGRESS_ASC -> list.sortedBy { it.progressFraction }
-            LibrarySortOption.REWATCH_DESC -> list.sortedByDescending { it.rewatchCount }
-            LibrarySortOption.TIME_SPENT_DESC -> list.sortedWith(
-                compareByDescending<MediaEntry> { it.calculateSpentTimeMinutes() }.thenByDescending { it.updatedAt }
-            )
-            LibrarySortOption.TIME_REMAINING_DESC -> list.sortedWith(
-                compareByDescending<MediaEntry> { it.calculateRemainingTimeMinutes() }.thenByDescending { it.updatedAt }
-            )
-        }
+        val sortedList = sortLibraryEntries(list, filter.sortOption)
 
         LibraryUiState(
             entries = sortedList,
@@ -461,6 +760,7 @@ class LibraryViewModel(private val repository: MediaRepository) : ViewModel() {
             selectedSort = filter.sortOption,
             totalCount = sortedList.size,
             selectedIds = filter.selectedIds,
+            isSelectionModeExplicit = filter.isSelectionModeExplicit,
             customCategories = customCats,
             subCategories = subCats,
             isFilterSheetOpen = filter.isFilterSheetOpen,
@@ -478,11 +778,11 @@ class LibraryViewModel(private val repository: MediaRepository) : ViewModel() {
     }
 
     fun setCategoryFilter(category: MediaType?) {
-        _filterState.update { it.copy(categoryFilter = category) }
+        _filterState.update { it.withCategorySelection(category) }
     }
 
     fun setCustomCategoryFilter(customCat: String?) {
-        _filterState.update { it.copy(customCategoryFilter = customCat) }
+        _filterState.update { it.withCustomCategorySelection(customCat, uiState.value.customCategories) }
     }
 
     fun setSubCategoryFilter(subCat: String?) {
@@ -647,8 +947,13 @@ class LibraryViewModel(private val repository: MediaRepository) : ViewModel() {
         _filterState.update { it.copy(rewatchingFilter = it.rewatchingFilter.next()) }
     }
 
-    fun cycleAiringFilter() {
-        _filterState.update { it.copy(airingFilter = it.airingFilter.next()) }
+    fun cycleAiringFilter(category: MediaType? = null) {
+        _filterState.update { state ->
+            val effectiveCategory = category
+                ?: state.categoryFilter
+                ?: state.customCategoryFilter?.let { custom -> uiState.value.customCategories.effectiveMediaTypeFor(custom) }
+            state.copy(airingFilter = state.airingFilter.nextFor(effectiveCategory))
+        }
     }
 
     fun cycleExternalTrackingFilter() {
@@ -723,35 +1028,19 @@ class LibraryViewModel(private val repository: MediaRepository) : ViewModel() {
     }
 
     fun resetAllFilters() {
-        _filterState.update {
-            it.copy(
-                categoryFilter = null,
-                customCategoryFilter = null,
-                subCategoryFilter = null,
-                statusFilter = null,
-                minScore = null,
-                onlyUnrated = false,
-                includedTags = emptySet(),
-                excludedTags = emptySet(),
-                includedPlatforms = emptySet(),
-                excludedPlatforms = emptySet(),
-                includedLanguages = emptySet(),
-                favoritesFilter = InclusionFilterOption.ALL,
-                rewatchingFilter = InclusionFilterOption.ALL,
-                airingFilter = AiringFilterOption.ALL,
-                externalTrackingFilter = InclusionFilterOption.ALL,
-                validExternalIdFilter = InclusionFilterOption.ALL,
-                coverImageFilter = CoverImageFilterOption.ALL
-            )
-        }
+        _filterState.update { it.resetAll() }
     }
 
     // Selection management
+    fun enterSelectionMode() {
+        _filterState.update { it.copy(isSelectionModeExplicit = true) }
+    }
+
     fun toggleSelect(id: Long) {
         _filterState.update { state ->
             val current = state.selectedIds
             val updated = if (current.contains(id)) current - id else current + id
-            state.copy(selectedIds = updated)
+            state.copy(selectedIds = updated, isSelectionModeExplicit = updated.isNotEmpty() || state.isSelectionModeExplicit)
         }
     }
 
@@ -782,7 +1071,7 @@ class LibraryViewModel(private val repository: MediaRepository) : ViewModel() {
     }
 
     fun clearSelection() {
-        _filterState.update { it.copy(selectedIds = emptySet()) }
+        _filterState.update { it.copy(selectedIds = emptySet(), isSelectionModeExplicit = false) }
     }
 
     fun deleteSelected() {
@@ -835,8 +1124,14 @@ class LibraryViewModel(private val repository: MediaRepository) : ViewModel() {
         val selected = _filterState.value.selectedIds.toList()
         if (selected.isEmpty()) return
         viewModelScope.launch {
-            repository.batchUpdateExternalTracking(selected, isExternallyTracked)
+            val result = repository.batchUpdateExternalTracking(selected, isExternallyTracked)
             clearSelection()
+            _batchFeedbackMessage.value = com.lx.tracklist.data.remote.mal.MalSyncManager
+                .formatBatchExternalTrackingMessage(
+                    updatedCount = result.eligibleIds.size,
+                    skippedCount = result.skippedCount,
+                    enable = isExternallyTracked
+                )
         }
     }
 
@@ -969,23 +1264,7 @@ class LibraryViewModel(private val repository: MediaRepository) : ViewModel() {
 
     fun incrementProgress(entry: MediaEntry, andChangeStatusTo: MediaStatus? = null) {
         viewModelScope.launch {
-            if (andChangeStatusTo != null) {
-                val now = System.currentTimeMillis()
-                val todayStart = java.util.Calendar.getInstance().apply {
-                    set(java.util.Calendar.HOUR_OF_DAY, 0)
-                    set(java.util.Calendar.MINUTE, 0)
-                    set(java.util.Calendar.SECOND, 0)
-                    set(java.util.Calendar.MILLISECOND, 0)
-                }.timeInMillis
-                val withStatus = entry.copy(
-                    status = andChangeStatusTo,
-                    startDate = if (andChangeStatusTo == MediaStatus.WATCHING && entry.startDate == null) todayStart else entry.startDate,
-                    updatedAt = now
-                )
-                repository.incrementProgress(withStatus)
-            } else {
-                repository.incrementProgress(entry)
-            }
+            repository.incrementProgress(entry, andChangeStatusTo)
         }
     }
 
@@ -1001,9 +1280,22 @@ class LibraryViewModel(private val repository: MediaRepository) : ViewModel() {
         }
     }
 
-    fun addRelatedToLibrary(item: com.lx.tracklist.data.model.RelatedMediaItem, status: MediaStatus, context: Context? = null) {
-        viewModelScope.launch {
-            repository.addRelatedItem(item, status, context, targetUserId = repository.activeUser.value.id)
+    suspend fun addRelatedToLibrary(
+        item: com.lx.tracklist.data.model.RelatedMediaItem,
+        status: MediaStatus,
+        context: Context? = null
+    ): Result<Long> {
+        return try {
+            val id = repository.addRelatedItem(item, status, context, targetUserId = repository.activeUser.value.id)
+            if (id <= 0L) {
+                Result.failure(IllegalStateException("Could not save entry"))
+            } else {
+                Result.success(id)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
         }
     }
 }
@@ -1016,4 +1308,23 @@ class LibraryViewModelFactory(private val repository: MediaRepository) : ViewMod
         }
         throw IllegalArgumentException("Unknown ViewModel class")
     }
+}
+
+/**
+ * Formats the subtitle of a tri-state filter row in Sentence case using "Any / Only / Exclude".
+ */
+internal fun formatTriStateFilterSubtitle(title: String, state: InclusionFilterOption): String = when (state) {
+    InclusionFilterOption.ALL -> "Tap: Any → Only → Exclude"
+    InclusionFilterOption.INCLUDE_ONLY -> "$title: Only"
+    InclusionFilterOption.EXCLUDE -> "$title: Exclude"
+}
+
+/**
+ * Formats the subtitle of the Library cover-image filter row in Sentence case.
+ */
+internal fun formatCoverImageFilterSubtitle(state: CoverImageFilterOption): String = when (state) {
+    CoverImageFilterOption.ALL -> "Tap: Has cover → Broken URL → No cover → Any"
+    CoverImageFilterOption.HAS_COVER -> "Showing only entries with a cover image"
+    CoverImageFilterOption.BROKEN_COVER -> "Showing only entries with broken cover URLs"
+    CoverImageFilterOption.NO_COVER -> "Showing only entries without a cover image"
 }
