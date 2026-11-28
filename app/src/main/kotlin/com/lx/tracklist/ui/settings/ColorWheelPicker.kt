@@ -384,12 +384,12 @@ fun ColorWheelPicker(
                     val isSelected = hexInput.equals(hex.removePrefix("#"), ignoreCase = true)
                     Box(
                         modifier = Modifier
-                            .size(28.dp)
+                            .size(32.dp)
                             .clip(CircleShape)
                             .background(color)
                             .border(
-                                width = if (isSelected) 2.5.dp else 1.dp,
-                                color = if (isSelected) LXPrimaryGreen else LXBorder,
+                                width = if (isSelected) 3.dp else 1.dp,
+                                color = if (isSelected) MaterialTheme.colorScheme.onSurface else LXBorder,
                                 shape = CircleShape
                             )
                             .semantics { contentDescription = "$name ($hex)" }

@@ -15,6 +15,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.lx.tracklist.ui.components.ColorSwatch
+
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.lx.tracklist.data.remote.AppUpdateChecker
@@ -2272,23 +2274,7 @@ private fun CustomCategoryConfigFields(
         colorOptions.forEach { hex ->
             val color = parseHexColor(hex)
             val isChosen = selectedColorHex.equals(hex, ignoreCase = true)
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(color)
-                    .border(
-                        width = if (isChosen) 3.dp else 1.dp,
-                        color = if (isChosen) LXTextPrimary else Color.Transparent,
-                        shape = CircleShape
-                    )
-                    .clickable { onColorHexSelected(hex) },
-                contentAlignment = Alignment.Center
-            ) {
-                if (isChosen) {
-                    Icon(Icons.Default.Check, contentDescription = null, tint = com.lx.tracklist.ui.theme.contrastTextOn(color), modifier = Modifier.size(16.dp))
-                }
-            }
+            ColorSwatch(color = color, selected = isChosen, onClick = { onColorHexSelected(hex) })
         }
     }
 }

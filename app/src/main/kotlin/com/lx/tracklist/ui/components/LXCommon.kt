@@ -561,3 +561,41 @@ private fun LXOpenMenuPreview() {
         )
     }
 }
+
+/** Standard color swatch size (SIZ-07). */
+val LXColorSwatchSize = 32.dp
+
+/**
+ * One color swatch for every picker: 32dp circle, onSurface selection ring,
+ * luminance-aware check mark (SIZ-07).
+ */
+@Composable
+fun ColorSwatch(
+    color: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .size(LXColorSwatchSize)
+            .clip(CircleShape)
+            .background(color)
+            .border(
+                width = if (selected) 3.dp else 1.dp,
+                color = if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
+                shape = CircleShape
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        if (selected) {
+            Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = null,
+                tint = com.lx.tracklist.ui.theme.contrastTextOn(color),
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}

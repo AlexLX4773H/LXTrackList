@@ -93,6 +93,7 @@ import com.lx.tracklist.ui.components.CategorySelectorSheet
 import com.lx.tracklist.ui.components.ChangeStatusOnIncrementDialog
 import com.lx.tracklist.ui.components.LXConfirmDialog
 import com.lx.tracklist.ui.components.LXDialog
+import com.lx.tracklist.ui.components.ColorSwatch
 import com.lx.tracklist.ui.components.MediaCard
 import com.lx.tracklist.ui.components.StatusFilterTabs
 import com.lx.tracklist.ui.components.TopNavBar
@@ -636,23 +637,7 @@ fun AddSubCategoryDialog(
                     items(colorOptions) { hex ->
                         val color = parseHexColor(hex)
                         val isChosen = selectedColor == hex
-                        Box(
-                            modifier = Modifier
-                                .size(32.dp)
-                                .clip(CircleShape)
-                                .background(color)
-                                .border(
-                                    width = if (isChosen) 3.dp else 1.dp,
-                                    color = if (isChosen) LXTextPrimary else Color.Transparent,
-                                    shape = CircleShape
-                                )
-                                .clickable { selectedColor = hex },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (isChosen) {
-                                Icon(Icons.Default.Check, contentDescription = null, tint = com.lx.tracklist.ui.theme.contrastTextOn(color), modifier = Modifier.size(16.dp))
-                            }
-                        }
+                        ColorSwatch(color = color, selected = isChosen, onClick = { selectedColor = hex })
                     }
                 }
             }

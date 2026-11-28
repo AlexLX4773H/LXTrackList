@@ -205,7 +205,7 @@ fun UserSwitcherSheet(
                             } else {
                                 Text(
                                     text = editUserName.take(1).uppercase().ifBlank { "?" },
-                                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                     color = com.lx.tracklist.ui.theme.contrastTextOn(color)
                                 )
                             }
@@ -257,28 +257,7 @@ fun UserSwitcherSheet(
                         items(avatarColors) { hex ->
                             val color = parseHexColor(hex)
                             val isChosen = editAvatarColor.equals(hex, ignoreCase = true)
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(color)
-                                    .border(
-                                        width = if (isChosen) 3.dp else 1.dp,
-                                        color = if (isChosen) LXTextPrimary else Color.Transparent,
-                                        shape = CircleShape
-                                    )
-                                    .clickable { editAvatarColor = hex },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (isChosen) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = com.lx.tracklist.ui.theme.contrastTextOn(color),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
+                            ColorSwatch(color = color, selected = isChosen, onClick = { editAvatarColor = hex })
                         }
 
                         val currentEditCustomColor = editCustomAvatarColor
@@ -286,41 +265,14 @@ fun UserSwitcherSheet(
                             item {
                                 val color = parseHexColor(currentEditCustomColor)
                                 val isChosen = editAvatarColor.equals(currentEditCustomColor, ignoreCase = true)
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(color)
-                                        .border(
-                                            width = if (isChosen) 3.dp else 1.dp,
-                                            color = if (isChosen) LXTextPrimary else Color.Transparent,
-                                            shape = CircleShape
-                                        )
-                                        .clickable {
-                                            if (isChosen) {
-                                                showEditCustomColorPicker = true
-                                            } else {
-                                                editAvatarColor = currentEditCustomColor
-                                            }
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (isChosen) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = null,
-                                            tint = com.lx.tracklist.ui.theme.contrastTextOn(color),
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
+                                ColorSwatch(color = color, selected = isChosen, onClick = { if (isChosen) showEditCustomColorPicker = true else editAvatarColor = currentEditCustomColor })
                             }
                         }
 
                         item {
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(32.dp)
                                     .clip(CircleShape)
                                     .background(LXBackgroundBlack)
                                     .border(
@@ -471,7 +423,7 @@ fun UserSwitcherSheet(
                         val color = parseHexColor(selectedColor)
                         Box(
                             modifier = Modifier
-                                .size(56.dp)
+                                .size(64.dp)
                                 .clip(CircleShape)
                                 .background(color)
                                 .border(2.dp, color, CircleShape)
@@ -494,7 +446,7 @@ fun UserSwitcherSheet(
                             } else {
                                 Text(
                                     text = newUserName.take(1).uppercase().ifBlank { "?" },
-                                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                                     color = com.lx.tracklist.ui.theme.contrastTextOn(color)
                                 )
                             }
@@ -547,28 +499,7 @@ fun UserSwitcherSheet(
                         items(avatarColors) { hex ->
                             val color = parseHexColor(hex)
                             val isChosen = selectedColor.equals(hex, ignoreCase = true)
-                            Box(
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .background(color)
-                                    .border(
-                                        width = if (isChosen) 3.dp else 1.dp,
-                                        color = if (isChosen) LXTextPrimary else Color.Transparent,
-                                        shape = CircleShape
-                                    )
-                                    .clickable { selectedColor = hex },
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (isChosen) {
-                                    Icon(
-                                        imageVector = Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = com.lx.tracklist.ui.theme.contrastTextOn(color),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
+                            ColorSwatch(color = color, selected = isChosen, onClick = { selectedColor = hex })
                         }
 
                         val currentCustom = customAvatarColor
@@ -576,41 +507,14 @@ fun UserSwitcherSheet(
                             item {
                                 val color = parseHexColor(currentCustom)
                                 val isChosen = selectedColor.equals(currentCustom, ignoreCase = true)
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(color)
-                                        .border(
-                                            width = if (isChosen) 3.dp else 1.dp,
-                                            color = if (isChosen) LXTextPrimary else Color.Transparent,
-                                            shape = CircleShape
-                                        )
-                                        .clickable {
-                                            if (isChosen) {
-                                                showCustomColorPicker = true
-                                            } else {
-                                                selectedColor = currentCustom
-                                            }
-                                        },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (isChosen) {
-                                        Icon(
-                                            imageVector = Icons.Default.Check,
-                                            contentDescription = null,
-                                            tint = com.lx.tracklist.ui.theme.contrastTextOn(color),
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
+                                ColorSwatch(color = color, selected = isChosen, onClick = { if (isChosen) showCustomColorPicker = true else selectedColor = currentCustom })
                             }
                         }
 
                         item {
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .size(32.dp)
                                     .clip(CircleShape)
                                     .background(LXBackgroundBlack)
                                     .border(
