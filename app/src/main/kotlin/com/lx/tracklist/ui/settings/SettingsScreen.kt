@@ -2653,7 +2653,8 @@ private fun BackupStorageContent(
                         Text(
                             text = "Files in /input folder (${state.inputFiles.size})",
                             style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                            color = LXTextPrimary
+                            color = LXTextPrimary,
+                            modifier = Modifier.weight(1f)
                         )
 
                         if (state.inputFiles.isNotEmpty()) {
@@ -2661,7 +2662,7 @@ private fun BackupStorageContent(
                                 onClick = onImportAllLocalFiles,
                                 enabled = !state.isImporting && !state.isPreparingImport
                             ) {
-                                Text("Import All", color = LXPrimaryGreen, fontWeight = FontWeight.Bold)
+                                Text("Import All", color = LXPrimaryGreen, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                             }
                         }
                     }

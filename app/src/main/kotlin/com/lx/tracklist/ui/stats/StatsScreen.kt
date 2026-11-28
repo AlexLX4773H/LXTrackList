@@ -624,6 +624,7 @@ private fun StatCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MalCategoryStatsCard(
     summary: CategoryStatSummary,
@@ -680,11 +681,11 @@ fun MalCategoryStatsCard(
                 }
             }
 
-            // Time Spent & Mean Score Header Row
-            Row(
+            // Time Spent & Mean Score Header Row (wraps as whole labels on narrow screens / large fonts)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(

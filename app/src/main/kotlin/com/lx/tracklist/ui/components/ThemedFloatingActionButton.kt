@@ -34,6 +34,9 @@ import com.lx.tracklist.ui.theme.ThemeManager
  */
 internal val ThemedFabArtSize = 68.dp
 
+/** Bottom content padding for lists shown under a FAB, so the last item can scroll clear of it (manual QA). */
+val LIST_FAB_CLEARANCE = ThemedFabArtSize + 28.dp
+
 @Composable
 fun ThemedFloatingActionButton(
     onClick: () -> Unit,

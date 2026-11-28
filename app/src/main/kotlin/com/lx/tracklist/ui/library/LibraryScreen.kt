@@ -1606,7 +1606,8 @@ fun LibraryScreen(
                     state = gridState,
                     columns = GridCells.Adaptive(minSize = 360.dp),
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    // Bottom padding lets the last card scroll clear of the (themed) FAB.
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = com.lx.tracklist.ui.components.LIST_FAB_CLEARANCE),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {

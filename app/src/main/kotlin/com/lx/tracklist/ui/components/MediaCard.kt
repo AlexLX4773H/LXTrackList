@@ -864,13 +864,17 @@ fun MediaCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
+                            modifier = Modifier.weight(1f, fill = false),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "🔗 ${correlatedRelated.size} Related:",
                                 color = colors.textSecondary,
-                                style = MaterialTheme.typography.caption
+                                style = MaterialTheme.typography.caption,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
 
                             // Tracking pill
@@ -907,7 +911,10 @@ fun MediaCard(
                         Text(
                             text = if (isRelatedExpanded) "Hide ▲" else "View ▼",
                             color = colors.primary,
-                            style = MaterialTheme.typography.badge
+                            style = MaterialTheme.typography.badge,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(start = 6.dp)
                         )
                     }
 

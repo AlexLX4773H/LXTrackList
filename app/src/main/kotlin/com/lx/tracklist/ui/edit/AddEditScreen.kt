@@ -415,7 +415,8 @@ fun AddEditScreen(
                     Text(
                         text = "Alternate Titles (Optional)",
                         style = MaterialTheme.typography.titleSmall,
-                        color = LXTextPrimary
+                        color = LXTextPrimary,
+                        modifier = Modifier.weight(1f)
                     )
                     TextButton(
                         onClick = { viewModel.addAlternateTitle() },
@@ -423,6 +424,8 @@ fun AddEditScreen(
                     ) {
                         Text(
                             text = "+ Add Alternate Title",
+                            maxLines = 1,
+                            softWrap = false,
                             color = LXPrimaryGreen,
                             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold)
                         )

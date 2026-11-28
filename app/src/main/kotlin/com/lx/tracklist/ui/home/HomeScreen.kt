@@ -342,7 +342,8 @@ fun HomeScreen(
                         state = gridState,
                         columns = GridCells.Adaptive(minSize = 340.dp),
                         modifier = Modifier.fillMaxSize(),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        // Bottom padding lets the last card scroll clear of the (themed) FAB.
+                        contentPadding = PaddingValues(start = 10.dp, end = 10.dp, top = 8.dp, bottom = com.lx.tracklist.ui.components.LIST_FAB_CLEARANCE),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
