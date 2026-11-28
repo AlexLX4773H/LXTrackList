@@ -1397,7 +1397,6 @@ fun SettingsScreen(
                         )
                         SettingsSubMenu.STARTUP_VIEW -> StartupViewContent(
                             state = state,
-                            onSelectProfile = { viewModel.selectProfileForDefaults(it) },
                             onUpdateStartupDefaults = { profileId, mediaType, customCat, subCat, status ->
                                 viewModel.updateStartupDefaults(profileId, mediaType, customCat, subCat, status)
                             },
@@ -1573,7 +1572,6 @@ fun SettingsScreen(
                     SettingsSubMenu.STARTUP_VIEW -> {
                         StartupViewContent(
                             state = state,
-                            onSelectProfile = { viewModel.selectProfileForDefaults(it) },
                             onUpdateStartupDefaults = { profileId, mediaType, customCat, subCat, status ->
                                 viewModel.updateStartupDefaults(profileId, mediaType, customCat, subCat, status)
                             },
@@ -4286,7 +4284,6 @@ private fun PreferencesContent(
 @Composable
 private fun StartupViewContent(
     state: SettingsUiState,
-    onSelectProfile: (Long) -> Unit = {},
     onUpdateStartupDefaults: (Long, MediaType?, String?, String?, MediaStatus?) -> Unit,
     onResetStartupDefaults: (Long) -> Unit,
     modifier: Modifier = Modifier
@@ -5559,8 +5556,7 @@ private fun AboutContent(
 @Composable
 private fun StorageLocationItem(
     label: String,
-    path: String,
-    onEdit: (() -> Unit)? = null
+    path: String
 ) {
     Row(
         modifier = Modifier
@@ -5592,19 +5588,6 @@ private fun StorageLocationItem(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-        }
-        if (onEdit != null) {
-            IconButton(
-                onClick = onEdit,
-                modifier = Modifier.size(28.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Edit,
-                    contentDescription = "Change Storage Location",
-                    tint = LXPrimaryGreen,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
         }
     }
 }

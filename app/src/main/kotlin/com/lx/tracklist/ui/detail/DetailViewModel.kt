@@ -241,14 +241,14 @@ class DetailViewModel(
         }
     }
 
-    fun checkAndFetchMissingGameCompletionTime(cur: MediaEntry, context: Context? = null) {
+    fun checkAndFetchMissingGameCompletionTime(cur: MediaEntry) {
         if (!shouldFetchGameCompletionTime(cur, getLastGameCompletionCheckAt(cur.id))) return
         if (checkedDurationForEntryId == cur.id) return
         checkedDurationForEntryId = cur.id
 
         viewModelScope.launch(Dispatchers.IO) {
             try {
-                val appContext = resolveRelatedLoadContext(context) ?: return@launch
+                val appContext = resolveRelatedLoadContext(null) ?: return@launch
                 if (!com.lx.tracklist.data.remote.GameApiConfig.isIgdbConfigured(appContext) &&
                     !com.lx.tracklist.data.remote.GameApiConfig.isRawgConfigured(appContext)
                 ) {

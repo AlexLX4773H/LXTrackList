@@ -294,14 +294,7 @@ data class LibraryUiState(
     val activeFilterCount: Int = 0
 ) {
     val isSelectionMode: Boolean get() = isSelectionModeExplicit || selectedIds.isNotEmpty()
-    val onlyFavorites: Boolean get() = favoritesFilter == InclusionFilterOption.INCLUDE_ONLY
     val onlyRewatching: Boolean get() = rewatchingFilter == InclusionFilterOption.INCLUDE_ONLY
-    val onlyAiring: Boolean get() = airingFilter == AiringFilterOption.AIRING_ONLY
-    val onlyNya: Boolean get() = airingFilter == AiringFilterOption.NYA_ONLY
-    val onlyExternallyTracked: Boolean get() = externalTrackingFilter == InclusionFilterOption.INCLUDE_ONLY
-    val onlyNotExternallyTracked: Boolean get() = externalTrackingFilter == InclusionFilterOption.EXCLUDE
-    val onlyValidExternalId: Boolean get() = validExternalIdFilter == InclusionFilterOption.INCLUDE_ONLY
-    val onlyWithoutValidExternalId: Boolean get() = validExternalIdFilter == InclusionFilterOption.EXCLUDE
 
     fun getTagState(tag: String): TagSelectionState {
         val clean = tag.trim()
@@ -957,18 +950,6 @@ class LibraryViewModel(private val repository: MediaRepository) : ViewModel() {
     fun setCoverImageFilter(option: CoverImageFilterOption) {
         _filterState.update { it.copy(coverImageFilter = option) }
     }
-
-    fun toggleFavoritesFilter() = cycleFavoritesFilter()
-
-    fun toggleRewatchingFilter() = cycleRewatchingFilter()
-
-    fun toggleAiringFilter() = cycleAiringFilter()
-
-    fun toggleExternalTrackingFilter() = cycleExternalTrackingFilter()
-
-    fun toggleValidExternalIdFilter() = cycleValidExternalIdFilter()
-
-    fun toggleCoverImageFilter() = cycleCoverImageFilter()
 
     fun validateCovers(context: Context, entries: List<MediaEntry>? = null) {
         if (entries != null && entries.isNotEmpty()) {

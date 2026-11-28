@@ -3,8 +3,7 @@ package com.lx.tracklist.ui.search
 import java.util.Locale
 
 data class MusicGenreTag(
-    val name: String,
-    val category: String = "Genre"
+    val name: String
 )
 
 object MusicTagRegistry {

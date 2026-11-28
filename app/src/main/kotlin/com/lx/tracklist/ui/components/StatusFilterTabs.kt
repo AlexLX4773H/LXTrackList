@@ -56,13 +56,7 @@ fun StatusFilterTabs(
     onDeleteSubCategory: ((SubCategory) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
-    val statuses = listOf(
-        MediaStatus.WATCHING,
-        MediaStatus.PLAN_TO_WATCH,
-        MediaStatus.COMPLETED,
-        MediaStatus.ON_HOLD,
-        MediaStatus.DROPPED
-    )
+    val statuses = MediaStatus.entries
 
     val listState = rememberLazyListState()
 

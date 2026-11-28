@@ -988,12 +988,7 @@ data class MediaEntry(
     fun formatExternalScore(): String? {
         val sc = externalScore ?: return null
         val src = externalScoreSource?.takeIf { it.isNotBlank() } ?: "External"
-        val formatted = if (sc % 1.0f == 0.0f) {
-            sc.toInt().toString()
-        } else {
-            String.format(Locale.US, "%.2f", sc).trimEnd('0').trimEnd('.')
-        }
-        return "$formatted ($src)"
+        return "${formatScoreNumber(sc)} ($src)"
     }
 
     fun formatAiredDateRange(): String {
@@ -1137,6 +1132,11 @@ data class MediaEntry(
     }
 
     companion object {
+        /** One external-score number format everywhere (DEAD-04): "9", "8.2", "9.31". */
+        fun formatScoreNumber(score: Float): String =
+            if (score % 1.0f == 0.0f) score.toInt().toString()
+            else String.format(Locale.US, "%.2f", score).trimEnd('0').trimEnd('.')
+
         const val DEFAULT_ANIME_EPISODE_MINUTES = 24
         const val DEFAULT_SHOW_EPISODE_MINUTES = 45
         const val DEFAULT_MOVIE_MINUTES = 100

@@ -1333,23 +1333,6 @@ class SearchViewModel(
         }
     }
 
-    fun applyMovieDiscoveryFilter(
-        year: Int,
-        sort: TmdbMovieSort,
-        adultMode: AdultMode = AdultMode.OFF,
-        context: Context? = null
-    ) {
-        applyMovieDiscoveryFilter(
-            DiscoveryFilter.Movie(
-                mode = TmdbDiscoveryMode.BY_YEAR,
-                year = year,
-                sortOrder = sort,
-                adultMode = adultMode
-            ),
-            context = context
-        )
-    }
-
     fun applyTvDiscoveryFilter(
         filter: DiscoveryFilter.Tv,
         context: Context? = null
@@ -1410,23 +1393,6 @@ class SearchViewModel(
                 _uiState.update { it.copy(isLoading = false, errorMessage = e.message ?: "Failed to discover TV shows") }
             }
         }
-    }
-
-    fun applyTvDiscoveryFilter(
-        year: Int,
-        sort: TmdbTvSort,
-        adultMode: AdultMode = AdultMode.OFF,
-        context: Context? = null
-    ) {
-        applyTvDiscoveryFilter(
-            DiscoveryFilter.Tv(
-                mode = TmdbDiscoveryMode.BY_YEAR,
-                year = year,
-                sortOrder = sort,
-                adultMode = adultMode
-            ),
-            context = context
-        )
     }
 
     fun applyGameDiscoveryFilter(filter: DiscoveryFilter.Game, context: Context? = null) {

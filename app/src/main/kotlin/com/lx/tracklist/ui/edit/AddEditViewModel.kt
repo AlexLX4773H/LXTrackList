@@ -58,9 +58,7 @@ enum class ExternalDbSource(val displayName: String, val shortName: String) {
     OPEN_LIBRARY("Open Library", "Open Library"),
     IGDB("IGDB", "IGDB"),
     RAWG("RAWG", "RAWG"),
-    MUSICBRAINZ("Apple Music / MusicBrainz", "Apple Music / MusicBrainz"),
-    @Deprecated("Use ANILIST instead")
-    ANILIST_NOVEL("AniList", "AniList")
+    MUSICBRAINZ("Apple Music / MusicBrainz", "Apple Music / MusicBrainz")
 }
 
 data class ExternalSyncUiState(
@@ -725,7 +723,7 @@ class AddEditViewModel(
                             )
                         }
                     }
-                    ExternalDbSource.ANILIST, ExternalDbSource.ANILIST_NOVEL -> {
+                    ExternalDbSource.ANILIST -> {
                         val currentType = _uiState.value.mediaType
                         val res = when {
                             currentType == MediaType.BOOK -> {

@@ -138,15 +138,7 @@ fun HomeScreen(
     var isAddingRelated by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
 
-    val statuses = remember {
-        listOf(
-            MediaStatus.WATCHING,
-            MediaStatus.PLAN_TO_WATCH,
-            MediaStatus.COMPLETED,
-            MediaStatus.ON_HOLD,
-            MediaStatus.DROPPED
-        )
-    }
+    val statuses = MediaStatus.entries
 
     val homeTabs = remember(state.subCategories) {
         buildList<HomeTab> {

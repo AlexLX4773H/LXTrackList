@@ -468,6 +468,80 @@ fun DetailScreen(
                 Text("Loading...", color = LXTextSecondary)
             }
         } else {
+            // DEAD-04: header info and body cards are shared by the tablet and phone layouts.
+            @Composable
+            fun DetailHeaderInfo() {
+                CopyableEntityTitle(title = currentEntry.title)
+
+                val altTitles = currentEntry.getAlternateTitles()
+                DetailAlternateTitlesBlock(altTitles = altTitles)
+
+                if (!currentEntry.creator.isNullOrBlank()) {
+                    Text(
+                        text = "${currentEntry.getCreatorRoleLabel()}: ${currentEntry.creator}",
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = LXPrimaryGreen
+                    )
+                }
+                DetailSeriesOrAlbumText(entry = currentEntry)
+
+                DetailMetadataChipsRow(
+                    entry = currentEntry,
+                    customCategories = customCategories,
+                    onStatusSelected = { viewModel.updateStatus(it) },
+                    onScoreSelected = { viewModel.updateScore(it) }
+                )
+                DetailOpenExternalButton(entry = currentEntry)
+            }
+
+            @Composable
+            fun DetailBodyCards() {
+                DetailProgressCard(
+                    entry = currentEntry,
+                    onIncrement = {
+                        if (currentEntry.shouldPromptStatusOnIncrement()) {
+                            showChangeStatusOnIncrementDialog = true
+                        } else {
+                            viewModel.increment()
+                        }
+                    },
+                    onDecrement = { viewModel.decrement() },
+                    onSetProgress = { viewModel.setProgress(it) },
+                    onSetShowProgress = { season, ep -> viewModel.setShowProgress(season, ep) },
+                    onStartRewatch = { showStartRewatchDialog = true },
+                    onFinishRewatch = { viewModel.finishRewatch() },
+                    onCancelRewatch = { viewModel.cancelRewatch() }
+                )
+                DetailDatesCard(currentEntry)
+                DetailRelatedCard(
+                    relatedEntries = relatedEntries,
+                    isLoading = isLoadingRelated,
+                    errorMessage = relatedErrorMessage,
+                    onRetry = { viewModel.retryLoadRelatedEntries(context) },
+                    onItemClick = { item -> previewRelatedItem = item },
+                    onAddClick = { item -> relatedItemToAdd = item },
+                    onViewInLibraryClick = { entryId -> onNavigateToDetail?.invoke(entryId) }
+                )
+                DetailDescriptionCard(currentEntry)
+                DetailUserCommentsCard(currentEntry)
+                DetailExternalTrackingCard(
+                    entry = currentEntry,
+                    activeUser = effectiveUser,
+                    isPushing = isPushingToExternalTracker,
+                    isFetching = isFetchingFromExternalTracker,
+                    onToggleTracking = { viewModel.setExternalTracking(it) },
+                    onPushToExternalTracker = { viewModel.pushToExternalTracker(context) },
+                    onFetchFromExternalTracker = { viewModel.fetchFromExternalTracker(context) },
+                    onRequestLinkExternalId = { showRefreshConfirmDialog = true }
+                )
+                DetailTagsCard(currentEntry)
+                DetailSourceText(currentEntry)
+            }
+
+            val coverClickModifier = if (currentEntry.mediaType == MediaType.GAME) {
+                Modifier.clickable { showSteamGridPicker = true }
+            } else Modifier
+
             if (isTablet) {
                 // Tablet Two-Pane Layout (e.g. OnePlus Pad)
                 Row(
@@ -492,47 +566,10 @@ fun DetailScreen(
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(LXSurfaceBlack)
                                 .border(1.dp, LXBorder, RoundedCornerShape(14.dp))
-                                .then(
-                                    if (currentEntry.mediaType == MediaType.GAME) {
-                                        Modifier.clickable { showSteamGridPicker = true }
-                                    } else Modifier
-                                ),
+                                .then(coverClickModifier),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (!currentEntry.coverImageUri.isNullOrBlank()) {
-                                SubcomposeAsyncImage(
-                                    model = currentEntry.coverImageUri,
-                                    contentDescription = currentEntry.title,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop,
-                                    success = {
-                                        SubcomposeAsyncImageContent()
-                                    },
-                                    loading = {
-                                        androidx.compose.foundation.Image(
-                                            painter = painterResource(R.drawable.lx_logo),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(110.dp).clip(CircleShape),
-                                            contentScale = ContentScale.Fit
-                                        )
-                                    },
-                                    error = {
-                                        androidx.compose.foundation.Image(
-                                            painter = painterResource(R.drawable.lx_logo),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(110.dp).clip(CircleShape),
-                                            contentScale = ContentScale.Fit
-                                        )
-                                    }
-                                )
-                            } else {
-                                androidx.compose.foundation.Image(
-                                    painter = painterResource(R.drawable.lx_logo),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(110.dp).clip(CircleShape),
-                                    contentScale = ContentScale.Fit
-                                )
-                            }
+                            DetailCoverArt(coverUri = currentEntry.coverImageUri, title = currentEntry.title)
                             if (currentEntry.mediaType == MediaType.GAME) {
                                 DetailGameCoverEditBadge(
                                     modifier = Modifier
@@ -542,27 +579,7 @@ fun DetailScreen(
                             }
                         }
 
-                        CopyableEntityTitle(title = currentEntry.title)
-
-                        val altTitles = currentEntry.getAlternateTitles()
-                        DetailAlternateTitlesBlock(altTitles = altTitles)
-
-                        if (!currentEntry.creator.isNullOrBlank()) {
-                            Text(
-                                text = "${currentEntry.getCreatorRoleLabel()}: ${currentEntry.creator}",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = LXPrimaryGreen
-                            )
-                        }
-                        DetailSeriesOrAlbumText(entry = currentEntry)
-
-                        DetailMetadataChipsRow(
-                            entry = currentEntry,
-                            customCategories = customCategories,
-                            onStatusSelected = { viewModel.updateStatus(it) },
-                            onScoreSelected = { viewModel.updateScore(it) }
-                        )
-                        DetailOpenExternalButton(entry = currentEntry)
+                        DetailHeaderInfo()
                     }
 
                     // Right Column (Progress, Dates, Description, User Comments, Tags)
@@ -572,46 +589,7 @@ fun DetailScreen(
                             .verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        DetailProgressCard(
-                            entry = currentEntry,
-                            onIncrement = {
-                                if (currentEntry.shouldPromptStatusOnIncrement()) {
-                                    showChangeStatusOnIncrementDialog = true
-                                } else {
-                                    viewModel.increment()
-                                }
-                            },
-                            onDecrement = { viewModel.decrement() },
-                            onSetProgress = { viewModel.setProgress(it) },
-                            onSetShowProgress = { season, ep -> viewModel.setShowProgress(season, ep) },
-                            onStartRewatch = { showStartRewatchDialog = true },
-                            onFinishRewatch = { viewModel.finishRewatch() },
-                            onCancelRewatch = { viewModel.cancelRewatch() }
-                        )
-                        DetailDatesCard(currentEntry)
-                        DetailRelatedCard(
-                            relatedEntries = relatedEntries,
-                            isLoading = isLoadingRelated,
-                            errorMessage = relatedErrorMessage,
-                            onRetry = { viewModel.retryLoadRelatedEntries(context) },
-                            onItemClick = { item -> previewRelatedItem = item },
-                            onAddClick = { item -> relatedItemToAdd = item },
-                            onViewInLibraryClick = { entryId -> onNavigateToDetail?.invoke(entryId) }
-                        )
-                        DetailDescriptionCard(currentEntry)
-                        DetailUserCommentsCard(currentEntry)
-                        DetailExternalTrackingCard(
-                            entry = currentEntry,
-                            activeUser = effectiveUser,
-                            isPushing = isPushingToExternalTracker,
-                            isFetching = isFetchingFromExternalTracker,
-                            onToggleTracking = { viewModel.setExternalTracking(it) },
-                            onPushToExternalTracker = { viewModel.pushToExternalTracker(context) },
-                            onFetchFromExternalTracker = { viewModel.fetchFromExternalTracker(context) },
-                            onRequestLinkExternalId = { showRefreshConfirmDialog = true }
-                        )
-                        DetailTagsCard(currentEntry)
-                        DetailSourceText(currentEntry)
+                        DetailBodyCards()
                     }
                 }
             } else {
@@ -627,47 +605,10 @@ fun DetailScreen(
                             .fillMaxWidth()
                             .height(260.dp)
                             .background(LXSurfaceBlack)
-                            .then(
-                                if (currentEntry.mediaType == MediaType.GAME) {
-                                    Modifier.clickable { showSteamGridPicker = true }
-                                } else Modifier
-                            ),
+                            .then(coverClickModifier),
                         contentAlignment = Alignment.Center
                     ) {
-                        if (!currentEntry.coverImageUri.isNullOrBlank()) {
-                            SubcomposeAsyncImage(
-                                model = currentEntry.coverImageUri,
-                                contentDescription = currentEntry.title,
-                                modifier = Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop,
-                                success = {
-                                    SubcomposeAsyncImageContent()
-                                },
-                                loading = {
-                                    androidx.compose.foundation.Image(
-                                        painter = painterResource(R.drawable.lx_logo),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(110.dp).clip(CircleShape),
-                                        contentScale = ContentScale.Fit
-                                    )
-                                },
-                                error = {
-                                    androidx.compose.foundation.Image(
-                                        painter = painterResource(R.drawable.lx_logo),
-                                        contentDescription = null,
-                                        modifier = Modifier.size(110.dp).clip(CircleShape),
-                                        contentScale = ContentScale.Fit
-                                    )
-                                }
-                            )
-                        } else {
-                            androidx.compose.foundation.Image(
-                                painter = painterResource(R.drawable.lx_logo),
-                                contentDescription = null,
-                                modifier = Modifier.size(110.dp).clip(CircleShape),
-                                contentScale = ContentScale.Fit
-                            )
-                        }
+                        DetailCoverArt(coverUri = currentEntry.coverImageUri, title = currentEntry.title)
 
                         Box(
                             modifier = Modifier
@@ -694,68 +635,8 @@ fun DetailScreen(
                             .padding(horizontal = 16.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        CopyableEntityTitle(title = currentEntry.title)
-
-                        val altTitles = currentEntry.getAlternateTitles()
-                        DetailAlternateTitlesBlock(altTitles = altTitles)
-
-                        if (!currentEntry.creator.isNullOrBlank()) {
-                            Text(
-                                text = "${currentEntry.getCreatorRoleLabel()}: ${currentEntry.creator}",
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                                color = LXPrimaryGreen
-                            )
-                        }
-                        DetailSeriesOrAlbumText(entry = currentEntry)
-
-                        DetailMetadataChipsRow(
-                            entry = currentEntry,
-                            customCategories = customCategories,
-                            onStatusSelected = { viewModel.updateStatus(it) },
-                            onScoreSelected = { viewModel.updateScore(it) }
-                        )
-                        DetailOpenExternalButton(entry = currentEntry)
-
-                        DetailProgressCard(
-                            entry = currentEntry,
-                            onIncrement = {
-                                if (currentEntry.shouldPromptStatusOnIncrement()) {
-                                    showChangeStatusOnIncrementDialog = true
-                                } else {
-                                    viewModel.increment()
-                                }
-                            },
-                            onDecrement = { viewModel.decrement() },
-                            onSetProgress = { viewModel.setProgress(it) },
-                            onSetShowProgress = { season, ep -> viewModel.setShowProgress(season, ep) },
-                            onStartRewatch = { showStartRewatchDialog = true },
-                            onFinishRewatch = { viewModel.finishRewatch() },
-                            onCancelRewatch = { viewModel.cancelRewatch() }
-                        )
-                        DetailDatesCard(currentEntry)
-                        DetailRelatedCard(
-                            relatedEntries = relatedEntries,
-                            isLoading = isLoadingRelated,
-                            errorMessage = relatedErrorMessage,
-                            onRetry = { viewModel.retryLoadRelatedEntries(context) },
-                            onItemClick = { item -> previewRelatedItem = item },
-                            onAddClick = { item -> relatedItemToAdd = item },
-                            onViewInLibraryClick = { entryId -> onNavigateToDetail?.invoke(entryId) }
-                        )
-                        DetailDescriptionCard(currentEntry)
-                        DetailUserCommentsCard(currentEntry)
-                        DetailExternalTrackingCard(
-                            entry = currentEntry,
-                            activeUser = effectiveUser,
-                            isPushing = isPushingToExternalTracker,
-                            isFetching = isFetchingFromExternalTracker,
-                            onToggleTracking = { viewModel.setExternalTracking(it) },
-                            onPushToExternalTracker = { viewModel.pushToExternalTracker(context) },
-                            onFetchFromExternalTracker = { viewModel.fetchFromExternalTracker(context) },
-                            onRequestLinkExternalId = { showRefreshConfirmDialog = true }
-                        )
-                        DetailTagsCard(currentEntry)
-                        DetailSourceText(currentEntry)
+                        DetailHeaderInfo()
+                        DetailBodyCards()
 
                         Spacer(modifier = Modifier.height(24.dp))
                     }
@@ -1840,7 +1721,6 @@ private fun DetailDatesCard(entry: MediaEntry) {
                 } else {
                     val airedTitle = when (entry.mediaType) {
                         MediaType.ANIME, MediaType.SHOW -> "Aired Dates"
-                        MediaType.MOVIE, MediaType.GAME, MediaType.MUSIC -> "Release Date"
                         else -> "Published Dates"
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -2600,11 +2480,7 @@ private fun DetailSourceText(entry: MediaEntry) {
     }
     if (entry.externalScore != null && entry.externalScore > 0f) {
         val src = entry.externalScoreSource?.takeIf { it.isNotBlank() } ?: "MAL"
-        val scoreStr = if (entry.externalScore % 1.0f == 0.0f) {
-            entry.externalScore.toInt().toString()
-        } else {
-            String.format(Locale.US, "%.2f", entry.externalScore).trimEnd('0').trimEnd('.')
-        }
+        val scoreStr = MediaEntry.formatScoreNumber(entry.externalScore)
         srcParts.add("$src Rating: ★ $scoreStr")
     }
     if (srcParts.isNotEmpty()) {
@@ -2677,11 +2553,7 @@ private fun ExternalScoreChip(
     source: String?
 ) {
     val src = source?.takeIf { it.isNotBlank() } ?: "MAL"
-    val scoreStr = if (score % 1.0f == 0.0f) {
-        score.toInt().toString()
-    } else {
-        String.format(Locale.US, "%.1f", score)
-    }
+    val scoreStr = MediaEntry.formatScoreNumber(score)
     DetailPill(
         backgroundColor = LXScoreGold.copy(alpha = 0.12f),
         borderColor = LXScoreGold.copy(alpha = 0.35f)
@@ -3155,13 +3027,7 @@ private fun RelatedItemRow(
     onViewInLibraryClick: (Long) -> Unit
 ) {
     val isInLibrary = item.inLibraryEntryId != null
-    val relColor = when {
-        item.relationship.contains("Sequel", ignoreCase = true) -> LXPrimaryGreen
-        item.relationship.contains("Prequel", ignoreCase = true) -> com.lx.tracklist.ui.theme.LXInfoBlue
-        item.relationship.contains("Collection", ignoreCase = true) || item.relationship.contains("Part", ignoreCase = true) || item.relationship.startsWith("Track", ignoreCase = true) || item.relationship.contains("Album", ignoreCase = true) -> LXScoreGold
-        item.relationship.contains("Spin", ignoreCase = true) || item.relationship.contains("Side", ignoreCase = true) -> com.lx.tracklist.ui.theme.LXAccent
-        else -> LXTextSecondary
-    }
+    val relColor = relationshipColor(item.relationship)
 
     Row(
         modifier = Modifier
@@ -3321,7 +3187,6 @@ private data class RelatedDetailedInfo(
     val totalUnits: Int? = null,
     val totalVolumes: Int? = null,
     val statusText: String? = null,
-    val isAiring: Boolean? = null,
     val externalId: String? = null,
     val externalSource: String? = null,
     val webUrl: String? = null,
@@ -3343,12 +3208,6 @@ private fun RelatedItemDetailSheet(
     val clipboardManager = LocalClipboardManager.current
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val nestedScrollConnection = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset = Offset.Zero
-            override suspend fun onPreFling(available: Velocity): Velocity = Velocity.Zero
-        }
-    }
 
     var detailedInfo by remember(item.externalId, item.externalSource) { mutableStateOf<RelatedDetailedInfo?>(null) }
     var isLoadingDetails by remember(item.externalId, item.externalSource) { mutableStateOf(true) }
@@ -3402,7 +3261,6 @@ private fun RelatedItemDetailSheet(
                             releaseYear = yr,
                             durationMinutes = full?.durationMinutes,
                             totalUnits = full?.totalEpisodes,
-                            isAiring = full?.isAiring,
                             statusText = if (full?.isAiring == true) "Airing" else "Finished",
                             externalId = resolvedExtId,
                             externalSource = "TMDB",
@@ -3593,7 +3451,6 @@ private fun RelatedItemDetailSheet(
                         durationMinutes = full?.durationMinutes,
                         totalUnits = if (isManga) full?.totalChapters else full?.totalEpisodes,
                         totalVolumes = full?.totalVolumes,
-                        isAiring = full?.isAiring,
                         statusText = full?.type ?: item.singleItemCategoryLabel(),
                         externalId = resolvedExtId,
                         externalSource = resolvedSource,
@@ -3667,13 +3524,7 @@ private fun RelatedItemDetailSheet(
         } else null
     }
 
-    val relColor = when {
-        item.relationship.contains("Sequel", ignoreCase = true) -> LXPrimaryGreen
-        item.relationship.contains("Prequel", ignoreCase = true) -> com.lx.tracklist.ui.theme.LXInfoBlue
-        item.relationship.contains("Collection", ignoreCase = true) || item.relationship.contains("Part", ignoreCase = true) || item.relationship.startsWith("Track", ignoreCase = true) || item.relationship.contains("Album", ignoreCase = true) -> LXScoreGold
-        item.relationship.contains("Spin", ignoreCase = true) || item.relationship.contains("Side", ignoreCase = true) -> com.lx.tracklist.ui.theme.LXAccent
-        else -> LXTextSecondary
-    }
+    val relColor = relationshipColor(item.relationship)
 
     val defaultTypeLabel = item.singleItemCategoryLabel()
 
@@ -3704,7 +3555,6 @@ private fun RelatedItemDetailSheet(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .nestedScroll(nestedScrollConnection)
         ) {
             val maxSheetHeight = maxHeight * 0.90f
             Column(
@@ -4431,5 +4281,42 @@ internal fun formatRelatedUnitsInfo(
         durationMinutes?.takeIf { it > 0 }?.let { mins ->
             "Avg 100%: ${DurationFormatter.formatMinutes(mins)}"
         }
+    }
+}
+
+/** Relationship tag color shared by the related list and the related-item sheet (DEAD-04). */
+private fun relationshipColor(relationship: String): Color = when {
+    relationship.contains("Sequel", ignoreCase = true) -> LXPrimaryGreen
+    relationship.contains("Prequel", ignoreCase = true) -> com.lx.tracklist.ui.theme.LXInfoBlue
+    relationship.contains("Collection", ignoreCase = true) || relationship.contains("Part", ignoreCase = true) ||
+        relationship.startsWith("Track", ignoreCase = true) || relationship.contains("Album", ignoreCase = true) -> LXScoreGold
+    relationship.contains("Spin", ignoreCase = true) || relationship.contains("Side", ignoreCase = true) -> com.lx.tracklist.ui.theme.LXAccent
+    else -> LXTextSecondary
+}
+
+/** Cover image with the LX logo shown while loading, on error, or when there is no cover (DEAD-04). */
+@Composable
+private fun DetailCoverArt(coverUri: String?, title: String) {
+    @Composable
+    fun Fallback() {
+        androidx.compose.foundation.Image(
+            painter = painterResource(R.drawable.lx_logo),
+            contentDescription = null,
+            modifier = Modifier.size(110.dp).clip(CircleShape),
+            contentScale = ContentScale.Fit
+        )
+    }
+    if (!coverUri.isNullOrBlank()) {
+        SubcomposeAsyncImage(
+            model = coverUri,
+            contentDescription = title,
+            modifier = Modifier.fillMaxSize(),
+            contentScale = ContentScale.Crop,
+            success = { SubcomposeAsyncImageContent() },
+            loading = { Fallback() },
+            error = { Fallback() }
+        )
+    } else {
+        Fallback()
     }
 }

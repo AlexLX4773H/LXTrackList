@@ -216,7 +216,6 @@ fun SearchScreen(
         AddToLibraryDialog(
             item = itemToAdd!!,
             customCategories = state.customCategories.filter { it.effectiveMediaType() == itemToAdd!!.mediaType }.map { it.name },
-            subCategories = state.subCategories.map { it.name },
             onConfirm = { status, customCat, subCat ->
                 viewModel.addToLibrary(
                     item = itemToAdd!!,
@@ -1167,7 +1166,6 @@ private fun SearchResultCard(
 private fun AddToLibraryDialog(
     item: SearchResultItem,
     customCategories: List<String>,
-    subCategories: List<String>,
     onConfirm: (MediaStatus, String?, String?) -> Unit,
     onDismiss: () -> Unit
 ) {

@@ -372,171 +372,31 @@ fun AddEditScreen(
                             if (idx > 0) {
                                 HorizontalDivider(color = LXBorder.copy(alpha = 0.5f))
                             }
-                            when (src) {
-                                ExternalDbSource.MUSICBRAINZ -> {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Column {
-                                                Text(src.displayName, fontWeight = FontWeight.Bold, color = LXTextPrimary)
-                                                Text("Tracks, albums, artists & cover art", style = MaterialTheme.typography.labelMedium, color = LXTextSecondary)
-                                            }
-                                        },
-                                        onClick = {
-                                            showSyncDropdown = false
-                                            viewModel.searchExternalDb(state.title, ExternalDbSource.MUSICBRAINZ, context)
-                                            showExternalSyncDialog = true
+                            DropdownMenuItem(
+                                text = {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (src == ExternalDbSource.TMDB) {
+                                            Image(
+                                                painter = painterResource(R.drawable.ic_tmdb_logo),
+                                                contentDescription = "TMDB",
+                                                modifier = Modifier.height(14.dp).width(20.dp)
+                                            )
                                         }
-                                    )
-                                }
-                                ExternalDbSource.MAL -> {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Column {
-                                                Text(src.displayName, fontWeight = FontWeight.Bold, color = LXTextPrimary)
-                                                val malSubtitle = when (state.mediaType) {
-                                                    MediaType.BOOK -> "Light Novels & Web Novels"
-                                                    MediaType.MANGA -> "Manga & Asian Comics"
-                                                    MediaType.MANHWA -> "Manhwa & Webtoons"
-                                                    else -> "Anime & OVAs"
-                                                }
-                                                Text(malSubtitle, style = MaterialTheme.typography.labelMedium, color = LXTextSecondary)
-                                            }
-                                        },
-                                        onClick = {
-                                            showSyncDropdown = false
-                                            viewModel.searchExternalDb(state.title, ExternalDbSource.MAL, context)
-                                            showExternalSyncDialog = true
+                                        Column {
+                                            Text(syncMenuTitle(src, state.mediaType), fontWeight = FontWeight.Bold, color = LXTextPrimary)
+                                            Text(syncMenuSubtitle(src, state.mediaType), style = MaterialTheme.typography.labelMedium, color = LXTextSecondary)
                                         }
-                                    )
+                                    }
+                                },
+                                onClick = {
+                                    showSyncDropdown = false
+                                    viewModel.searchExternalDb(state.title, src, context)
+                                    showExternalSyncDialog = true
                                 }
-                                ExternalDbSource.MANGADEX -> {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Column {
-                                                Text(src.displayName, fontWeight = FontWeight.Bold, color = LXTextPrimary)
-                                                Text("Manga, Manhwa, Manhua", style = MaterialTheme.typography.labelMedium, color = LXTextSecondary)
-                                            }
-                                        },
-                                        onClick = {
-                                            showSyncDropdown = false
-                                            viewModel.searchExternalDb(state.title, ExternalDbSource.MANGADEX, context)
-                                            showExternalSyncDialog = true
-                                        }
-                                    )
-                                }
-                                ExternalDbSource.TMDB -> {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                            ) {
-                                                Image(
-                                                    painter = painterResource(R.drawable.ic_tmdb_logo),
-                                                    contentDescription = "TMDB",
-                                                    modifier = Modifier.height(14.dp).width(20.dp)
-                                                )
-                                                Column {
-                                                    Text(src.displayName, fontWeight = FontWeight.Bold, color = LXTextPrimary)
-                                                    Text("Movies & TV Shows", style = MaterialTheme.typography.labelMedium, color = LXTextSecondary)
-                                                }
-                                            }
-                                        },
-                                        onClick = {
-                                            showSyncDropdown = false
-                                            viewModel.searchExternalDb(state.title, ExternalDbSource.TMDB, context)
-                                            showExternalSyncDialog = true
-                                        }
-                                    )
-                                }
-                                ExternalDbSource.GOOGLE_BOOKS -> {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Column {
-                                                Text(src.displayName, fontWeight = FontWeight.Bold, color = LXTextPrimary)
-                                                Text("Books & ISBNs", style = MaterialTheme.typography.labelMedium, color = LXTextSecondary)
-                                            }
-                                        },
-                                        onClick = {
-                                            showSyncDropdown = false
-                                            viewModel.searchExternalDb(state.title, ExternalDbSource.GOOGLE_BOOKS, context)
-                                            showExternalSyncDialog = true
-                                        }
-                                    )
-                                }
-                                ExternalDbSource.OPEN_LIBRARY -> {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Column {
-                                                Text(src.displayName, fontWeight = FontWeight.Bold, color = LXTextPrimary)
-                                                Text("Books & Open Library Works", style = MaterialTheme.typography.labelMedium, color = LXTextSecondary)
-                                            }
-                                        },
-                                        onClick = {
-                                            showSyncDropdown = false
-                                            viewModel.searchExternalDb(state.title, ExternalDbSource.OPEN_LIBRARY, context)
-                                            showExternalSyncDialog = true
-                                        }
-                                    )
-                                }
-                                ExternalDbSource.ANILIST, ExternalDbSource.ANILIST_NOVEL -> {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Column {
-                                                val title = if (state.mediaType == MediaType.BOOK) {
-                                                    "AniList (Light Novels)"
-                                                } else {
-                                                    src.displayName
-                                                }
-                                                val subtitle = when (state.mediaType) {
-                                                    MediaType.MANHWA -> "Korean Webtoons & Manhwa"
-                                                    MediaType.MANGA -> "Manga & Asian Comics"
-                                                    MediaType.ANIME -> "Anime & OVAs"
-                                                    MediaType.BOOK -> "Light Novels & Web Novels"
-                                                    else -> if (state.mediaType.isReadType) "Manga & Web Novels" else "Anime & OVAs"
-                                                }
-                                                Text(title, fontWeight = FontWeight.Bold, color = LXTextPrimary)
-                                                Text(subtitle, style = MaterialTheme.typography.labelMedium, color = LXTextSecondary)
-                                            }
-                                        },
-                                        onClick = {
-                                            showSyncDropdown = false
-                                            viewModel.searchExternalDb(state.title, ExternalDbSource.ANILIST, context)
-                                            showExternalSyncDialog = true
-                                        }
-                                    )
-                                }
-                                ExternalDbSource.IGDB -> {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Column {
-                                                Text(src.displayName, fontWeight = FontWeight.Bold, color = LXTextPrimary)
-                                                Text("Games, Platforms & Franchises", style = MaterialTheme.typography.labelMedium, color = LXTextSecondary)
-                                            }
-                                        },
-                                        onClick = {
-                                            showSyncDropdown = false
-                                            viewModel.searchExternalDb(state.title, ExternalDbSource.IGDB, context)
-                                            showExternalSyncDialog = true
-                                        }
-                                    )
-                                }
-                                ExternalDbSource.RAWG -> {
-                                    DropdownMenuItem(
-                                        text = {
-                                            Column {
-                                                Text(src.displayName, fontWeight = FontWeight.Bold, color = LXTextPrimary)
-                                                Text("Games Database (API key required)", style = MaterialTheme.typography.labelMedium, color = LXTextSecondary)
-                                            }
-                                        },
-                                        onClick = {
-                                            showSyncDropdown = false
-                                            viewModel.searchExternalDb(state.title, ExternalDbSource.RAWG, context)
-                                            showExternalSyncDialog = true
-                                        }
-                                    )
-                                }
-                            }
+                            )
                         }
                     }
                 }
@@ -2356,7 +2216,6 @@ fun AddEditScreen(
 
             if (showExternalSyncDialog) {
                 ExternalDbSyncDialog(
-                    isOpen = showExternalSyncDialog,
                     onDismiss = { showExternalSyncDialog = false },
                     syncState = syncState,
                     initialQuery = state.title,
@@ -3144,7 +3003,6 @@ private fun DatePickerField(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ExternalDbSyncDialog(
-    isOpen: Boolean,
     onDismiss: () -> Unit,
     syncState: ExternalSyncUiState,
     initialQuery: String,
@@ -3155,8 +3013,6 @@ private fun ExternalDbSyncDialog(
     onSelectGame: (GameSearchResult) -> Unit = {},
     onSelectMusic: (MusicSearchResult) -> Unit = {}
 ) {
-    if (!isOpen) return
-
     var searchInput by remember(initialQuery) { mutableStateOf(initialQuery) }
     var expandedItemKey by remember { mutableStateOf<String?>(null) }
     val uriHandler = LocalUriHandler.current
@@ -3241,33 +3097,31 @@ private fun ExternalDbSyncDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     availableSources.forEach { source ->
-                        val effectiveTarget = if (source == ExternalDbSource.ANILIST_NOVEL) ExternalDbSource.ANILIST else source
-                        val isChipSelected = syncState.selectedSource == source ||
-                            (effectiveTarget == ExternalDbSource.ANILIST && syncState.selectedSource == ExternalDbSource.ANILIST_NOVEL)
+                        val isChipSelected = syncState.selectedSource == source
                         val chipLabelText = when {
-                            effectiveTarget == ExternalDbSource.ANILIST && mediaType == MediaType.BOOK -> "AniList (Light Novel)"
-                            else -> effectiveTarget.displayName
+                            source == ExternalDbSource.ANILIST && mediaType == MediaType.BOOK -> "AniList (Light Novel)"
+                            else -> source.displayName
                         }
                         FilterChip(
                             selected = isChipSelected,
                             onClick = {
                                 if (!isChipSelected) {
                                     expandedItemKey = null
-                                    onSearch(searchInput, effectiveTarget)
+                                    onSearch(searchInput, source)
                                 }
                             },
                             label = {
-                                if (effectiveTarget == ExternalDbSource.TMDB) {
+                                if (source == ExternalDbSource.TMDB) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Image(
                                             painter = painterResource(R.drawable.ic_tmdb_logo),
-                                            contentDescription = effectiveTarget.shortName,
+                                            contentDescription = source.shortName,
                                             modifier = Modifier.height(12.dp).width(18.dp)
                                         )
-                                        Text(effectiveTarget.shortName, style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false)
+                                        Text(source.shortName, style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false)
                                     }
                                 } else {
                                     Text(chipLabelText, style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false)
@@ -4177,4 +4031,31 @@ private fun CurrentPlaybackTimeSection(
             }
         }
     }
+}
+
+/** Sync-from-DB dropdown title per source (DEAD-02: one menu item instead of 9 copies). */
+private fun syncMenuTitle(src: ExternalDbSource, mediaType: MediaType): String =
+    if (src == ExternalDbSource.ANILIST && mediaType == MediaType.BOOK) "AniList (Light Novels)" else src.displayName
+
+/** Sync-from-DB dropdown subtitle per source and category. */
+private fun syncMenuSubtitle(src: ExternalDbSource, mediaType: MediaType): String = when (src) {
+    ExternalDbSource.MUSICBRAINZ -> "Tracks, albums, artists & cover art"
+    ExternalDbSource.MAL -> when (mediaType) {
+        MediaType.BOOK -> "Light Novels & Web Novels"
+        MediaType.MANGA -> "Manga & Asian Comics"
+        MediaType.MANHWA -> "Manhwa & Webtoons"
+        else -> "Anime & OVAs"
+    }
+    ExternalDbSource.MANGADEX -> "Manga, Manhwa, Manhua"
+    ExternalDbSource.TMDB -> "Movies & TV Shows"
+    ExternalDbSource.GOOGLE_BOOKS -> "Books & ISBNs"
+    ExternalDbSource.OPEN_LIBRARY -> "Books & Open Library Works"
+    ExternalDbSource.ANILIST -> when (mediaType) {
+        MediaType.MANHWA -> "Korean Webtoons & Manhwa"
+        MediaType.MANGA -> "Manga & Asian Comics"
+        MediaType.BOOK -> "Light Novels & Web Novels"
+        else -> "Anime & OVAs"
+    }
+    ExternalDbSource.IGDB -> "Games, Platforms & Franchises"
+    ExternalDbSource.RAWG -> "Games Database (API key required)"
 }

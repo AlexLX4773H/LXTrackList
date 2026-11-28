@@ -403,7 +403,7 @@ fun MediaCard(
                             val dateInfo = when {
                                 entry.formatAiredDateRange().isNotBlank() -> entry.formatAiredDateRange()
                                 entry.formatUserDateRange().isNotBlank() -> entry.formatUserDateRange()
-                                else -> formatDateRange(entry.startDate, entry.finishDate)
+                                else -> ""
                             }
                             val subtitleText = when {
                                 !entry.creator.isNullOrBlank() -> "${entry.getCreatorRoleLabel()}: ${entry.creator}"
@@ -1038,13 +1038,6 @@ fun MediaCard(
         }
     }
 }
-}
-
-private fun formatDateRange(start: Long?, finish: Long?): String {
-    if (start == null && finish == null) return ""
-    val startStr = start?.let { com.lx.tracklist.util.DateFormats.formatIsoDateOnly(it) } ?: "???"
-    val finishStr = finish?.let { com.lx.tracklist.util.DateFormats.formatIsoDateOnly(it) } ?: if (start != null) "???" else ""
-    return if (finishStr.isNotBlank()) "$startStr - $finishStr" else startStr
 }
 
 @Composable

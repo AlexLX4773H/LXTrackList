@@ -1,6 +1,7 @@
 package com.lx.tracklist.ui.library
 
 import android.Manifest
+import com.lx.tracklist.ui.components.TriStateTagCheckbox
 import com.lx.tracklist.ui.theme.isTabletLayout
 import com.lx.tracklist.ui.theme.lxCardShape
 import android.content.pm.PackageManager
@@ -889,413 +890,13 @@ fun LibraryScreen(
                         )
                     },
                     actions = {
-                        val isBeyond = ThemeManager.isBeyondTheme
-                        val isSlime = ThemeManager.isSlimeTheme
-                        val isGate = ThemeManager.isGateTheme
-                        val isSky = ThemeManager.isSkyTheme
-                        if (isBeyond) {
-                            // Beyond Theme: Glasses (Sort), Sliders (All Filters), Blood Sword (Select Mode)
-                            Box {
-                                IconButton(onClick = { viewModel.setSortMenuOpen(true) }) {
-                                    Image(
-                                        painter = painterResource(R.drawable.theme_beyond_icon_glasses),
-                                        contentDescription = "Sort",
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = state.isSortMenuOpen,
-                                    onDismissRequest = { viewModel.setSortMenuOpen(false) },
-                                    containerColor = LXSurfaceElevated
-                                ) {
-                                    LibrarySortOption.entries.forEach { option ->
-                                        val isCurrent = state.selectedSort == option
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = option.getDisplayLabel(state.selectedCategoryFilter, state.selectedCustomCategoryFilter, state.customCategories),
-                                                    color = if (isCurrent) Color(0xFFFC8181) else LXTextPrimary,
-                                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
-                                                )
-                                            },
-                                            onClick = { viewModel.setSortOption(option) },
-                                            trailingIcon = {
-                                                if (isCurrent) {
-                                                    Icon(
-                                                        Icons.Default.Check,
-                                                        contentDescription = null,
-                                                        tint = Color(0xFFFC8181),
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Filter Button with Badge
-                            IconButton(onClick = { viewModel.setFilterSheetOpen(true) }) {
-                                if (state.activeFilterCount > 0) {
-                                    BadgedBox(
-                                        badge = {
-                                            Badge(
-                                                containerColor = Color(0xFFE53E3E),
-                                                contentColor = Color.White
-                                            ) {
-                                                Text(state.activeFilterCount.toString(), fontWeight = FontWeight.Bold)
-                                            }
-                                        }
-                                    ) {
-                                        Image(
-                                            painter = painterResource(R.drawable.theme_beyond_icon_filters),
-                                            contentDescription = "All Filters",
-                                            modifier = Modifier.size(24.dp)
-                                        )
-                                    }
-                                } else {
-                                    Image(
-                                        painter = painterResource(R.drawable.theme_beyond_icon_filters),
-                                        contentDescription = "All Filters",
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
-
-                            // Blood sword multi-select toggle button
-                            IconButton(onClick = {
-                                if (visibleIds.isNotEmpty()) {
-                                    viewModel.enterSelectionMode()
-                                }
-                            }) {
-                                Image(
-                                    painter = painterResource(R.drawable.theme_beyond_icon_sword),
-                                    contentDescription = "Select Mode",
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        } else if (isSlime) {
-                            // Slime Theme: Sort Bars (Sort), Sliders (All Filters), Checklist (Select Mode)
-                            Box {
-                                IconButton(onClick = { viewModel.setSortMenuOpen(true) }) {
-                                    Image(
-                                        painter = painterResource(R.drawable.theme_slime_icon_sort),
-                                        contentDescription = "Sort",
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = state.isSortMenuOpen,
-                                    onDismissRequest = { viewModel.setSortMenuOpen(false) },
-                                    containerColor = LXSurfaceElevated
-                                ) {
-                                    LibrarySortOption.entries.forEach { option ->
-                                        val isCurrent = state.selectedSort == option
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = option.getDisplayLabel(state.selectedCategoryFilter, state.selectedCustomCategoryFilter, state.customCategories),
-                                                    color = if (isCurrent) Color(0xFF38BDF8) else LXTextPrimary,
-                                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
-                                                )
-                                            },
-                                            onClick = { viewModel.setSortOption(option) },
-                                            trailingIcon = {
-                                                if (isCurrent) {
-                                                    Icon(
-                                                        Icons.Default.Check,
-                                                        contentDescription = null,
-                                                        tint = Color(0xFF38BDF8),
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Filter Button with Badge
-                            IconButton(onClick = { viewModel.setFilterSheetOpen(true) }) {
-                                if (state.activeFilterCount > 0) {
-                                    BadgedBox(
-                                        badge = {
-                                            Badge(
-                                                containerColor = Color(0xFF38BDF8),
-                                                contentColor = Color(0xFF0369A1)
-                                            ) {
-                                                Text(state.activeFilterCount.toString(), fontWeight = FontWeight.Bold)
-                                            }
-                                        }
-                                    ) {
-                                        Image(
-                                            painter = painterResource(R.drawable.theme_slime_icon_filters),
-                                            contentDescription = "All Filters",
-                                            modifier = Modifier.size(24.dp)
-                                        )
-                                    }
-                                } else {
-                                    Image(
-                                        painter = painterResource(R.drawable.theme_slime_icon_filters),
-                                        contentDescription = "All Filters",
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
-
-                            // Slime checklist multi-select toggle button
-                            IconButton(onClick = {
-                                if (visibleIds.isNotEmpty()) {
-                                    viewModel.enterSelectionMode()
-                                }
-                            }) {
-                                Image(
-                                    painter = painterResource(R.drawable.theme_slime_icon_checklist),
-                                    contentDescription = "Select Mode",
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        } else if (isGate) {
-                            // Gate Theme: Portal Arch (Sort), Tactical Runic Sliders (All Filters), Crossed Blades (Select Mode)
-                            Box {
-                                IconButton(onClick = { viewModel.setSortMenuOpen(true) }) {
-                                    Image(
-                                        painter = painterResource(R.drawable.theme_gate_header_portal_arch),
-                                        contentDescription = "Sort",
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = state.isSortMenuOpen,
-                                    onDismissRequest = { viewModel.setSortMenuOpen(false) },
-                                    containerColor = LXSurfaceElevated
-                                ) {
-                                    LibrarySortOption.entries.forEach { option ->
-                                        val isCurrent = state.selectedSort == option
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = option.getDisplayLabel(state.selectedCategoryFilter, state.selectedCustomCategoryFilter, state.customCategories),
-                                                    color = if (isCurrent) Color(0xFFFBBF24) else LXTextPrimary,
-                                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
-                                                )
-                                            },
-                                            onClick = { viewModel.setSortOption(option) },
-                                            trailingIcon = {
-                                                if (isCurrent) {
-                                                    Icon(
-                                                        Icons.Default.Check,
-                                                        contentDescription = null,
-                                                        tint = Color(0xFFFBBF24),
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Filter Button with Badge
-                            IconButton(onClick = { viewModel.setFilterSheetOpen(true) }) {
-                                if (state.activeFilterCount > 0) {
-                                    BadgedBox(
-                                        badge = {
-                                            Badge(
-                                                containerColor = com.lx.tracklist.ui.theme.LXWarningAmber,
-                                                contentColor = Color(0xFF141416)
-                                            ) {
-                                                Text(state.activeFilterCount.toString(), fontWeight = FontWeight.Bold)
-                                            }
-                                        }
-                                    ) {
-                                        Image(
-                                            painter = painterResource(R.drawable.theme_gate_icon_filters),
-                                            contentDescription = "All Filters",
-                                            modifier = Modifier.size(24.dp)
-                                        )
-                                    }
-                                } else {
-                                    Image(
-                                        painter = painterResource(R.drawable.theme_gate_icon_filters),
-                                        contentDescription = "All Filters",
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
-
-                            // Tactical crossed blades multi-select toggle button
-                            IconButton(onClick = {
-                                if (visibleIds.isNotEmpty()) {
-                                    viewModel.enterSelectionMode()
-                                }
-                            }) {
-                                Image(
-                                    painter = painterResource(R.drawable.theme_gate_icon_select),
-                                    contentDescription = "Select Mode",
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        } else if (isSky) {
-                            // Holographic sort button
-                            Box {
-                                IconButton(onClick = { viewModel.setSortMenuOpen(true) }) {
-                                    Image(
-                                        painter = painterResource(R.drawable.theme_sky_header_sort_btn),
-                                        contentDescription = "Sort",
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                                DropdownMenu(
-                                    expanded = state.isSortMenuOpen,
-                                    onDismissRequest = { viewModel.setSortMenuOpen(false) },
-                                    containerColor = LXSurfaceElevated
-                                ) {
-                                    LibrarySortOption.entries.forEach { option ->
-                                        val isCurrent = state.selectedSort == option
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = option.getDisplayLabel(state.selectedCategoryFilter, state.selectedCustomCategoryFilter, state.customCategories),
-                                                    color = if (isCurrent) Color(0xFF06B6D4) else LXTextPrimary,
-                                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
-                                                )
-                                            },
-                                            onClick = { viewModel.setSortOption(option) },
-                                            trailingIcon = {
-                                                if (isCurrent) {
-                                                    Icon(
-                                                        Icons.Default.Check,
-                                                        contentDescription = null,
-                                                        tint = Color(0xFF06B6D4),
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Holographic Filter Button with Badge (replaces redundant search button)
-                            IconButton(onClick = { viewModel.setFilterSheetOpen(true) }) {
-                                if (state.activeFilterCount > 0) {
-                                    BadgedBox(
-                                        badge = {
-                                            Badge(
-                                                containerColor = Color(0xFFFB923C),
-                                                contentColor = Color(0xFF0F172A)
-                                            ) {
-                                                Text(state.activeFilterCount.toString(), fontWeight = FontWeight.Bold)
-                                            }
-                                        }
-                                    ) {
-                                        Image(
-                                            painter = painterResource(R.drawable.theme_sky_header_filter_btn),
-                                            contentDescription = "All Filters",
-                                            modifier = Modifier.size(24.dp)
-                                        )
-                                    }
-                                } else {
-                                    Image(
-                                        painter = painterResource(R.drawable.theme_sky_header_filter_btn),
-                                        contentDescription = "All Filters",
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
-                            }
-
-                            // Holographic checklist button
-                            IconButton(onClick = {
-                                if (visibleIds.isNotEmpty()) {
-                                    viewModel.enterSelectionMode()
-                                }
-                            }) {
-                                Image(
-                                    painter = painterResource(R.drawable.theme_sky_header_list_btn),
-                                    contentDescription = "Select Mode",
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        } else {
-                            // Sort Button with Dropdown
-                            Box {
-                                IconButton(onClick = { viewModel.setSortMenuOpen(true) }) {
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.Sort,
-                                        contentDescription = "Sort",
-                                        tint = LXPrimaryGreen
-                                    )
-                                }
-
-                                DropdownMenu(
-                                    expanded = state.isSortMenuOpen,
-                                    onDismissRequest = { viewModel.setSortMenuOpen(false) },
-                                    containerColor = LXSurfaceElevated
-                                ) {
-                                    LibrarySortOption.entries.forEach { option ->
-                                        val isCurrent = state.selectedSort == option
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = option.getDisplayLabel(state.selectedCategoryFilter, state.selectedCustomCategoryFilter, state.customCategories),
-                                                    color = if (isCurrent) LXPrimaryGreen else LXTextPrimary,
-                                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
-                                                )
-                                            },
-                                            onClick = { viewModel.setSortOption(option) },
-                                            trailingIcon = {
-                                                if (isCurrent) {
-                                                    Icon(
-                                                        Icons.Default.Check,
-                                                        contentDescription = null,
-                                                        tint = LXPrimaryGreen,
-                                                        modifier = Modifier.size(16.dp)
-                                                    )
-                                                }
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Advanced Filter Button with Badge
-                            IconButton(onClick = { viewModel.setFilterSheetOpen(true) }) {
-                                if (state.activeFilterCount > 0) {
-                                    BadgedBox(
-                                        badge = {
-                                            Badge(
-                                                containerColor = LXPrimaryGreen,
-                                                contentColor = LXBackgroundBlack
-                                            ) {
-                                                Text(state.activeFilterCount.toString(), fontWeight = FontWeight.Bold)
-                                            }
-                                        }
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Tune,
-                                            contentDescription = "All Filters",
-                                            tint = LXPrimaryGreen
-                                        )
-                                    }
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Default.Tune,
-                                        contentDescription = "All Filters",
-                                        tint = LXTextSecondary
-                                    )
-                                }
-                            }
-
-                            // Multi-select toggle button
-                            IconButton(onClick = {
-                                if (visibleIds.isNotEmpty()) {
-                                    viewModel.enterSelectionMode()
-                                }
-                            }) {
-                                Icon(Icons.Default.Checklist, contentDescription = "Select Mode", tint = LXTextSecondary)
-                            }
-                        }
+                        LibraryTopBarActions(
+                            state = state,
+                            onSortMenuOpenChange = { viewModel.setSortMenuOpen(it) },
+                            onSortSelected = { viewModel.setSortOption(it) },
+                            onOpenFilters = { viewModel.setFilterSheetOpen(true) },
+                            onEnterSelection = { if (visibleIds.isNotEmpty()) viewModel.enterSelectionMode() }
+                        )
                     },
                     colors = TopAppBarDefaults.topAppBarColors(containerColor = if (ThemeManager.effectiveBackgroundImage != null) Color.Transparent else LXBackgroundBlack)
                 )
@@ -2063,53 +1664,119 @@ private fun RemovableFilterBadge(
     )
 }
 
-@Composable
-private fun TriStateTagCheckbox(
-    state: TagSelectionState,
-    modifier: Modifier = Modifier
-) {
-    val boxSize = 20.dp
-    val shape = RoundedCornerShape(4.dp)
+/** Right-hand state badge of a filter row: a tinted pill plus a solid marker box. */
+private data class FilterRowBadge(
+    val label: String,
+    val color: Color,
+    val markerIcon: ImageVector,
+    val markerTint: Color,
+    val markerDescription: String
+)
 
-    when (state) {
-        TagSelectionState.UNSELECTED -> {
-            Box(
-                modifier = modifier
-                    .size(boxSize)
-                    .border(BorderStroke(1.5.dp, LXTextSecondary.copy(alpha = 0.6f)), shape)
-                    .clip(shape)
+/**
+ * Shared multi-state filter row used by the Extra Options toggles (DEAD-04: replaces three
+ * near-identical composables). [badge] == null renders the neutral "off" state.
+ */
+@Composable
+private fun FilterStateRow(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    accent: Color,
+    iconBackground: Color,
+    badge: FilterRowBadge?,
+    onClick: () -> Unit
+) {
+    val active = badge != null
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (active) accent.copy(alpha = 0.12f) else LXSurfaceElevated)
+            .border(
+                width = if (active) 1.dp else 0.5.dp,
+                color = if (active) accent.copy(alpha = 0.6f) else LXBorder,
+                shape = RoundedCornerShape(10.dp)
             )
-        }
-        TagSelectionState.INCLUDED -> {
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.weight(1f)
+        ) {
             Box(
-                modifier = modifier
-                    .size(boxSize)
-                    .background(LXPrimaryGreen, shape)
-                    .clip(shape),
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(iconBackground),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = "Included (✓)",
-                    tint = LXBackgroundBlack,
-                    modifier = Modifier.size(15.dp)
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium.copy(
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Medium
+                    ),
+                    color = if (active) accent else LXTextPrimary
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (active) accent.copy(alpha = 0.85f) else LXTextSecondary
                 )
             }
         }
-        TagSelectionState.EXCLUDED -> {
-            Box(
-                modifier = modifier
-                    .size(boxSize)
-                    .background(LXErrorRed, shape)
-                    .clip(shape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "Excluded (✕)",
-                    tint = Color.White,
-                    modifier = Modifier.size(14.dp)
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (badge == null) {
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .border(BorderStroke(1.5.dp, LXTextSecondary.copy(alpha = 0.5f)), RoundedCornerShape(4.dp))
+                        .clip(RoundedCornerShape(4.dp))
                 )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(badge.color.copy(alpha = 0.2f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = badge.label,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = badge.color
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .background(badge.color, RoundedCornerShape(4.dp))
+                        .clip(RoundedCornerShape(4.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = badge.markerIcon,
+                        contentDescription = badge.markerDescription,
+                        tint = badge.markerTint,
+                        modifier = Modifier.size(13.dp)
+                    )
+                }
             }
         }
     }
@@ -2123,151 +1790,24 @@ private fun TriStateFilterRow(
     state: InclusionFilterOption,
     onClick: () -> Unit
 ) {
-    val activeColor = when (state) {
+    val accent = when (state) {
         InclusionFilterOption.INCLUDE_ONLY -> LXPrimaryGreen
         InclusionFilterOption.EXCLUDE -> LXErrorRed
         InclusionFilterOption.ALL -> LXTextSecondary
     }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                when (state) {
-                    InclusionFilterOption.INCLUDE_ONLY -> LXPrimaryGreen.copy(alpha = 0.12f)
-                    InclusionFilterOption.EXCLUDE -> LXErrorRed.copy(alpha = 0.12f)
-                    InclusionFilterOption.ALL -> LXSurfaceElevated
-                }
-            )
-            .border(
-                width = if (state != InclusionFilterOption.ALL) 1.dp else 0.5.dp,
-                color = when (state) {
-                    InclusionFilterOption.INCLUDE_ONLY -> LXPrimaryGreen.copy(alpha = 0.6f)
-                    InclusionFilterOption.EXCLUDE -> LXErrorRed.copy(alpha = 0.6f)
-                    InclusionFilterOption.ALL -> LXBorder
-                },
-                shape = RoundedCornerShape(10.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(
-                        when (state) {
-                            InclusionFilterOption.INCLUDE_ONLY -> LXPrimaryGreen.copy(alpha = 0.2f)
-                            InclusionFilterOption.EXCLUDE -> LXErrorRed.copy(alpha = 0.2f)
-                            InclusionFilterOption.ALL -> LXSurfaceBlack
-                        }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = activeColor,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = if (state != InclusionFilterOption.ALL) FontWeight.Bold else FontWeight.Medium
-                    ),
-                    color = if (state != InclusionFilterOption.ALL) activeColor else LXTextPrimary
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (state != InclusionFilterOption.ALL) activeColor.copy(alpha = 0.85f) else LXTextSecondary
-                )
-            }
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            when (state) {
-                InclusionFilterOption.ALL -> {
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .border(BorderStroke(1.5.dp, LXTextSecondary.copy(alpha = 0.5f)), RoundedCornerShape(4.dp))
-                            .clip(RoundedCornerShape(4.dp))
-                    )
-                }
-                InclusionFilterOption.INCLUDE_ONLY -> {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(LXPrimaryGreen.copy(alpha = 0.2f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "Included",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = LXPrimaryGreen
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .background(LXPrimaryGreen, RoundedCornerShape(4.dp))
-                            .clip(RoundedCornerShape(4.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = "Included",
-                            tint = LXBackgroundBlack,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-                }
-                InclusionFilterOption.EXCLUDE -> {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(LXErrorRed.copy(alpha = 0.2f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "Excluded",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = LXErrorRed
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .background(LXErrorRed, RoundedCornerShape(4.dp))
-                            .clip(RoundedCornerShape(4.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Excluded",
-                            tint = Color.White,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
+    FilterStateRow(
+        title = title,
+        subtitle = subtitle,
+        icon = icon,
+        accent = accent,
+        iconBackground = if (state == InclusionFilterOption.ALL) LXSurfaceBlack else accent.copy(alpha = 0.2f),
+        badge = when (state) {
+            InclusionFilterOption.ALL -> null
+            InclusionFilterOption.INCLUDE_ONLY -> FilterRowBadge("Included", LXPrimaryGreen, Icons.Default.Check, LXBackgroundBlack, "Included")
+            InclusionFilterOption.EXCLUDE -> FilterRowBadge("Excluded", LXErrorRed, Icons.Default.Close, Color.White, "Excluded")
+        },
+        onClick = onClick
+    )
 }
 
 @Composable
@@ -2279,183 +1819,31 @@ private fun AiringFilterRow(
     state: AiringFilterOption,
     onClick: () -> Unit
 ) {
-    val activeColor = when (state) {
+    val amber = com.lx.tracklist.ui.theme.LXWarningAmber
+    val accent = when (state) {
         AiringFilterOption.AIRING_ONLY -> LXAiringBlue
-        AiringFilterOption.NYA_ONLY -> com.lx.tracklist.ui.theme.LXWarningAmber
+        AiringFilterOption.NYA_ONLY -> amber
         AiringFilterOption.EXCLUDE -> LXErrorRed
         AiringFilterOption.ALL -> LXTextSecondary
     }
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                when (state) {
-                    AiringFilterOption.AIRING_ONLY -> LXAiringBlue.copy(alpha = 0.12f)
-                    AiringFilterOption.NYA_ONLY -> com.lx.tracklist.ui.theme.LXWarningAmber.copy(alpha = 0.12f)
-                    AiringFilterOption.EXCLUDE -> LXErrorRed.copy(alpha = 0.12f)
-                    AiringFilterOption.ALL -> LXSurfaceElevated
-                }
-            )
-            .border(
-                width = if (state != AiringFilterOption.ALL) 1.dp else 0.5.dp,
-                color = when (state) {
-                    AiringFilterOption.AIRING_ONLY -> LXAiringBlue.copy(alpha = 0.6f)
-                    AiringFilterOption.NYA_ONLY -> com.lx.tracklist.ui.theme.LXWarningAmber.copy(alpha = 0.6f)
-                    AiringFilterOption.EXCLUDE -> LXErrorRed.copy(alpha = 0.6f)
-                    AiringFilterOption.ALL -> LXBorder
-                },
-                shape = RoundedCornerShape(10.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(
-                        when (state) {
-                            AiringFilterOption.AIRING_ONLY -> LXAiringBlue.copy(alpha = 0.2f)
-                            AiringFilterOption.NYA_ONLY -> com.lx.tracklist.ui.theme.LXWarningAmber.copy(alpha = 0.2f)
-                            AiringFilterOption.EXCLUDE -> LXErrorRed.copy(alpha = 0.2f)
-                            AiringFilterOption.ALL -> LXSurfaceBlack
-                        }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = activeColor,
-                    modifier = Modifier.size(16.dp)
-                )
+    FilterStateRow(
+        title = title,
+        subtitle = subtitle,
+        icon = icon,
+        accent = accent,
+        iconBackground = if (state == AiringFilterOption.ALL) LXSurfaceBlack else accent.copy(alpha = 0.2f),
+        badge = when (state) {
+            AiringFilterOption.ALL -> null
+            AiringFilterOption.AIRING_ONLY ->
+                FilterRowBadge(pillLabel.ifBlank { "Only" }, LXAiringBlue, Icons.Default.Check, LXBackgroundBlack, "Included")
+            AiringFilterOption.NYA_ONLY -> pillLabel.ifBlank { "NYA" }.let {
+                FilterRowBadge(it, amber, Icons.Default.Check, LXBackgroundBlack, it)
             }
-
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = if (state != AiringFilterOption.ALL) FontWeight.Bold else FontWeight.Medium
-                    ),
-                    color = if (state != AiringFilterOption.ALL) activeColor else LXTextPrimary
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (state != AiringFilterOption.ALL) activeColor.copy(alpha = 0.85f) else LXTextSecondary
-                )
-            }
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            when (state) {
-                AiringFilterOption.ALL -> {
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .border(BorderStroke(1.5.dp, LXTextSecondary.copy(alpha = 0.5f)), RoundedCornerShape(4.dp))
-                            .clip(RoundedCornerShape(4.dp))
-                    )
-                }
-                AiringFilterOption.AIRING_ONLY -> {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(LXAiringBlue.copy(alpha = 0.2f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = pillLabel.ifBlank { "Only" },
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = LXAiringBlue
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .background(LXAiringBlue, RoundedCornerShape(4.dp))
-                            .clip(RoundedCornerShape(4.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = "Included",
-                            tint = LXBackgroundBlack,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-                }
-                AiringFilterOption.NYA_ONLY -> {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(com.lx.tracklist.ui.theme.LXWarningAmber.copy(alpha = 0.2f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = pillLabel.ifBlank { "NYA" },
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = com.lx.tracklist.ui.theme.LXWarningAmber
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .background(com.lx.tracklist.ui.theme.LXWarningAmber, RoundedCornerShape(4.dp))
-                            .clip(RoundedCornerShape(4.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = pillLabel.ifBlank { "NYA" },
-                            tint = LXBackgroundBlack,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-                }
-                AiringFilterOption.EXCLUDE -> {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(LXErrorRed.copy(alpha = 0.2f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = pillLabel.ifBlank { "Finished" },
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = LXErrorRed
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .background(LXErrorRed, RoundedCornerShape(4.dp))
-                            .clip(RoundedCornerShape(4.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "Excluded",
-                            tint = Color.White,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
+            AiringFilterOption.EXCLUDE ->
+                FilterRowBadge(pillLabel.ifBlank { "Finished" }, LXErrorRed, Icons.Default.Close, Color.White, "Excluded")
+        },
+        onClick = onClick
+    )
 }
 
 @Composable
@@ -2463,181 +1851,36 @@ private fun CoverImageFilterRow(
     state: CoverImageFilterOption,
     onClick: () -> Unit
 ) {
-    val activeColor = when (state) {
+    val amber = com.lx.tracklist.ui.theme.LXWarningAmber
+    val accent = when (state) {
         CoverImageFilterOption.HAS_COVER -> LXPrimaryGreen
         CoverImageFilterOption.BROKEN_COVER -> LXWarningAmber
         CoverImageFilterOption.NO_COVER -> LXWarningAmber
         CoverImageFilterOption.ALL -> LXTextSecondary
     }
-
-    val icon = when (state) {
-        CoverImageFilterOption.BROKEN_COVER -> Icons.Default.BrokenImage
-        CoverImageFilterOption.NO_COVER -> Icons.Default.Close
-        else -> Icons.Default.ImageFill
-    }
-
-    val subtitle = formatCoverImageFilterSubtitle(state)
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .background(
-                if (state == CoverImageFilterOption.ALL) LXSurfaceElevated else activeColor.copy(alpha = 0.12f)
-            )
-            .border(
-                width = if (state != CoverImageFilterOption.ALL) 1.dp else 0.5.dp,
-                color = if (state == CoverImageFilterOption.ALL) LXBorder else activeColor.copy(alpha = 0.6f),
-                shape = RoundedCornerShape(10.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.weight(1f)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(28.dp)
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(
-                        when (state) {
-                            CoverImageFilterOption.HAS_COVER -> LXPrimaryGreen.copy(alpha = 0.2f)
-                            CoverImageFilterOption.BROKEN_COVER -> LXErrorRed.copy(alpha = 0.2f)
-                            CoverImageFilterOption.NO_COVER -> com.lx.tracklist.ui.theme.LXWarningAmber.copy(alpha = 0.2f)
-                            CoverImageFilterOption.ALL -> LXSurfaceBlack
-                        }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = activeColor,
-                    modifier = Modifier.size(16.dp)
-                )
-            }
-
-            Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                Text(
-                    text = "Cover Image",
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontWeight = if (state != CoverImageFilterOption.ALL) FontWeight.Bold else FontWeight.Medium
-                    ),
-                    color = if (state != CoverImageFilterOption.ALL) activeColor else LXTextPrimary
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (state != CoverImageFilterOption.ALL) activeColor.copy(alpha = 0.85f) else LXTextSecondary
-                )
-            }
-        }
-
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            when (state) {
-                CoverImageFilterOption.ALL -> {
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .border(BorderStroke(1.5.dp, LXTextSecondary.copy(alpha = 0.5f)), RoundedCornerShape(4.dp))
-                            .clip(RoundedCornerShape(4.dp))
-                    )
-                }
-                CoverImageFilterOption.HAS_COVER -> {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(LXPrimaryGreen.copy(alpha = 0.2f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "Has Cover",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = LXPrimaryGreen
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .background(LXPrimaryGreen, RoundedCornerShape(4.dp))
-                            .clip(RoundedCornerShape(4.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = "Has Cover",
-                            tint = LXBackgroundBlack,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-                }
-                CoverImageFilterOption.BROKEN_COVER -> {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(LXErrorRed.copy(alpha = 0.2f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "Broken URL",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = LXErrorRed
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .background(LXErrorRed, RoundedCornerShape(4.dp))
-                            .clip(RoundedCornerShape(4.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.BrokenImage,
-                            contentDescription = "Broken URL",
-                            tint = Color.White,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-                }
-                CoverImageFilterOption.NO_COVER -> {
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(com.lx.tracklist.ui.theme.LXWarningAmber.copy(alpha = 0.2f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = "No Cover",
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = com.lx.tracklist.ui.theme.LXWarningAmber
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(20.dp)
-                            .background(com.lx.tracklist.ui.theme.LXWarningAmber, RoundedCornerShape(4.dp))
-                            .clip(RoundedCornerShape(4.dp)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Close,
-                            contentDescription = "No Cover",
-                            tint = Color.White,
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-                }
-            }
-        }
-    }
+    FilterStateRow(
+        title = "Cover Image",
+        subtitle = formatCoverImageFilterSubtitle(state),
+        icon = when (state) {
+            CoverImageFilterOption.BROKEN_COVER -> Icons.Default.BrokenImage
+            CoverImageFilterOption.NO_COVER -> Icons.Default.Close
+            else -> Icons.Default.ImageFill
+        },
+        accent = accent,
+        iconBackground = when (state) {
+            CoverImageFilterOption.HAS_COVER -> LXPrimaryGreen.copy(alpha = 0.2f)
+            CoverImageFilterOption.BROKEN_COVER -> LXErrorRed.copy(alpha = 0.2f)
+            CoverImageFilterOption.NO_COVER -> amber.copy(alpha = 0.2f)
+            CoverImageFilterOption.ALL -> LXSurfaceBlack
+        },
+        badge = when (state) {
+            CoverImageFilterOption.ALL -> null
+            CoverImageFilterOption.HAS_COVER -> FilterRowBadge("Has Cover", LXPrimaryGreen, Icons.Default.Check, LXBackgroundBlack, "Has Cover")
+            CoverImageFilterOption.BROKEN_COVER -> FilterRowBadge("Broken URL", LXErrorRed, Icons.Default.BrokenImage, Color.White, "Broken URL")
+            CoverImageFilterOption.NO_COVER -> FilterRowBadge("No Cover", amber, Icons.Default.Close, Color.White, "No Cover")
+        },
+        onClick = onClick
+    )
 }
 
 @Composable
@@ -3359,7 +2602,6 @@ private fun AdvancedFilterSheet(
                     isAllCategories ||
                     state.includedPlatforms.isNotEmpty() ||
                     state.excludedPlatforms.isNotEmpty()
-                val showLanguageFilter = true
 
                 if (showPlatformsFilter) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -3479,141 +2721,139 @@ private fun AdvancedFilterSheet(
                 }
 
                 // Language Filter Section (For all entities except games)
-                if (showLanguageFilter) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("🌐", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                text = "Original Language",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = LXTextSecondary
+                            )
+                        }
+
+                        if (state.includedLanguages.isNotEmpty()) {
+                            TextButton(onClick = { viewModel.clearLanguageFilters() }) {
+                                Text("Clear", color = LXErrorRed, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+
+                    // Clickable Card to open Language Sub-Menu
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { showLanguageSubMenu = true },
+                        colors = CardDefaults.cardColors(containerColor = LXSurfaceElevated),
+                        border = BorderStroke(
+                            1.dp,
+                            if (state.includedLanguages.isNotEmpty()) LXPrimaryGreen.copy(alpha = 0.6f) else LXBorder
+                        ),
+                        shape = lxCardShape()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val firstFlag = state.includedLanguages.firstOrNull()?.let {
+                                    OriginalLanguageRegistry.findByCode(it)?.flagEmoji
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(LXPrimaryGreen.copy(alpha = 0.15f)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (firstFlag != null) {
+                                        Text(text = firstFlag, style = MaterialTheme.typography.titleMedium)
+                                    } else {
+                                        Text(text = "🌐", style = MaterialTheme.typography.bodyLarge)
+                                    }
+                                }
+                                Column {
+                                    Text(
+                                        text = "Original Language",
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = LXTextPrimary
+                                    )
+                                    val langSubtitle = when {
+                                        state.includedLanguages.isEmpty() -> "All Languages (Tap to filter)"
+                                        state.includedLanguages.size == 1 ->
+                                            OriginalLanguageRegistry.getDisplayWithFlag(state.includedLanguages.first()) ?: state.includedLanguages.first()
+                                        state.includedLanguages.size in 2..3 ->
+                                            state.includedLanguages.mapNotNull { OriginalLanguageRegistry.getDisplayWithFlag(it) ?: it }.joinToString(", ")
+                                        else ->
+                                            "${state.includedLanguages.take(2).mapNotNull { OriginalLanguageRegistry.getDisplayWithFlag(it) ?: it }.joinToString(", ")} +${state.includedLanguages.size - 2}"
+                                    }
+                                    Text(
+                                        text = langSubtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (state.includedLanguages.isNotEmpty()) LXPrimaryGreen else LXTextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+
+                            Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Text("🌐", style = MaterialTheme.typography.titleSmall)
-                                Text(
-                                    text = "Original Language",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = LXTextSecondary
+                                if (state.includedLanguages.isNotEmpty()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(4.dp),
+                                        color = LXPrimaryGreen.copy(alpha = 0.15f)
+                                    ) {
+                                        Text(
+                                            text = if (state.includedLanguages.size == 1) {
+                                                OriginalLanguageRegistry.findByCode(state.includedLanguages.first())?.displayName ?: state.includedLanguages.first()
+                                            } else {
+                                                "${state.includedLanguages.size} (OR)"
+                                            },
+                                            color = LXPrimaryGreen,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                                    contentDescription = "Open Language Filter",
+                                    tint = LXPrimaryGreen,
+                                    modifier = Modifier.size(14.dp)
                                 )
                             }
-
-                            if (state.includedLanguages.isNotEmpty()) {
-                                TextButton(onClick = { viewModel.clearLanguageFilters() }) {
-                                    Text("Clear", color = LXErrorRed, style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
                         }
+                    }
 
-                        // Clickable Card to open Language Sub-Menu
-                        Card(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .clickable { showLanguageSubMenu = true },
-                            colors = CardDefaults.cardColors(containerColor = LXSurfaceElevated),
-                            border = BorderStroke(
-                                1.dp,
-                                if (state.includedLanguages.isNotEmpty()) LXPrimaryGreen.copy(alpha = 0.6f) else LXBorder
-                            ),
-                            shape = lxCardShape()
+                    // Active Language Badges in Main Sheet
+                    if (state.includedLanguages.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    val firstFlag = state.includedLanguages.firstOrNull()?.let {
-                                        OriginalLanguageRegistry.findByCode(it)?.flagEmoji
-                                    }
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(LXPrimaryGreen.copy(alpha = 0.15f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (firstFlag != null) {
-                                            Text(text = firstFlag, style = MaterialTheme.typography.titleMedium)
-                                        } else {
-                                            Text(text = "🌐", style = MaterialTheme.typography.bodyLarge)
-                                        }
-                                    }
-                                    Column {
-                                        Text(
-                                            text = "Original Language",
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = LXTextPrimary
-                                        )
-                                        val langSubtitle = when {
-                                            state.includedLanguages.isEmpty() -> "All Languages (Tap to filter)"
-                                            state.includedLanguages.size == 1 ->
-                                                OriginalLanguageRegistry.getDisplayWithFlag(state.includedLanguages.first()) ?: state.includedLanguages.first()
-                                            state.includedLanguages.size in 2..3 ->
-                                                state.includedLanguages.mapNotNull { OriginalLanguageRegistry.getDisplayWithFlag(it) ?: it }.joinToString(", ")
-                                            else ->
-                                                "${state.includedLanguages.take(2).mapNotNull { OriginalLanguageRegistry.getDisplayWithFlag(it) ?: it }.joinToString(", ")} +${state.includedLanguages.size - 2}"
-                                        }
-                                        Text(
-                                            text = langSubtitle,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = if (state.includedLanguages.isNotEmpty()) LXPrimaryGreen else LXTextSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    if (state.includedLanguages.isNotEmpty()) {
-                                        Surface(
-                                            shape = RoundedCornerShape(4.dp),
-                                            color = LXPrimaryGreen.copy(alpha = 0.15f)
-                                        ) {
-                                            Text(
-                                                text = if (state.includedLanguages.size == 1) {
-                                                    OriginalLanguageRegistry.findByCode(state.includedLanguages.first())?.displayName ?: state.includedLanguages.first()
-                                                } else {
-                                                    "${state.includedLanguages.size} (OR)"
-                                                },
-                                                color = LXPrimaryGreen,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
-                                    }
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                                        contentDescription = "Open Language Filter",
-                                        tint = LXPrimaryGreen,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        // Active Language Badges in Main Sheet
-                        if (state.includedLanguages.isNotEmpty()) {
-                            FlowRow(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                state.includedLanguages.forEach { code ->
-                                    val display = OriginalLanguageRegistry.getDisplayWithFlag(code) ?: code
-                                    RemovableFilterBadge(
-                                        label = "+$display",
-                                        onRemove = { viewModel.removeLanguageFilter(code) }
-                                    )
-                                }
+                            state.includedLanguages.forEach { code ->
+                                val display = OriginalLanguageRegistry.getDisplayWithFlag(code) ?: code
+                                RemovableFilterBadge(
+                                    label = "+$display",
+                                    onRemove = { viewModel.removeLanguageFilter(code) }
+                                )
                             }
                         }
                     }
@@ -3843,4 +3083,120 @@ fun SlimeCategoryChip(
     }
 }
 
+/**
+ * Per-theme look of the Library top-bar actions (DEAD-04: one composable instead of 5 copies).
+ * `null` drawables mean the default Material vector icons.
+ */
+private data class LibraryActionStyle(
+    val sortIcon: Int?,
+    val filterIcon: Int?,
+    val selectIcon: Int?,
+    val accent: Color,
+    val badgeContainer: Color,
+    val badgeContent: Color
+)
 
+private fun libraryActionStyle(): LibraryActionStyle = when {
+    ThemeManager.isBeyondTheme -> LibraryActionStyle(
+        R.drawable.theme_beyond_icon_glasses, R.drawable.theme_beyond_icon_filters, R.drawable.theme_beyond_icon_sword,
+        accent = Color(0xFFFC8181), badgeContainer = Color(0xFFE53E3E), badgeContent = Color.White
+    )
+    ThemeManager.isSlimeTheme -> LibraryActionStyle(
+        R.drawable.theme_slime_icon_sort, R.drawable.theme_slime_icon_filters, R.drawable.theme_slime_icon_checklist,
+        accent = Color(0xFF38BDF8), badgeContainer = Color(0xFF38BDF8), badgeContent = Color(0xFF0369A1)
+    )
+    ThemeManager.isGateTheme -> LibraryActionStyle(
+        R.drawable.theme_gate_header_portal_arch, R.drawable.theme_gate_icon_filters, R.drawable.theme_gate_icon_select,
+        accent = Color(0xFFFBBF24), badgeContainer = com.lx.tracklist.ui.theme.LXWarningAmber, badgeContent = Color(0xFF141416)
+    )
+    ThemeManager.isSkyTheme -> LibraryActionStyle(
+        R.drawable.theme_sky_header_sort_btn, R.drawable.theme_sky_header_filter_btn, R.drawable.theme_sky_header_list_btn,
+        accent = Color(0xFF06B6D4), badgeContainer = Color(0xFFFB923C), badgeContent = Color(0xFF0F172A)
+    )
+    else -> LibraryActionStyle(
+        null, null, null,
+        accent = LXPrimaryGreen, badgeContainer = LXPrimaryGreen, badgeContent = LXBackgroundBlack
+    )
+}
+
+/** Sort menu, filter button (with active-count badge) and select-mode button of the Library top bar. */
+@Composable
+private fun LibraryTopBarActions(
+    state: LibraryUiState,
+    onSortMenuOpenChange: (Boolean) -> Unit,
+    onSortSelected: (LibrarySortOption) -> Unit,
+    onOpenFilters: () -> Unit,
+    onEnterSelection: () -> Unit
+) {
+    val style = libraryActionStyle()
+
+    @Composable
+    fun ActionIcon(drawable: Int?, vector: ImageVector, description: String, vectorTint: Color) {
+        if (drawable != null) {
+            Image(
+                painter = painterResource(drawable),
+                contentDescription = description,
+                modifier = Modifier.size(24.dp)
+            )
+        } else {
+            Icon(imageVector = vector, contentDescription = description, tint = vectorTint)
+        }
+    }
+
+    Box {
+        IconButton(onClick = { onSortMenuOpenChange(true) }) {
+            ActionIcon(style.sortIcon, Icons.AutoMirrored.Filled.Sort, "Sort", LXPrimaryGreen)
+        }
+        DropdownMenu(
+            expanded = state.isSortMenuOpen,
+            onDismissRequest = { onSortMenuOpenChange(false) },
+            containerColor = LXSurfaceElevated
+        ) {
+            LibrarySortOption.entries.forEach { option ->
+                val isCurrent = state.selectedSort == option
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = option.getDisplayLabel(state.selectedCategoryFilter, state.selectedCustomCategoryFilter, state.customCategories),
+                            color = if (isCurrent) style.accent else LXTextPrimary,
+                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal
+                        )
+                    },
+                    onClick = { onSortSelected(option) },
+                    trailingIcon = {
+                        if (isCurrent) {
+                            Icon(
+                                Icons.Default.Check,
+                                contentDescription = null,
+                                tint = style.accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    IconButton(onClick = onOpenFilters) {
+        val active = state.activeFilterCount > 0
+        val filterTint = if (active) LXPrimaryGreen else LXTextSecondary
+        if (active) {
+            BadgedBox(
+                badge = {
+                    Badge(containerColor = style.badgeContainer, contentColor = style.badgeContent) {
+                        Text(state.activeFilterCount.toString(), fontWeight = FontWeight.Bold)
+                    }
+                }
+            ) {
+                ActionIcon(style.filterIcon, Icons.Default.Tune, "All Filters", filterTint)
+            }
+        } else {
+            ActionIcon(style.filterIcon, Icons.Default.Tune, "All Filters", filterTint)
+        }
+    }
+
+    IconButton(onClick = onEnterSelection) {
+        ActionIcon(style.selectIcon, Icons.Default.Checklist, "Select Mode", LXTextSecondary)
+    }
+}

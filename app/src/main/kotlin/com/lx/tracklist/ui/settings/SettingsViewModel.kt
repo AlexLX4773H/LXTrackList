@@ -268,7 +268,6 @@ data class SettingsUiState(
     val allSubCategories: List<SubCategory> = emptyList(),
     val activeUser: UserProfile = UserProfile(id = 1L, name = "Main Profile", isDefault = true),
     val allUsers: List<UserProfile> = emptyList(),
-    val selectedProfileIdForDefaults: Long? = null,
     val isSwipeToSwitchTabsEnabled: Boolean = true,
     val isTachiyomiImportAsFavorites: Boolean = false,
     val coverCacheSizeFormatted: String = "0 B",
@@ -453,7 +452,6 @@ class SettingsViewModel(
                 _uiState.update { state ->
                     state.copy(
                         activeUser = user,
-                        selectedProfileIdForDefaults = user.id,
                         selectedConflictStrategy = repository.getConflictStrategy(user.id)
                     )
                 }
@@ -487,10 +485,7 @@ class SettingsViewModel(
         viewModelScope.launch {
             repository.allUsers.collect { users ->
                 _uiState.update { state ->
-                    state.copy(
-                        allUsers = users,
-                        selectedProfileIdForDefaults = state.selectedProfileIdForDefaults ?: users.firstOrNull()?.id
-                    )
+                    state.copy(allUsers = users)
                 }
             }
         }
@@ -516,10 +511,6 @@ class SettingsViewModel(
                 _uiState.update { it.copy(refetchEntryCounts = counts) }
             }
         }
-    }
-
-    fun selectProfileForDefaults(profileId: Long) {
-        _uiState.update { it.copy(selectedProfileIdForDefaults = profileId) }
     }
 
     fun startJikanSync(

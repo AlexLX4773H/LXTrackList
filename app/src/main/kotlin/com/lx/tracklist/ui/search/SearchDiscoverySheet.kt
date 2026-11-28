@@ -1,6 +1,7 @@
 package com.lx.tracklist.ui.search
 
 import androidx.compose.material3.minimumInteractiveComponentSize
+import com.lx.tracklist.ui.components.TriStateTagCheckbox
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -1127,202 +1128,110 @@ fun SearchDiscoverySheet(
                             }
                         }
 
-                        // 2. Load rest of the controls ONLY once a Mode is clicked!
-                        if (selectedAnimeMode == null) {
-                            Spacer(modifier = Modifier.height(18.dp))
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(LXSurfaceElevated)
-                                    .padding(vertical = 18.dp, horizontal = 16.dp),
-                                contentAlignment = Alignment.Center
+                        // 2. Mode-specific controls (a mode is always selected)
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Seasonal Controls (only when Seasonal mode is active)
+                        if (selectedAnimeMode == AnimeDiscoveryMode.SEASONAL) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Text(
-                                    text = "Select a mode above to customize discovery",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = LXTextSecondary
-                                )
+                                val (nextSeason, nextYear) = AnimeSeason.nextSeason()
+                                OutlinedButton(
+                                    onClick = {
+                                        selectedSeason = AnimeSeason.current()
+                                        selectedAnimeYear = currentYear
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(34.dp)
+                                ) {
+                                    Text("Current Season", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        selectedSeason = nextSeason
+                                        selectedAnimeYear = nextYear
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(34.dp)
+                                ) {
+                                    Text("Upcoming", style = MaterialTheme.typography.labelMedium, maxLines = 1)
+                                }
                             }
-                            Spacer(modifier = Modifier.height(14.dp))
-                        } else {
+
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            // Seasonal Controls (only when Seasonal mode is active)
-                            if (selectedAnimeMode == AnimeDiscoveryMode.SEASONAL) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    val (nextSeason, nextYear) = AnimeSeason.nextSeason()
-                                    OutlinedButton(
-                                        onClick = {
-                                            selectedSeason = AnimeSeason.current()
-                                            selectedAnimeYear = currentYear
-                                        },
-                                        shape = RoundedCornerShape(8.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(34.dp)
-                                    ) {
-                                        Text("Current Season", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                                    }
-
-                                    OutlinedButton(
-                                        onClick = {
-                                            selectedSeason = nextSeason
-                                            selectedAnimeYear = nextYear
-                                        },
-                                        shape = RoundedCornerShape(8.dp),
-                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .height(34.dp)
-                                    ) {
-                                        Text("Upcoming", style = MaterialTheme.typography.labelMedium, maxLines = 1)
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(10.dp))
-
-                                // Season Selector (2x2 Grid)
-                                Text(
-                                    text = "Season",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = LXTextSecondary
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    SeasonSelectorBox(
-                                        season = AnimeSeason.WINTER,
-                                        isSelected = selectedSeason == AnimeSeason.WINTER,
-                                        modifier = Modifier.weight(1f)
-                                    ) { selectedSeason = AnimeSeason.WINTER }
-
-                                    SeasonSelectorBox(
-                                        season = AnimeSeason.SPRING,
-                                        isSelected = selectedSeason == AnimeSeason.SPRING,
-                                        modifier = Modifier.weight(1f)
-                                    ) { selectedSeason = AnimeSeason.SPRING }
-                                }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    SeasonSelectorBox(
-                                        season = AnimeSeason.SUMMER,
-                                        isSelected = selectedSeason == AnimeSeason.SUMMER,
-                                        modifier = Modifier.weight(1f)
-                                    ) { selectedSeason = AnimeSeason.SUMMER }
-
-                                    SeasonSelectorBox(
-                                        season = AnimeSeason.FALL,
-                                        isSelected = selectedSeason == AnimeSeason.FALL,
-                                        modifier = Modifier.weight(1f)
-                                    ) { selectedSeason = AnimeSeason.FALL }
-                                }
-
-                                Spacer(modifier = Modifier.height(10.dp))
-
-                                // Year Selector
-                                Text(
-                                    text = "Year: $selectedAnimeYear",
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                                    color = LXTextSecondary
-                                )
-                                Spacer(modifier = Modifier.height(4.dp))
-                                val quickAnimeYears = listOf(maxYear, maxYear - 1, maxYear - 2, maxYear - 3)
-                                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        quickAnimeYears.forEach { yr ->
-                                            val isSelected = selectedAnimeYear == yr
-                                            FilterChip(
-                                                selected = isSelected,
-                                                onClick = { selectedAnimeYear = yr },
-                                                label = { Text(yr.toString(), style = MaterialTheme.typography.labelMedium) },
-                                                modifier = Modifier.height(32.dp),
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
-                                                    selectedLabelColor = LXPrimaryGreen,
-                                                    containerColor = LXSurfaceElevated,
-                                                    labelColor = LXTextSecondary
-                                                )
-                                            )
-                                        }
-
-                                        // Dropdown for more years
-                                        Box {
-                                            FilterChip(
-                                                selected = selectedAnimeYear !in quickAnimeYears,
-                                                onClick = { yearDropdownExpanded = true },
-                                                modifier = Modifier.height(32.dp),
-                                                label = {
-                                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                                        Text(
-                                                            text = if (selectedAnimeYear !in quickAnimeYears) selectedAnimeYear.toString() else "More",
-                                                            style = MaterialTheme.typography.labelMedium
-                                                        )
-                                                        Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(14.dp))
-                                                    }
-                                                },
-                                                colors = FilterChipDefaults.filterChipColors(
-                                                    selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
-                                                    selectedLabelColor = LXPrimaryGreen,
-                                                    containerColor = LXSurfaceElevated,
-                                                    labelColor = LXTextSecondary
-                                                )
-                                            )
-
-                                            DropdownMenu(
-                                                expanded = yearDropdownExpanded,
-                                                onDismissRequest = { yearDropdownExpanded = false },
-                                                modifier = Modifier.background(LXSurfaceElevated)
-                                            ) {
-                                                (maxYear downTo 1960).forEach { yr ->
-                                                    DropdownMenuItem(
-                                                        text = { Text(yr.toString(), color = LXTextPrimary) },
-                                                        onClick = {
-                                                            selectedAnimeYear = yr
-                                                            yearDropdownExpanded = false
-                                                        }
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-
-                                Spacer(modifier = Modifier.height(10.dp))
-                            }
-
-                            // Sort Order
+                            // Season Selector (2x2 Grid)
                             Text(
-                                text = "Sort By",
+                                text = "Season",
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                 color = LXTextSecondary
                             )
                             Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SeasonSelectorBox(
+                                    season = AnimeSeason.WINTER,
+                                    isSelected = selectedSeason == AnimeSeason.WINTER,
+                                    modifier = Modifier.weight(1f)
+                                ) { selectedSeason = AnimeSeason.WINTER }
+
+                                SeasonSelectorBox(
+                                    season = AnimeSeason.SPRING,
+                                    isSelected = selectedSeason == AnimeSeason.SPRING,
+                                    modifier = Modifier.weight(1f)
+                                ) { selectedSeason = AnimeSeason.SPRING }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                SeasonSelectorBox(
+                                    season = AnimeSeason.SUMMER,
+                                    isSelected = selectedSeason == AnimeSeason.SUMMER,
+                                    modifier = Modifier.weight(1f)
+                                ) { selectedSeason = AnimeSeason.SUMMER }
+
+                                SeasonSelectorBox(
+                                    season = AnimeSeason.FALL,
+                                    isSelected = selectedSeason == AnimeSeason.FALL,
+                                    modifier = Modifier.weight(1f)
+                                ) { selectedSeason = AnimeSeason.FALL }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // Year Selector
+                            Text(
+                                text = "Year: $selectedAnimeYear",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                                color = LXTextSecondary
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            val quickAnimeYears = listOf(maxYear, maxYear - 1, maxYear - 2, maxYear - 3)
                             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
                                 FlowRow(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     verticalArrangement = Arrangement.spacedBy(4.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    AnimeSortOrder.entries.forEach { sort ->
-                                        val isSelected = selectedAnimeSort == sort
+                                    quickAnimeYears.forEach { yr ->
+                                        val isSelected = selectedAnimeYear == yr
                                         FilterChip(
                                             selected = isSelected,
-                                            onClick = { selectedAnimeSort = sort },
-                                            label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
+                                            onClick = { selectedAnimeYear = yr },
+                                            label = { Text(yr.toString(), style = MaterialTheme.typography.labelMedium) },
                                             modifier = Modifier.height(32.dp),
                                             colors = FilterChipDefaults.filterChipColors(
                                                 selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
@@ -1332,153 +1241,226 @@ fun SearchDiscoverySheet(
                                             )
                                         )
                                     }
+
+                                    // Dropdown for more years
+                                    Box {
+                                        FilterChip(
+                                            selected = selectedAnimeYear !in quickAnimeYears,
+                                            onClick = { yearDropdownExpanded = true },
+                                            modifier = Modifier.height(32.dp),
+                                            label = {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(
+                                                        text = if (selectedAnimeYear !in quickAnimeYears) selectedAnimeYear.toString() else "More",
+                                                        style = MaterialTheme.typography.labelMedium
+                                                    )
+                                                    Icon(Icons.Default.ArrowDropDown, contentDescription = null, modifier = Modifier.size(14.dp))
+                                                }
+                                            },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
+                                                selectedLabelColor = LXPrimaryGreen,
+                                                containerColor = LXSurfaceElevated,
+                                                labelColor = LXTextSecondary
+                                            )
+                                        )
+
+                                        DropdownMenu(
+                                            expanded = yearDropdownExpanded,
+                                            onDismissRequest = { yearDropdownExpanded = false },
+                                            modifier = Modifier.background(LXSurfaceElevated)
+                                        ) {
+                                            (maxYear downTo 1960).forEach { yr ->
+                                                DropdownMenuItem(
+                                                    text = { Text(yr.toString(), color = LXTextPrimary) },
+                                                    onClick = {
+                                                        selectedAnimeYear = yr
+                                                        yearDropdownExpanded = false
+                                                    }
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
 
-                            // Tags Section Button (Separate Page Navigation)
                             Spacer(modifier = Modifier.height(10.dp))
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(LXSurfaceElevated)
-                                    .border(1.dp, LXBorder, RoundedCornerShape(10.dp))
-                                    .clickable { showTagsSubMenu = true }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                        }
+
+                        // Sort Order
+                        Text(
+                            text = "Sort By",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = LXTextSecondary
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                AnimeSortOrder.entries.forEach { sort ->
+                                    val isSelected = selectedAnimeSort == sort
+                                    FilterChip(
+                                        selected = isSelected,
+                                        onClick = { selectedAnimeSort = sort },
+                                        label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
+                                        modifier = Modifier.height(32.dp),
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
+                                            selectedLabelColor = LXPrimaryGreen,
+                                            containerColor = LXSurfaceElevated,
+                                            labelColor = LXTextSecondary
+                                        )
+                                    )
+                                }
+                            }
+                        }
+
+                        // Tags Section Button (Separate Page Navigation)
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(LXSurfaceElevated)
+                                .border(1.dp, LXBorder, RoundedCornerShape(10.dp))
+                                .clickable { showTagsSubMenu = true }
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.weight(1f)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                        modifier = Modifier.weight(1f)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .background(LXPrimaryGreen.copy(alpha = 0.15f), RoundedCornerShape(6.dp)),
+                                        contentAlignment = Alignment.Center
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(28.dp)
-                                                .background(LXPrimaryGreen.copy(alpha = 0.15f), RoundedCornerShape(6.dp)),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Tag,
-                                                contentDescription = null,
-                                                tint = LXPrimaryGreen,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                        Column {
-                                            Text(
-                                                text = DISCOVERY_TAGS_CARD_TITLE,
-                                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                                color = LXTextPrimary
-                                            )
-                                            Text(
-                                                text = formatIncludeExcludeOrDefault(
-                                                    includedTags.size,
-                                                    excludedTags.size,
-                                                    "Filter by genres, themes, demographics"
-                                                ),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = if (includedTags.isNotEmpty() || excludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
-                                            )
-                                        }
+                                        Icon(
+                                            imageVector = Icons.Default.Tag,
+                                            contentDescription = null,
+                                            tint = LXPrimaryGreen,
+                                            modifier = Modifier.size(16.dp)
+                                        )
                                     }
-
-                                    Icon(
-                                        imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                                        contentDescription = "Open Tags Filter",
-                                        tint = LXPrimaryGreen,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-
-                                // Active Tag Chips inside Main Sheet with 1-tap delete
-                                if (includedTags.isNotEmpty() || excludedTags.isNotEmpty()) {
-                                    Spacer(modifier = Modifier.height(8.dp))
-                                    FlowRow(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        includedTags.forEach { tag ->
-                                            SearchTagBadge(
-                                                label = "+$tag",
-                                                isIncluded = true,
-                                                onRemove = {
-                                                    includedTags = includedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
-                                                }
-                                            )
-                                        }
-                                        excludedTags.forEach { tag ->
-                                            SearchTagBadge(
-                                                label = "-$tag",
-                                                isIncluded = false,
-                                                onRemove = {
-                                                    excludedTags = excludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
-                                                }
-                                            )
-                                        }
+                                    Column {
+                                        Text(
+                                            text = DISCOVERY_TAGS_CARD_TITLE,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = LXTextPrimary
+                                        )
+                                        Text(
+                                            text = formatIncludeExcludeOrDefault(
+                                                includedTags.size,
+                                                excludedTags.size,
+                                                "Filter by genres, themes, demographics"
+                                            ),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (includedTags.isNotEmpty() || excludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
+                                        )
                                     }
                                 }
-                            }
 
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            // Original Language Filter
-                            LanguageFilterEntryCard(
-                                selectedLanguages = selectedAnimeLanguages,
-                                onClick = { showLanguageSubMenu = true }
-                            )
-
-                            Spacer(modifier = Modifier.height(8.dp))
-
-                            // 18+ Subtle Checkbox Toggle
-                            SubtleAdultFilterToggle(
-                                adultMode = adultMode,
-                                onModeChange = { adultMode = it }
-                            )
-
-                            Spacer(modifier = Modifier.height(10.dp))
-
-                            // Apply Button
-                            Button(
-                                onClick = {
-                                    val filter = DiscoveryFilter.Anime(
-                                        mode = selectedAnimeMode ?: AnimeDiscoveryMode.SEASONAL,
-                                        season = selectedSeason,
-                                        year = selectedAnimeYear,
-                                        sortOrder = selectedAnimeSort,
-                                        includedTags = includedTags,
-                                        excludedTags = excludedTags,
-                                        adultMode = adultMode,
-                                        originalLanguages = selectedAnimeLanguages
-                                    )
-                                    onApplyAnime(filter)
-                                    onDismiss()
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(42.dp)
-                            ) {
-                                val modeText = when (selectedAnimeMode ?: AnimeDiscoveryMode.SEASONAL) {
-                                    AnimeDiscoveryMode.SEASONAL -> "Discover ${selectedSeason.displayName} $selectedAnimeYear"
-                                    AnimeDiscoveryMode.MOST_POPULAR -> "Discover Most Popular Anime"
-                                }
-                                val tagsText = formatFilterCountSuffix(includedTags.size, excludedTags.size)
-                                val adultText = AdultMode.formatApplySuffix(adultMode)
-                                Text(
-                                    text = "$modeText$tagsText$adultText",
-                                    fontWeight = FontWeight.Bold,
-                                    color = com.lx.tracklist.ui.theme.LXOnAccent,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                                    contentDescription = "Open Tags Filter",
+                                    tint = LXPrimaryGreen,
+                                    modifier = Modifier.size(14.dp)
                                 )
                             }
+
+                            // Active Tag Chips inside Main Sheet with 1-tap delete
+                            if (includedTags.isNotEmpty() || excludedTags.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    includedTags.forEach { tag ->
+                                        SearchTagBadge(
+                                            label = "+$tag",
+                                            isIncluded = true,
+                                            onRemove = {
+                                                includedTags = includedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
+                                            }
+                                        )
+                                    }
+                                    excludedTags.forEach { tag ->
+                                        SearchTagBadge(
+                                            label = "-$tag",
+                                            isIncluded = false,
+                                            onRemove = {
+                                                excludedTags = excludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        // Original Language Filter
+                        LanguageFilterEntryCard(
+                            selectedLanguages = selectedAnimeLanguages,
+                            onClick = { showLanguageSubMenu = true }
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+
+                        // 18+ Subtle Checkbox Toggle
+                        SubtleAdultFilterToggle(
+                            adultMode = adultMode,
+                            onModeChange = { adultMode = it }
+                        )
+
+                        Spacer(modifier = Modifier.height(10.dp))
+
+                        // Apply Button
+                        Button(
+                            onClick = {
+                                val filter = DiscoveryFilter.Anime(
+                                    mode = selectedAnimeMode ?: AnimeDiscoveryMode.SEASONAL,
+                                    season = selectedSeason,
+                                    year = selectedAnimeYear,
+                                    sortOrder = selectedAnimeSort,
+                                    includedTags = includedTags,
+                                    excludedTags = excludedTags,
+                                    adultMode = adultMode,
+                                    originalLanguages = selectedAnimeLanguages
+                                )
+                                onApplyAnime(filter)
+                                onDismiss()
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                        ) {
+                            val modeText = when (selectedAnimeMode ?: AnimeDiscoveryMode.SEASONAL) {
+                                AnimeDiscoveryMode.SEASONAL -> "Discover ${selectedSeason.displayName} $selectedAnimeYear"
+                                AnimeDiscoveryMode.MOST_POPULAR -> "Discover Most Popular Anime"
+                            }
+                            val tagsText = formatFilterCountSuffix(includedTags.size, excludedTags.size)
+                            val adultText = AdultMode.formatApplySuffix(adultMode)
+                            Text(
+                                text = "$modeText$tagsText$adultText",
+                                fontWeight = FontWeight.Bold,
+                                color = com.lx.tracklist.ui.theme.LXOnAccent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
                     }
 
@@ -1533,205 +1515,203 @@ fun SearchDiscoverySheet(
                     }
 
                     // Only load the rest once a mode is clicked!
-                    if (selectedMovieMode != null) {
-                        Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                        // Year Range Selector (only for BY_YEAR)
-                        if (selectedMovieMode == TmdbDiscoveryMode.BY_YEAR) {
-                            YearRangeSelector(
-                                startYear = selectedMovieStartYear,
-                                endYear = selectedMovieEndYear,
-                                onRangeChange = { s, e ->
-                                    selectedMovieStartYear = s
-                                    selectedMovieEndYear = e
-                                    selectedMovieYear = e ?: (s ?: currentYear)
+                    // Year Range Selector (only for BY_YEAR)
+                    if (selectedMovieMode == TmdbDiscoveryMode.BY_YEAR) {
+                        YearRangeSelector(
+                            startYear = selectedMovieStartYear,
+                            endYear = selectedMovieEndYear,
+                            onRangeChange = { s, e ->
+                                selectedMovieStartYear = s
+                                selectedMovieEndYear = e
+                                selectedMovieYear = e ?: (s ?: currentYear)
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+
+                    // Movie Sort Order
+                    Text(
+                        text = "Sort By",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = LXTextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            TmdbMovieSort.entries.forEach { sort ->
+                                val isSelected = selectedMovieSort == sort
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { selectedMovieSort = sort },
+                                    label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
+                                    modifier = Modifier.height(32.dp),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
+                                        selectedLabelColor = LXPrimaryGreen,
+                                        containerColor = LXSurfaceElevated,
+                                        labelColor = LXTextSecondary
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    // Tags Section Button (Sub-menu Navigation)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(LXSurfaceElevated)
+                            .border(1.dp, LXBorder, RoundedCornerShape(10.dp))
+                            .clickable { showTagsSubMenu = true }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .background(LXPrimaryGreen.copy(alpha = 0.15f), RoundedCornerShape(6.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Tag,
+                                        contentDescription = null,
+                                        tint = LXPrimaryGreen,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
+                                Column {
+                                    Text(
+                                        text = DISCOVERY_TAGS_CARD_TITLE,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = LXTextPrimary
+                                    )
+                                    Text(
+                                        text = formatIncludeExcludeOrDefault(
+                                            movieIncludedTags.size,
+                                            movieExcludedTags.size,
+                                            "Filter by movie genres"
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (movieIncludedTags.isNotEmpty() || movieExcludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
+                                    )
+                                }
+                            }
+
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                                contentDescription = "Open Tags Filter",
+                                tint = LXPrimaryGreen,
+                                modifier = Modifier.size(14.dp)
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
                         }
 
-                        // Movie Sort Order
-                        Text(
-                            text = "Sort By",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = LXTextSecondary
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                        // Active Tag Chips inside Main Sheet with 1-tap delete
+                        if (movieIncludedTags.isNotEmpty() || movieExcludedTags.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(8.dp))
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                TmdbMovieSort.entries.forEach { sort ->
-                                    val isSelected = selectedMovieSort == sort
-                                    FilterChip(
-                                        selected = isSelected,
-                                        onClick = { selectedMovieSort = sort },
-                                        label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
-                                        modifier = Modifier.height(32.dp),
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
-                                            selectedLabelColor = LXPrimaryGreen,
-                                            containerColor = LXSurfaceElevated,
-                                            labelColor = LXTextSecondary
-                                        )
+                                movieIncludedTags.forEach { tag ->
+                                    SearchTagBadge(
+                                        label = "+$tag",
+                                        isIncluded = true,
+                                        onRemove = {
+                                            movieIncludedTags = movieIncludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
+                                        }
+                                    )
+                                }
+                                movieExcludedTags.forEach { tag ->
+                                    SearchTagBadge(
+                                        label = "-$tag",
+                                        isIncluded = false,
+                                        onRemove = {
+                                            movieExcludedTags = movieExcludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
+                                        }
                                     )
                                 }
                             }
                         }
+                    }
 
-                        // Tags Section Button (Sub-menu Navigation)
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(LXSurfaceElevated)
-                                .border(1.dp, LXBorder, RoundedCornerShape(10.dp))
-                                .clickable { showTagsSubMenu = true }
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .background(LXPrimaryGreen.copy(alpha = 0.15f), RoundedCornerShape(6.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Tag,
-                                            contentDescription = null,
-                                            tint = LXPrimaryGreen,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                    Column {
-                                        Text(
-                                            text = DISCOVERY_TAGS_CARD_TITLE,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = LXTextPrimary
-                                        )
-                                        Text(
-                                            text = formatIncludeExcludeOrDefault(
-                                                movieIncludedTags.size,
-                                                movieExcludedTags.size,
-                                                "Filter by movie genres"
-                                            ),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (movieIncludedTags.isNotEmpty() || movieExcludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
-                                        )
-                                    }
-                                }
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                                    contentDescription = "Open Tags Filter",
-                                    tint = LXPrimaryGreen,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
+                    // Original Language Filter
+                    LanguageFilterEntryCard(
+                        selectedLanguages = selectedMovieLanguages,
+                        onClick = { showLanguageSubMenu = true }
+                    )
 
-                            // Active Tag Chips inside Main Sheet with 1-tap delete
-                            if (movieIncludedTags.isNotEmpty() || movieExcludedTags.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    movieIncludedTags.forEach { tag ->
-                                        SearchTagBadge(
-                                            label = "+$tag",
-                                            isIncluded = true,
-                                            onRemove = {
-                                                movieIncludedTags = movieIncludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
-                                            }
-                                        )
-                                    }
-                                    movieExcludedTags.forEach { tag ->
-                                        SearchTagBadge(
-                                            label = "-$tag",
-                                            isIncluded = false,
-                                            onRemove = {
-                                                movieExcludedTags = movieExcludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                    // 18+ Subtle Checkbox Toggle
+                    SubtleAdultFilterToggle(
+                        adultMode = adultMode,
+                        onModeChange = { adultMode = it }
+                    )
 
-                        // Original Language Filter
-                        LanguageFilterEntryCard(
-                            selectedLanguages = selectedMovieLanguages,
-                            onClick = { showLanguageSubMenu = true }
-                        )
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // 18+ Subtle Checkbox Toggle
-                        SubtleAdultFilterToggle(
-                            adultMode = adultMode,
-                            onModeChange = { adultMode = it }
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        Button(
-                            onClick = {
-                                val filter = DiscoveryFilter.Movie(
-                                    mode = selectedMovieMode ?: TmdbDiscoveryMode.MOST_POPULAR,
-                                    year = if (selectedMovieMode == TmdbDiscoveryMode.BY_YEAR) selectedMovieYear else null,
-                                    startYear = if (selectedMovieMode == TmdbDiscoveryMode.BY_YEAR) selectedMovieStartYear else null,
-                                    endYear = if (selectedMovieMode == TmdbDiscoveryMode.BY_YEAR) selectedMovieEndYear else null,
-                                    sortOrder = selectedMovieSort,
-                                    includedTags = movieIncludedTags,
-                                    excludedTags = movieExcludedTags,
-                                    adultMode = adultMode,
-                                    originalLanguages = selectedMovieLanguages
-                                )
-                                onApplyMovie(filter)
-                                onDismiss()
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(42.dp)
-                        ) {
-                            val yearStr = when {
-                                selectedMovieStartYear != null && selectedMovieEndYear != null && selectedMovieStartYear == selectedMovieEndYear -> "$selectedMovieStartYear"
-                                selectedMovieStartYear != null && selectedMovieEndYear != null -> "$selectedMovieStartYear–$selectedMovieEndYear"
-                                selectedMovieStartYear != null -> "From $selectedMovieStartYear"
-                                selectedMovieEndYear != null -> "Up to $selectedMovieEndYear"
-                                else -> "$selectedMovieYear"
-                            }
-                            val modeText = when (selectedMovieMode ?: TmdbDiscoveryMode.MOST_POPULAR) {
-                                TmdbDiscoveryMode.BY_YEAR -> "Discover Movies $yearStr".trim()
-                                TmdbDiscoveryMode.MOST_POPULAR -> "Discover Most Popular Movies"
-                            }
-                            val tagsText = formatFilterCountSuffix(movieIncludedTags.size, movieExcludedTags.size)
-                            val adultText = AdultMode.formatApplySuffix(adultMode)
-                            Text(
-                                text = "$modeText$tagsText$adultText",
-                                fontWeight = FontWeight.Bold,
-                                color = com.lx.tracklist.ui.theme.LXOnAccent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                    Button(
+                        onClick = {
+                            val filter = DiscoveryFilter.Movie(
+                                mode = selectedMovieMode ?: TmdbDiscoveryMode.MOST_POPULAR,
+                                year = if (selectedMovieMode == TmdbDiscoveryMode.BY_YEAR) selectedMovieYear else null,
+                                startYear = if (selectedMovieMode == TmdbDiscoveryMode.BY_YEAR) selectedMovieStartYear else null,
+                                endYear = if (selectedMovieMode == TmdbDiscoveryMode.BY_YEAR) selectedMovieEndYear else null,
+                                sortOrder = selectedMovieSort,
+                                includedTags = movieIncludedTags,
+                                excludedTags = movieExcludedTags,
+                                adultMode = adultMode,
+                                originalLanguages = selectedMovieLanguages
                             )
+                            onApplyMovie(filter)
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
+                    ) {
+                        val yearStr = when {
+                            selectedMovieStartYear != null && selectedMovieEndYear != null && selectedMovieStartYear == selectedMovieEndYear -> "$selectedMovieStartYear"
+                            selectedMovieStartYear != null && selectedMovieEndYear != null -> "$selectedMovieStartYear–$selectedMovieEndYear"
+                            selectedMovieStartYear != null -> "From $selectedMovieStartYear"
+                            selectedMovieEndYear != null -> "Up to $selectedMovieEndYear"
+                            else -> "$selectedMovieYear"
                         }
+                        val modeText = when (selectedMovieMode ?: TmdbDiscoveryMode.MOST_POPULAR) {
+                            TmdbDiscoveryMode.BY_YEAR -> "Discover Movies $yearStr".trim()
+                            TmdbDiscoveryMode.MOST_POPULAR -> "Discover Most Popular Movies"
+                        }
+                        val tagsText = formatFilterCountSuffix(movieIncludedTags.size, movieExcludedTags.size)
+                        val adultText = AdultMode.formatApplySuffix(adultMode)
+                        Text(
+                            text = "$modeText$tagsText$adultText",
+                            fontWeight = FontWeight.Bold,
+                            color = com.lx.tracklist.ui.theme.LXOnAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -1786,205 +1766,203 @@ fun SearchDiscoverySheet(
                     }
 
                     // Only load the rest once a mode is clicked!
-                    if (selectedTvMode != null) {
-                        Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                        // TV Air Year Selector (only for BY_YEAR)
-                        if (selectedTvMode == TmdbDiscoveryMode.BY_YEAR) {
-                            YearRangeSelector(
-                                startYear = selectedTvStartYear,
-                                endYear = selectedTvEndYear,
-                                onRangeChange = { s, e ->
-                                    selectedTvStartYear = s
-                                    selectedTvEndYear = e
-                                    selectedTvYear = e ?: (s ?: currentYear)
+                    // TV Air Year Selector (only for BY_YEAR)
+                    if (selectedTvMode == TmdbDiscoveryMode.BY_YEAR) {
+                        YearRangeSelector(
+                            startYear = selectedTvStartYear,
+                            endYear = selectedTvEndYear,
+                            onRangeChange = { s, e ->
+                                selectedTvStartYear = s
+                                selectedTvEndYear = e
+                                selectedTvYear = e ?: (s ?: currentYear)
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+
+                    // TV Sort Order
+                    Text(
+                        text = "Sort By",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = LXTextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            TmdbTvSort.entries.forEach { sort ->
+                                val isSelected = selectedTvSort == sort
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { selectedTvSort = sort },
+                                    label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
+                                    modifier = Modifier.height(32.dp),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
+                                        selectedLabelColor = LXPrimaryGreen,
+                                        containerColor = LXSurfaceElevated,
+                                        labelColor = LXTextSecondary
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    // Tags Section Button (Sub-menu Navigation)
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(LXSurfaceElevated)
+                            .border(1.dp, LXBorder, RoundedCornerShape(10.dp))
+                            .clickable { showTagsSubMenu = true }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .background(LXPrimaryGreen.copy(alpha = 0.15f), RoundedCornerShape(6.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Tag,
+                                        contentDescription = null,
+                                        tint = LXPrimaryGreen,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
+                                Column {
+                                    Text(
+                                        text = DISCOVERY_TAGS_CARD_TITLE,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = LXTextPrimary
+                                    )
+                                    Text(
+                                        text = formatIncludeExcludeOrDefault(
+                                            tvIncludedTags.size,
+                                            tvExcludedTags.size,
+                                            "Filter by TV show genres"
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (tvIncludedTags.isNotEmpty() || tvExcludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
+                                    )
+                                }
+                            }
+
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                                contentDescription = "Open Tags Filter",
+                                tint = LXPrimaryGreen,
+                                modifier = Modifier.size(14.dp)
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
                         }
 
-                        // TV Sort Order
-                        Text(
-                            text = "Sort By",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = LXTextSecondary
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                        // Active Tag Chips inside Main Sheet with 1-tap delete
+                        if (tvIncludedTags.isNotEmpty() || tvExcludedTags.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(8.dp))
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                TmdbTvSort.entries.forEach { sort ->
-                                    val isSelected = selectedTvSort == sort
-                                    FilterChip(
-                                        selected = isSelected,
-                                        onClick = { selectedTvSort = sort },
-                                        label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
-                                        modifier = Modifier.height(32.dp),
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
-                                            selectedLabelColor = LXPrimaryGreen,
-                                            containerColor = LXSurfaceElevated,
-                                            labelColor = LXTextSecondary
-                                        )
+                                tvIncludedTags.forEach { tag ->
+                                    SearchTagBadge(
+                                        label = "+$tag",
+                                        isIncluded = true,
+                                        onRemove = {
+                                            tvIncludedTags = tvIncludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
+                                        }
+                                    )
+                                }
+                                tvExcludedTags.forEach { tag ->
+                                    SearchTagBadge(
+                                        label = "-$tag",
+                                        isIncluded = false,
+                                        onRemove = {
+                                            tvExcludedTags = tvExcludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
+                                        }
                                     )
                                 }
                             }
                         }
+                    }
 
-                        // Tags Section Button (Sub-menu Navigation)
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(LXSurfaceElevated)
-                                .border(1.dp, LXBorder, RoundedCornerShape(10.dp))
-                                .clickable { showTagsSubMenu = true }
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .background(LXPrimaryGreen.copy(alpha = 0.15f), RoundedCornerShape(6.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Tag,
-                                            contentDescription = null,
-                                            tint = LXPrimaryGreen,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                    Column {
-                                        Text(
-                                            text = DISCOVERY_TAGS_CARD_TITLE,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = LXTextPrimary
-                                        )
-                                        Text(
-                                            text = formatIncludeExcludeOrDefault(
-                                                tvIncludedTags.size,
-                                                tvExcludedTags.size,
-                                                "Filter by TV show genres"
-                                            ),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (tvIncludedTags.isNotEmpty() || tvExcludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
-                                        )
-                                    }
-                                }
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                                    contentDescription = "Open Tags Filter",
-                                    tint = LXPrimaryGreen,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
+                    // Original Language Filter
+                    LanguageFilterEntryCard(
+                        selectedLanguages = selectedTvLanguages,
+                        onClick = { showLanguageSubMenu = true }
+                    )
 
-                            // Active Tag Chips inside Main Sheet with 1-tap delete
-                            if (tvIncludedTags.isNotEmpty() || tvExcludedTags.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    tvIncludedTags.forEach { tag ->
-                                        SearchTagBadge(
-                                            label = "+$tag",
-                                            isIncluded = true,
-                                            onRemove = {
-                                                tvIncludedTags = tvIncludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
-                                            }
-                                        )
-                                    }
-                                    tvExcludedTags.forEach { tag ->
-                                        SearchTagBadge(
-                                            label = "-$tag",
-                                            isIncluded = false,
-                                            onRemove = {
-                                                tvExcludedTags = tvExcludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                    // 18+ Subtle Checkbox Toggle
+                    SubtleAdultFilterToggle(
+                        adultMode = adultMode,
+                        onModeChange = { adultMode = it }
+                    )
 
-                        // Original Language Filter
-                        LanguageFilterEntryCard(
-                            selectedLanguages = selectedTvLanguages,
-                            onClick = { showLanguageSubMenu = true }
-                        )
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        // 18+ Subtle Checkbox Toggle
-                        SubtleAdultFilterToggle(
-                            adultMode = adultMode,
-                            onModeChange = { adultMode = it }
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        Button(
-                            onClick = {
-                                val filter = DiscoveryFilter.Tv(
-                                    mode = selectedTvMode ?: TmdbDiscoveryMode.MOST_POPULAR,
-                                    year = if (selectedTvMode == TmdbDiscoveryMode.BY_YEAR) selectedTvYear else null,
-                                    startYear = if (selectedTvMode == TmdbDiscoveryMode.BY_YEAR) selectedTvStartYear else null,
-                                    endYear = if (selectedTvMode == TmdbDiscoveryMode.BY_YEAR) selectedTvEndYear else null,
-                                    sortOrder = selectedTvSort,
-                                    includedTags = tvIncludedTags,
-                                    excludedTags = tvExcludedTags,
-                                    adultMode = adultMode,
-                                    originalLanguages = selectedTvLanguages
-                                )
-                                onApplyTv(filter)
-                                onDismiss()
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(42.dp)
-                        ) {
-                            val yearStr = when {
-                                selectedTvStartYear != null && selectedTvEndYear != null && selectedTvStartYear == selectedTvEndYear -> "$selectedTvStartYear"
-                                selectedTvStartYear != null && selectedTvEndYear != null -> "$selectedTvStartYear–$selectedTvEndYear"
-                                selectedTvStartYear != null -> "From $selectedTvStartYear"
-                                selectedTvEndYear != null -> "Up to $selectedTvEndYear"
-                                else -> "$selectedTvYear"
-                            }
-                            val modeText = when (selectedTvMode ?: TmdbDiscoveryMode.MOST_POPULAR) {
-                                TmdbDiscoveryMode.BY_YEAR -> "Discover TV Shows $yearStr".trim()
-                                TmdbDiscoveryMode.MOST_POPULAR -> "Discover Most Popular TV Shows"
-                            }
-                            val tagsText = formatFilterCountSuffix(tvIncludedTags.size, tvExcludedTags.size)
-                            val adultText = AdultMode.formatApplySuffix(adultMode)
-                            Text(
-                                text = "$modeText$tagsText$adultText",
-                                fontWeight = FontWeight.Bold,
-                                color = com.lx.tracklist.ui.theme.LXOnAccent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                    Button(
+                        onClick = {
+                            val filter = DiscoveryFilter.Tv(
+                                mode = selectedTvMode ?: TmdbDiscoveryMode.MOST_POPULAR,
+                                year = if (selectedTvMode == TmdbDiscoveryMode.BY_YEAR) selectedTvYear else null,
+                                startYear = if (selectedTvMode == TmdbDiscoveryMode.BY_YEAR) selectedTvStartYear else null,
+                                endYear = if (selectedTvMode == TmdbDiscoveryMode.BY_YEAR) selectedTvEndYear else null,
+                                sortOrder = selectedTvSort,
+                                includedTags = tvIncludedTags,
+                                excludedTags = tvExcludedTags,
+                                adultMode = adultMode,
+                                originalLanguages = selectedTvLanguages
                             )
+                            onApplyTv(filter)
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
+                    ) {
+                        val yearStr = when {
+                            selectedTvStartYear != null && selectedTvEndYear != null && selectedTvStartYear == selectedTvEndYear -> "$selectedTvStartYear"
+                            selectedTvStartYear != null && selectedTvEndYear != null -> "$selectedTvStartYear–$selectedTvEndYear"
+                            selectedTvStartYear != null -> "From $selectedTvStartYear"
+                            selectedTvEndYear != null -> "Up to $selectedTvEndYear"
+                            else -> "$selectedTvYear"
                         }
+                        val modeText = when (selectedTvMode ?: TmdbDiscoveryMode.MOST_POPULAR) {
+                            TmdbDiscoveryMode.BY_YEAR -> "Discover TV Shows $yearStr".trim()
+                            TmdbDiscoveryMode.MOST_POPULAR -> "Discover Most Popular TV Shows"
+                        }
+                        val tagsText = formatFilterCountSuffix(tvIncludedTags.size, tvExcludedTags.size)
+                        val adultText = AdultMode.formatApplySuffix(adultMode)
+                        Text(
+                            text = "$modeText$tagsText$adultText",
+                            fontWeight = FontWeight.Bold,
+                            color = com.lx.tracklist.ui.theme.LXOnAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -2034,198 +2012,196 @@ fun SearchDiscoverySheet(
                         }
                     }
 
-                    if (selectedMangaMode != null) {
-                        Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                        if (selectedMangaMode == ContentDiscoveryMode.BY_YEAR) {
-                            YearRangeSelector(
-                                startYear = selectedMangaStartYear,
-                                endYear = selectedMangaEndYear,
-                                onRangeChange = { s, e ->
-                                    selectedMangaStartYear = s
-                                    selectedMangaEndYear = e
+                    if (selectedMangaMode == ContentDiscoveryMode.BY_YEAR) {
+                        YearRangeSelector(
+                            startYear = selectedMangaStartYear,
+                            endYear = selectedMangaEndYear,
+                            onRangeChange = { s, e ->
+                                selectedMangaStartYear = s
+                                selectedMangaEndYear = e
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+
+                    Text(
+                        text = "Sort By",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = LXTextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            MangaSortOrder.entries.forEach { sort ->
+                                val isSelected = selectedMangaSort == sort
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { selectedMangaSort = sort },
+                                    label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
+                                    modifier = Modifier.height(32.dp),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
+                                        selectedLabelColor = LXPrimaryGreen,
+                                        containerColor = LXSurfaceElevated,
+                                        labelColor = LXTextSecondary
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(LXSurfaceElevated)
+                            .border(1.dp, LXBorder, RoundedCornerShape(10.dp))
+                            .clickable { showTagsSubMenu = true }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .background(LXPrimaryGreen.copy(alpha = 0.15f), RoundedCornerShape(6.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Tag,
+                                        contentDescription = null,
+                                        tint = LXPrimaryGreen,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
+                                Column {
+                                    Text(
+                                        text = DISCOVERY_TAGS_CARD_TITLE,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = LXTextPrimary
+                                    )
+                                    Text(
+                                        text = formatIncludeExcludeOrDefault(
+                                            mangaIncludedTags.size,
+                                            mangaExcludedTags.size,
+                                            "Filter by manga genres & themes"
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (mangaIncludedTags.isNotEmpty() || mangaExcludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
+                                    )
+                                }
+                            }
+
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                                contentDescription = "Open Tags Filter",
+                                tint = LXPrimaryGreen,
+                                modifier = Modifier.size(14.dp)
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
                         }
 
-                        Text(
-                            text = "Sort By",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = LXTextSecondary
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                        if (mangaIncludedTags.isNotEmpty() || mangaExcludedTags.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(8.dp))
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                MangaSortOrder.entries.forEach { sort ->
-                                    val isSelected = selectedMangaSort == sort
-                                    FilterChip(
-                                        selected = isSelected,
-                                        onClick = { selectedMangaSort = sort },
-                                        label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
-                                        modifier = Modifier.height(32.dp),
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
-                                            selectedLabelColor = LXPrimaryGreen,
-                                            containerColor = LXSurfaceElevated,
-                                            labelColor = LXTextSecondary
-                                        )
+                                mangaIncludedTags.forEach { tag ->
+                                    SearchTagBadge(
+                                        label = "+$tag",
+                                        isIncluded = true,
+                                        onRemove = {
+                                            mangaIncludedTags = mangaIncludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
+                                        }
+                                    )
+                                }
+                                mangaExcludedTags.forEach { tag ->
+                                    SearchTagBadge(
+                                        label = "-$tag",
+                                        isIncluded = false,
+                                        onRemove = {
+                                            mangaExcludedTags = mangaExcludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
+                                        }
                                     )
                                 }
                             }
                         }
+                    }
 
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(LXSurfaceElevated)
-                                .border(1.dp, LXBorder, RoundedCornerShape(10.dp))
-                                .clickable { showTagsSubMenu = true }
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .background(LXPrimaryGreen.copy(alpha = 0.15f), RoundedCornerShape(6.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Tag,
-                                            contentDescription = null,
-                                            tint = LXPrimaryGreen,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                    Column {
-                                        Text(
-                                            text = DISCOVERY_TAGS_CARD_TITLE,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = LXTextPrimary
-                                        )
-                                        Text(
-                                            text = formatIncludeExcludeOrDefault(
-                                                mangaIncludedTags.size,
-                                                mangaExcludedTags.size,
-                                                "Filter by manga genres & themes"
-                                            ),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (mangaIncludedTags.isNotEmpty() || mangaExcludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
-                                        )
-                                    }
-                                }
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                                    contentDescription = "Open Tags Filter",
-                                    tint = LXPrimaryGreen,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
+                    // Original Language Filter
+                    LanguageFilterEntryCard(
+                        selectedLanguages = selectedMangaLanguages,
+                        onClick = { showLanguageSubMenu = true }
+                    )
 
-                            if (mangaIncludedTags.isNotEmpty() || mangaExcludedTags.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    mangaIncludedTags.forEach { tag ->
-                                        SearchTagBadge(
-                                            label = "+$tag",
-                                            isIncluded = true,
-                                            onRemove = {
-                                                mangaIncludedTags = mangaIncludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
-                                            }
-                                        )
-                                    }
-                                    mangaExcludedTags.forEach { tag ->
-                                        SearchTagBadge(
-                                            label = "-$tag",
-                                            isIncluded = false,
-                                            onRemove = {
-                                                mangaExcludedTags = mangaExcludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                    SubtleAdultFilterToggle(
+                        adultMode = adultMode,
+                        onModeChange = { adultMode = it }
+                    )
 
-                        // Original Language Filter
-                        LanguageFilterEntryCard(
-                            selectedLanguages = selectedMangaLanguages,
-                            onClick = { showLanguageSubMenu = true }
-                        )
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        SubtleAdultFilterToggle(
-                            adultMode = adultMode,
-                            onModeChange = { adultMode = it }
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        Button(
-                            onClick = {
-                                val filter = DiscoveryFilter.Manga(
-                                    mode = selectedMangaMode ?: ContentDiscoveryMode.MOST_POPULAR,
-                                    startYear = if (selectedMangaMode == ContentDiscoveryMode.BY_YEAR) selectedMangaStartYear else null,
-                                    endYear = if (selectedMangaMode == ContentDiscoveryMode.BY_YEAR) selectedMangaEndYear else null,
-                                    sortOrder = selectedMangaSort,
-                                    includedTags = mangaIncludedTags,
-                                    excludedTags = mangaExcludedTags,
-                                    adultMode = adultMode,
-                                    originalLanguages = selectedMangaLanguages
-                                )
-                                onApplyManga(filter)
-                                onDismiss()
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(42.dp)
-                        ) {
-                            val yearStr = when {
-                                selectedMangaStartYear != null && selectedMangaEndYear != null && selectedMangaStartYear == selectedMangaEndYear -> "$selectedMangaStartYear"
-                                selectedMangaStartYear != null && selectedMangaEndYear != null -> "$selectedMangaStartYear–$selectedMangaEndYear"
-                                selectedMangaStartYear != null -> "From $selectedMangaStartYear"
-                                selectedMangaEndYear != null -> "Up to $selectedMangaEndYear"
-                                else -> ""
-                            }
-                            val modeText = when (selectedMangaMode ?: ContentDiscoveryMode.MOST_POPULAR) {
-                                ContentDiscoveryMode.BY_YEAR -> "Discover Manga $yearStr".trim()
-                                ContentDiscoveryMode.MOST_POPULAR -> "Discover Most Popular Manga"
-                            }
-                            val tagsText = formatFilterCountSuffix(mangaIncludedTags.size, mangaExcludedTags.size)
-                            val adultText = AdultMode.formatApplySuffix(adultMode)
-                            Text(
-                                text = "$modeText$tagsText$adultText",
-                                fontWeight = FontWeight.Bold,
-                                color = com.lx.tracklist.ui.theme.LXOnAccent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                    Button(
+                        onClick = {
+                            val filter = DiscoveryFilter.Manga(
+                                mode = selectedMangaMode ?: ContentDiscoveryMode.MOST_POPULAR,
+                                startYear = if (selectedMangaMode == ContentDiscoveryMode.BY_YEAR) selectedMangaStartYear else null,
+                                endYear = if (selectedMangaMode == ContentDiscoveryMode.BY_YEAR) selectedMangaEndYear else null,
+                                sortOrder = selectedMangaSort,
+                                includedTags = mangaIncludedTags,
+                                excludedTags = mangaExcludedTags,
+                                adultMode = adultMode,
+                                originalLanguages = selectedMangaLanguages
                             )
+                            onApplyManga(filter)
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
+                    ) {
+                        val yearStr = when {
+                            selectedMangaStartYear != null && selectedMangaEndYear != null && selectedMangaStartYear == selectedMangaEndYear -> "$selectedMangaStartYear"
+                            selectedMangaStartYear != null && selectedMangaEndYear != null -> "$selectedMangaStartYear–$selectedMangaEndYear"
+                            selectedMangaStartYear != null -> "From $selectedMangaStartYear"
+                            selectedMangaEndYear != null -> "Up to $selectedMangaEndYear"
+                            else -> ""
                         }
+                        val modeText = when (selectedMangaMode ?: ContentDiscoveryMode.MOST_POPULAR) {
+                            ContentDiscoveryMode.BY_YEAR -> "Discover Manga $yearStr".trim()
+                            ContentDiscoveryMode.MOST_POPULAR -> "Discover Most Popular Manga"
+                        }
+                        val tagsText = formatFilterCountSuffix(mangaIncludedTags.size, mangaExcludedTags.size)
+                        val adultText = AdultMode.formatApplySuffix(adultMode)
+                        Text(
+                            text = "$modeText$tagsText$adultText",
+                            fontWeight = FontWeight.Bold,
+                            color = com.lx.tracklist.ui.theme.LXOnAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -2275,198 +2251,196 @@ fun SearchDiscoverySheet(
                         }
                     }
 
-                    if (selectedManhwaMode != null) {
-                        Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                        if (selectedManhwaMode == ContentDiscoveryMode.BY_YEAR) {
-                            YearRangeSelector(
-                                startYear = selectedManhwaStartYear,
-                                endYear = selectedManhwaEndYear,
-                                onRangeChange = { s, e ->
-                                    selectedManhwaStartYear = s
-                                    selectedManhwaEndYear = e
+                    if (selectedManhwaMode == ContentDiscoveryMode.BY_YEAR) {
+                        YearRangeSelector(
+                            startYear = selectedManhwaStartYear,
+                            endYear = selectedManhwaEndYear,
+                            onRangeChange = { s, e ->
+                                selectedManhwaStartYear = s
+                                selectedManhwaEndYear = e
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+
+                    Text(
+                        text = "Sort By",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = LXTextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            MangaSortOrder.entries.forEach { sort ->
+                                val isSelected = selectedManhwaSort == sort
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { selectedManhwaSort = sort },
+                                    label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
+                                    modifier = Modifier.height(32.dp),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
+                                        selectedLabelColor = LXPrimaryGreen,
+                                        containerColor = LXSurfaceElevated,
+                                        labelColor = LXTextSecondary
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(LXSurfaceElevated)
+                            .border(1.dp, LXBorder, RoundedCornerShape(10.dp))
+                            .clickable { showTagsSubMenu = true }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .background(LXPrimaryGreen.copy(alpha = 0.15f), RoundedCornerShape(6.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Tag,
+                                        contentDescription = null,
+                                        tint = LXPrimaryGreen,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
+                                Column {
+                                    Text(
+                                        text = DISCOVERY_TAGS_CARD_TITLE,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = LXTextPrimary
+                                    )
+                                    Text(
+                                        text = formatIncludeExcludeOrDefault(
+                                            manhwaIncludedTags.size,
+                                            manhwaExcludedTags.size,
+                                            "Filter by manhwa genres & themes"
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (manhwaIncludedTags.isNotEmpty() || manhwaExcludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
+                                    )
+                                }
+                            }
+
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                                contentDescription = "Open Tags Filter",
+                                tint = LXPrimaryGreen,
+                                modifier = Modifier.size(14.dp)
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
                         }
 
-                        Text(
-                            text = "Sort By",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = LXTextSecondary
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                        if (manhwaIncludedTags.isNotEmpty() || manhwaExcludedTags.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(8.dp))
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                MangaSortOrder.entries.forEach { sort ->
-                                    val isSelected = selectedManhwaSort == sort
-                                    FilterChip(
-                                        selected = isSelected,
-                                        onClick = { selectedManhwaSort = sort },
-                                        label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
-                                        modifier = Modifier.height(32.dp),
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
-                                            selectedLabelColor = LXPrimaryGreen,
-                                            containerColor = LXSurfaceElevated,
-                                            labelColor = LXTextSecondary
-                                        )
+                                manhwaIncludedTags.forEach { tag ->
+                                    SearchTagBadge(
+                                        label = "+$tag",
+                                        isIncluded = true,
+                                        onRemove = {
+                                            manhwaIncludedTags = manhwaIncludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
+                                        }
+                                    )
+                                }
+                                manhwaExcludedTags.forEach { tag ->
+                                    SearchTagBadge(
+                                        label = "-$tag",
+                                        isIncluded = false,
+                                        onRemove = {
+                                            manhwaExcludedTags = manhwaExcludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
+                                        }
                                     )
                                 }
                             }
                         }
+                    }
 
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(LXSurfaceElevated)
-                                .border(1.dp, LXBorder, RoundedCornerShape(10.dp))
-                                .clickable { showTagsSubMenu = true }
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .background(LXPrimaryGreen.copy(alpha = 0.15f), RoundedCornerShape(6.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Tag,
-                                            contentDescription = null,
-                                            tint = LXPrimaryGreen,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                    Column {
-                                        Text(
-                                            text = DISCOVERY_TAGS_CARD_TITLE,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = LXTextPrimary
-                                        )
-                                        Text(
-                                            text = formatIncludeExcludeOrDefault(
-                                                manhwaIncludedTags.size,
-                                                manhwaExcludedTags.size,
-                                                "Filter by manhwa genres & themes"
-                                            ),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (manhwaIncludedTags.isNotEmpty() || manhwaExcludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
-                                        )
-                                    }
-                                }
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                                    contentDescription = "Open Tags Filter",
-                                    tint = LXPrimaryGreen,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
+                    // Original Language Filter
+                    LanguageFilterEntryCard(
+                        selectedLanguages = selectedManhwaLanguages,
+                        onClick = { showLanguageSubMenu = true }
+                    )
 
-                            if (manhwaIncludedTags.isNotEmpty() || manhwaExcludedTags.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    manhwaIncludedTags.forEach { tag ->
-                                        SearchTagBadge(
-                                            label = "+$tag",
-                                            isIncluded = true,
-                                            onRemove = {
-                                                manhwaIncludedTags = manhwaIncludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
-                                            }
-                                        )
-                                    }
-                                    manhwaExcludedTags.forEach { tag ->
-                                        SearchTagBadge(
-                                            label = "-$tag",
-                                            isIncluded = false,
-                                            onRemove = {
-                                                manhwaExcludedTags = manhwaExcludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                    SubtleAdultFilterToggle(
+                        adultMode = adultMode,
+                        onModeChange = { adultMode = it }
+                    )
 
-                        // Original Language Filter
-                        LanguageFilterEntryCard(
-                            selectedLanguages = selectedManhwaLanguages,
-                            onClick = { showLanguageSubMenu = true }
-                        )
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        SubtleAdultFilterToggle(
-                            adultMode = adultMode,
-                            onModeChange = { adultMode = it }
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        Button(
-                            onClick = {
-                                val filter = DiscoveryFilter.Manhwa(
-                                    mode = selectedManhwaMode ?: ContentDiscoveryMode.MOST_POPULAR,
-                                    startYear = if (selectedManhwaMode == ContentDiscoveryMode.BY_YEAR) selectedManhwaStartYear else null,
-                                    endYear = if (selectedManhwaMode == ContentDiscoveryMode.BY_YEAR) selectedManhwaEndYear else null,
-                                    sortOrder = selectedManhwaSort,
-                                    includedTags = manhwaIncludedTags,
-                                    excludedTags = manhwaExcludedTags,
-                                    adultMode = adultMode,
-                                    originalLanguages = selectedManhwaLanguages
-                                )
-                                onApplyManhwa(filter)
-                                onDismiss()
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(42.dp)
-                        ) {
-                            val yearStr = when {
-                                selectedManhwaStartYear != null && selectedManhwaEndYear != null && selectedManhwaStartYear == selectedManhwaEndYear -> "$selectedManhwaStartYear"
-                                selectedManhwaStartYear != null && selectedManhwaEndYear != null -> "$selectedManhwaStartYear–$selectedManhwaEndYear"
-                                selectedManhwaStartYear != null -> "From $selectedManhwaStartYear"
-                                selectedManhwaEndYear != null -> "Up to $selectedManhwaEndYear"
-                                else -> ""
-                            }
-                            val modeText = when (selectedManhwaMode ?: ContentDiscoveryMode.MOST_POPULAR) {
-                                ContentDiscoveryMode.BY_YEAR -> "Discover Manhwa $yearStr".trim()
-                                ContentDiscoveryMode.MOST_POPULAR -> "Discover Most Popular Manhwa"
-                            }
-                            val tagsText = formatFilterCountSuffix(manhwaIncludedTags.size, manhwaExcludedTags.size)
-                            val adultText = AdultMode.formatApplySuffix(adultMode)
-                            Text(
-                                text = "$modeText$tagsText$adultText",
-                                fontWeight = FontWeight.Bold,
-                                color = com.lx.tracklist.ui.theme.LXOnAccent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                    Button(
+                        onClick = {
+                            val filter = DiscoveryFilter.Manhwa(
+                                mode = selectedManhwaMode ?: ContentDiscoveryMode.MOST_POPULAR,
+                                startYear = if (selectedManhwaMode == ContentDiscoveryMode.BY_YEAR) selectedManhwaStartYear else null,
+                                endYear = if (selectedManhwaMode == ContentDiscoveryMode.BY_YEAR) selectedManhwaEndYear else null,
+                                sortOrder = selectedManhwaSort,
+                                includedTags = manhwaIncludedTags,
+                                excludedTags = manhwaExcludedTags,
+                                adultMode = adultMode,
+                                originalLanguages = selectedManhwaLanguages
                             )
+                            onApplyManhwa(filter)
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
+                    ) {
+                        val yearStr = when {
+                            selectedManhwaStartYear != null && selectedManhwaEndYear != null && selectedManhwaStartYear == selectedManhwaEndYear -> "$selectedManhwaStartYear"
+                            selectedManhwaStartYear != null && selectedManhwaEndYear != null -> "$selectedManhwaStartYear–$selectedManhwaEndYear"
+                            selectedManhwaStartYear != null -> "From $selectedManhwaStartYear"
+                            selectedManhwaEndYear != null -> "Up to $selectedManhwaEndYear"
+                            else -> ""
                         }
+                        val modeText = when (selectedManhwaMode ?: ContentDiscoveryMode.MOST_POPULAR) {
+                            ContentDiscoveryMode.BY_YEAR -> "Discover Manhwa $yearStr".trim()
+                            ContentDiscoveryMode.MOST_POPULAR -> "Discover Most Popular Manhwa"
+                        }
+                        val tagsText = formatFilterCountSuffix(manhwaIncludedTags.size, manhwaExcludedTags.size)
+                        val adultText = AdultMode.formatApplySuffix(adultMode)
+                        Text(
+                            text = "$modeText$tagsText$adultText",
+                            fontWeight = FontWeight.Bold,
+                            color = com.lx.tracklist.ui.theme.LXOnAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -2516,198 +2490,196 @@ fun SearchDiscoverySheet(
                         }
                     }
 
-                    if (selectedLightNovelMode != null) {
-                        Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                        if (selectedLightNovelMode == ContentDiscoveryMode.BY_YEAR) {
-                            YearRangeSelector(
-                                startYear = selectedLightNovelStartYear,
-                                endYear = selectedLightNovelEndYear,
-                                onRangeChange = { s, e ->
-                                    selectedLightNovelStartYear = s
-                                    selectedLightNovelEndYear = e
+                    if (selectedLightNovelMode == ContentDiscoveryMode.BY_YEAR) {
+                        YearRangeSelector(
+                            startYear = selectedLightNovelStartYear,
+                            endYear = selectedLightNovelEndYear,
+                            onRangeChange = { s, e ->
+                                selectedLightNovelStartYear = s
+                                selectedLightNovelEndYear = e
+                            }
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+
+                    Text(
+                        text = "Sort By",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = LXTextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            MangaSortOrder.entries.forEach { sort ->
+                                val isSelected = selectedLightNovelSort == sort
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { selectedLightNovelSort = sort },
+                                    label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
+                                    modifier = Modifier.height(32.dp),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
+                                        selectedLabelColor = LXPrimaryGreen,
+                                        containerColor = LXSurfaceElevated,
+                                        labelColor = LXTextSecondary
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(LXSurfaceElevated)
+                            .border(1.dp, LXBorder, RoundedCornerShape(10.dp))
+                            .clickable { showTagsSubMenu = true }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .background(LXPrimaryGreen.copy(alpha = 0.15f), RoundedCornerShape(6.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Tag,
+                                        contentDescription = null,
+                                        tint = LXPrimaryGreen,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
+                                Column {
+                                    Text(
+                                        text = DISCOVERY_TAGS_CARD_TITLE,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = LXTextPrimary
+                                    )
+                                    Text(
+                                        text = formatIncludeExcludeOrDefault(
+                                            lightNovelIncludedTags.size,
+                                            lightNovelExcludedTags.size,
+                                            "Filter by light novel genres & themes"
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (lightNovelIncludedTags.isNotEmpty() || lightNovelExcludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
+                                    )
+                                }
+                            }
+
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                                contentDescription = "Open Tags Filter",
+                                tint = LXPrimaryGreen,
+                                modifier = Modifier.size(14.dp)
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
                         }
 
-                        Text(
-                            text = "Sort By",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = LXTextSecondary
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                        if (lightNovelIncludedTags.isNotEmpty() || lightNovelExcludedTags.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(8.dp))
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                MangaSortOrder.entries.forEach { sort ->
-                                    val isSelected = selectedLightNovelSort == sort
-                                    FilterChip(
-                                        selected = isSelected,
-                                        onClick = { selectedLightNovelSort = sort },
-                                        label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
-                                        modifier = Modifier.height(32.dp),
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
-                                            selectedLabelColor = LXPrimaryGreen,
-                                            containerColor = LXSurfaceElevated,
-                                            labelColor = LXTextSecondary
-                                        )
+                                lightNovelIncludedTags.forEach { tag ->
+                                    SearchTagBadge(
+                                        label = "+$tag",
+                                        isIncluded = true,
+                                        onRemove = {
+                                            lightNovelIncludedTags = lightNovelIncludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
+                                        }
+                                    )
+                                }
+                                lightNovelExcludedTags.forEach { tag ->
+                                    SearchTagBadge(
+                                        label = "-$tag",
+                                        isIncluded = false,
+                                        onRemove = {
+                                            lightNovelExcludedTags = lightNovelExcludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
+                                        }
                                     )
                                 }
                             }
                         }
+                    }
 
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(LXSurfaceElevated)
-                                .border(1.dp, LXBorder, RoundedCornerShape(10.dp))
-                                .clickable { showTagsSubMenu = true }
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .background(LXPrimaryGreen.copy(alpha = 0.15f), RoundedCornerShape(6.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Tag,
-                                            contentDescription = null,
-                                            tint = LXPrimaryGreen,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                    Column {
-                                        Text(
-                                            text = DISCOVERY_TAGS_CARD_TITLE,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = LXTextPrimary
-                                        )
-                                        Text(
-                                            text = formatIncludeExcludeOrDefault(
-                                                lightNovelIncludedTags.size,
-                                                lightNovelExcludedTags.size,
-                                                "Filter by light novel genres & themes"
-                                            ),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (lightNovelIncludedTags.isNotEmpty() || lightNovelExcludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
-                                        )
-                                    }
-                                }
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                                    contentDescription = "Open Tags Filter",
-                                    tint = LXPrimaryGreen,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
+                    // Original Language Filter
+                    LanguageFilterEntryCard(
+                        selectedLanguages = selectedLightNovelLanguages,
+                        onClick = { showLanguageSubMenu = true }
+                    )
 
-                            if (lightNovelIncludedTags.isNotEmpty() || lightNovelExcludedTags.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    lightNovelIncludedTags.forEach { tag ->
-                                        SearchTagBadge(
-                                            label = "+$tag",
-                                            isIncluded = true,
-                                            onRemove = {
-                                                lightNovelIncludedTags = lightNovelIncludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
-                                            }
-                                        )
-                                    }
-                                    lightNovelExcludedTags.forEach { tag ->
-                                        SearchTagBadge(
-                                            label = "-$tag",
-                                            isIncluded = false,
-                                            onRemove = {
-                                                lightNovelExcludedTags = lightNovelExcludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                    SubtleAdultFilterToggle(
+                        adultMode = adultMode,
+                        onModeChange = { adultMode = it }
+                    )
 
-                        // Original Language Filter
-                        LanguageFilterEntryCard(
-                            selectedLanguages = selectedLightNovelLanguages,
-                            onClick = { showLanguageSubMenu = true }
-                        )
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        SubtleAdultFilterToggle(
-                            adultMode = adultMode,
-                            onModeChange = { adultMode = it }
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        Button(
-                            onClick = {
-                                val filter = DiscoveryFilter.LightNovel(
-                                    mode = selectedLightNovelMode ?: ContentDiscoveryMode.MOST_POPULAR,
-                                    startYear = if (selectedLightNovelMode == ContentDiscoveryMode.BY_YEAR) selectedLightNovelStartYear else null,
-                                    endYear = if (selectedLightNovelMode == ContentDiscoveryMode.BY_YEAR) selectedLightNovelEndYear else null,
-                                    sortOrder = selectedLightNovelSort,
-                                    includedTags = lightNovelIncludedTags,
-                                    excludedTags = lightNovelExcludedTags,
-                                    adultMode = adultMode,
-                                    originalLanguages = selectedLightNovelLanguages
-                                )
-                                onApplyLightNovel(filter)
-                                onDismiss()
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(42.dp)
-                        ) {
-                            val yearStr = when {
-                                selectedLightNovelStartYear != null && selectedLightNovelEndYear != null && selectedLightNovelStartYear == selectedLightNovelEndYear -> "$selectedLightNovelStartYear"
-                                selectedLightNovelStartYear != null && selectedLightNovelEndYear != null -> "$selectedLightNovelStartYear–$selectedLightNovelEndYear"
-                                selectedLightNovelStartYear != null -> "From $selectedLightNovelStartYear"
-                                selectedLightNovelEndYear != null -> "Up to $selectedLightNovelEndYear"
-                                else -> ""
-                            }
-                            val modeText = when (selectedLightNovelMode ?: ContentDiscoveryMode.MOST_POPULAR) {
-                                ContentDiscoveryMode.BY_YEAR -> "Discover Light Novels $yearStr".trim()
-                                ContentDiscoveryMode.MOST_POPULAR -> "Discover Most Popular Light Novels"
-                            }
-                            val tagsText = formatFilterCountSuffix(lightNovelIncludedTags.size, lightNovelExcludedTags.size)
-                            val adultText = AdultMode.formatApplySuffix(adultMode)
-                            Text(
-                                text = "$modeText$tagsText$adultText",
-                                fontWeight = FontWeight.Bold,
-                                color = com.lx.tracklist.ui.theme.LXOnAccent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                    Button(
+                        onClick = {
+                            val filter = DiscoveryFilter.LightNovel(
+                                mode = selectedLightNovelMode ?: ContentDiscoveryMode.MOST_POPULAR,
+                                startYear = if (selectedLightNovelMode == ContentDiscoveryMode.BY_YEAR) selectedLightNovelStartYear else null,
+                                endYear = if (selectedLightNovelMode == ContentDiscoveryMode.BY_YEAR) selectedLightNovelEndYear else null,
+                                sortOrder = selectedLightNovelSort,
+                                includedTags = lightNovelIncludedTags,
+                                excludedTags = lightNovelExcludedTags,
+                                adultMode = adultMode,
+                                originalLanguages = selectedLightNovelLanguages
                             )
+                            onApplyLightNovel(filter)
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
+                    ) {
+                        val yearStr = when {
+                            selectedLightNovelStartYear != null && selectedLightNovelEndYear != null && selectedLightNovelStartYear == selectedLightNovelEndYear -> "$selectedLightNovelStartYear"
+                            selectedLightNovelStartYear != null && selectedLightNovelEndYear != null -> "$selectedLightNovelStartYear–$selectedLightNovelEndYear"
+                            selectedLightNovelStartYear != null -> "From $selectedLightNovelStartYear"
+                            selectedLightNovelEndYear != null -> "Up to $selectedLightNovelEndYear"
+                            else -> ""
                         }
+                        val modeText = when (selectedLightNovelMode ?: ContentDiscoveryMode.MOST_POPULAR) {
+                            ContentDiscoveryMode.BY_YEAR -> "Discover Light Novels $yearStr".trim()
+                            ContentDiscoveryMode.MOST_POPULAR -> "Discover Most Popular Light Novels"
+                        }
+                        val tagsText = formatFilterCountSuffix(lightNovelIncludedTags.size, lightNovelExcludedTags.size)
+                        val adultText = AdultMode.formatApplySuffix(adultMode)
+                        Text(
+                            text = "$modeText$tagsText$adultText",
+                            fontWeight = FontWeight.Bold,
+                            color = com.lx.tracklist.ui.theme.LXOnAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -2757,206 +2729,204 @@ fun SearchDiscoverySheet(
                         }
                     }
 
-                    if (selectedBookMode != null) {
-                        Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                        if (selectedBookMode == ContentDiscoveryMode.BY_YEAR) {
-                            YearRangeSelector(
-                                startYear = selectedBookStartYear,
-                                endYear = selectedBookEndYear,
-                                onRangeChange = { s, e ->
-                                    selectedBookStartYear = s
-                                    selectedBookEndYear = e
-                                },
-                                minYear = 1900
+                    if (selectedBookMode == ContentDiscoveryMode.BY_YEAR) {
+                        YearRangeSelector(
+                            startYear = selectedBookStartYear,
+                            endYear = selectedBookEndYear,
+                            onRangeChange = { s, e ->
+                                selectedBookStartYear = s
+                                selectedBookEndYear = e
+                            },
+                            minYear = 1900
+                        )
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+
+                    Text(
+                        text = "Sort By",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = LXTextSecondary
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            BookSortOrder.entries.forEach { sort ->
+                                val isSelected = selectedBookSort == sort
+                                FilterChip(
+                                    selected = isSelected,
+                                    onClick = { selectedBookSort = sort },
+                                    label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
+                                    modifier = Modifier.height(32.dp),
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
+                                        selectedLabelColor = LXPrimaryGreen,
+                                        containerColor = LXSurfaceElevated,
+                                        labelColor = LXTextSecondary
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Note: If Open Library falls back to Google Books, only Release Date applies — other sorts use Relevance.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LXTextSecondary.copy(alpha = 0.75f)
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(LXSurfaceElevated)
+                            .border(1.dp, LXBorder, RoundedCornerShape(10.dp))
+                            .clickable { showTagsSubMenu = true }
+                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .background(LXPrimaryGreen.copy(alpha = 0.15f), RoundedCornerShape(6.dp)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Tag,
+                                        contentDescription = null,
+                                        tint = LXPrimaryGreen,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                Column {
+                                    Text(
+                                        text = DISCOVERY_TAGS_CARD_TITLE,
+                                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                        color = LXTextPrimary
+                                    )
+                                    Text(
+                                        text = formatIncludeExcludeOrDefault(
+                                            bookIncludedTags.size,
+                                            bookExcludedTags.size,
+                                            "Filter by book genres & subjects"
+                                        ),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (bookIncludedTags.isNotEmpty() || bookExcludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
+                                    )
+                                }
+                            }
+
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
+                                contentDescription = "Open Tags Filter",
+                                tint = LXPrimaryGreen,
+                                modifier = Modifier.size(14.dp)
                             )
-                            Spacer(modifier = Modifier.height(10.dp))
                         }
 
-                        Text(
-                            text = "Sort By",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                            color = LXTextSecondary
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                        if (bookIncludedTags.isNotEmpty() || bookExcludedTags.isNotEmpty()) {
+                            Spacer(modifier = Modifier.height(8.dp))
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                BookSortOrder.entries.forEach { sort ->
-                                    val isSelected = selectedBookSort == sort
-                                    FilterChip(
-                                        selected = isSelected,
-                                        onClick = { selectedBookSort = sort },
-                                        label = { Text(sort.displayName, style = MaterialTheme.typography.labelMedium) },
-                                        modifier = Modifier.height(32.dp),
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = LXPrimaryGreen.copy(alpha = 0.2f),
-                                            selectedLabelColor = LXPrimaryGreen,
-                                            containerColor = LXSurfaceElevated,
-                                            labelColor = LXTextSecondary
-                                        )
+                                bookIncludedTags.forEach { tag ->
+                                    SearchTagBadge(
+                                        label = "+$tag",
+                                        isIncluded = true,
+                                        onRemove = {
+                                            bookIncludedTags = bookIncludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
+                                        }
+                                    )
+                                }
+                                bookExcludedTags.forEach { tag ->
+                                    SearchTagBadge(
+                                        label = "-$tag",
+                                        isIncluded = false,
+                                        onRemove = {
+                                            bookExcludedTags = bookExcludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
+                                        }
                                     )
                                 }
                             }
                         }
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = "Note: If Open Library falls back to Google Books, only Release Date applies — other sorts use Relevance.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = LXTextSecondary.copy(alpha = 0.75f)
-                        )
+                    }
 
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(LXSurfaceElevated)
-                                .border(1.dp, LXBorder, RoundedCornerShape(10.dp))
-                                .clickable { showTagsSubMenu = true }
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .background(LXPrimaryGreen.copy(alpha = 0.15f), RoundedCornerShape(6.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Tag,
-                                            contentDescription = null,
-                                            tint = LXPrimaryGreen,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                    Column {
-                                        Text(
-                                            text = DISCOVERY_TAGS_CARD_TITLE,
-                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                                            color = LXTextPrimary
-                                        )
-                                        Text(
-                                            text = formatIncludeExcludeOrDefault(
-                                                bookIncludedTags.size,
-                                                bookExcludedTags.size,
-                                                "Filter by book genres & subjects"
-                                            ),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = if (bookIncludedTags.isNotEmpty() || bookExcludedTags.isNotEmpty()) LXPrimaryGreen else LXTextSecondary
-                                        )
-                                    }
-                                }
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowForwardIos,
-                                    contentDescription = "Open Tags Filter",
-                                    tint = LXPrimaryGreen,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
+                    // Original Language Filter
+                    LanguageFilterEntryCard(
+                        selectedLanguages = selectedBookLanguages,
+                        onClick = { showLanguageSubMenu = true }
+                    )
 
-                            if (bookIncludedTags.isNotEmpty() || bookExcludedTags.isNotEmpty()) {
-                                Spacer(modifier = Modifier.height(8.dp))
-                                FlowRow(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    bookIncludedTags.forEach { tag ->
-                                        SearchTagBadge(
-                                            label = "+$tag",
-                                            isIncluded = true,
-                                            onRemove = {
-                                                bookIncludedTags = bookIncludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
-                                            }
-                                        )
-                                    }
-                                    bookExcludedTags.forEach { tag ->
-                                        SearchTagBadge(
-                                            label = "-$tag",
-                                            isIncluded = false,
-                                            onRemove = {
-                                                bookExcludedTags = bookExcludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        }
+                    Spacer(modifier = Modifier.height(8.dp))
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                    SubtleAdultFilterToggle(
+                        adultMode = if (adultMode == AdultMode.ONLY) AdultMode.INCLUDE else adultMode,
+                        onModeChange = { adultMode = it },
+                        allowAdultOnly = false
+                    )
 
-                        // Original Language Filter
-                        LanguageFilterEntryCard(
-                            selectedLanguages = selectedBookLanguages,
-                            onClick = { showLanguageSubMenu = true }
-                        )
+                    Spacer(modifier = Modifier.height(10.dp))
 
-                        Spacer(modifier = Modifier.height(8.dp))
-
-                        SubtleAdultFilterToggle(
-                            adultMode = if (adultMode == AdultMode.ONLY) AdultMode.INCLUDE else adultMode,
-                            onModeChange = { adultMode = it },
-                            allowAdultOnly = false
-                        )
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        Button(
-                            onClick = {
-                                val filter = DiscoveryFilter.Book(
-                                    mode = selectedBookMode ?: ContentDiscoveryMode.MOST_POPULAR,
-                                    startYear = if (selectedBookMode == ContentDiscoveryMode.BY_YEAR) selectedBookStartYear else null,
-                                    endYear = if (selectedBookMode == ContentDiscoveryMode.BY_YEAR) selectedBookEndYear else null,
-                                    sortOrder = selectedBookSort,
-                                    includedTags = bookIncludedTags,
-                                    excludedTags = bookExcludedTags,
-                                    adultMode = adultMode,
-                                    originalLanguages = selectedBookLanguages
-                                )
-                                onApplyBook(filter)
-                                onDismiss()
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen),
-                            shape = RoundedCornerShape(10.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(42.dp)
-                        ) {
-                            val yearStr = when {
-                                selectedBookStartYear != null && selectedBookEndYear != null && selectedBookStartYear == selectedBookEndYear -> "$selectedBookStartYear"
-                                selectedBookStartYear != null && selectedBookEndYear != null -> "$selectedBookStartYear–$selectedBookEndYear"
-                                selectedBookStartYear != null -> "From $selectedBookStartYear"
-                                selectedBookEndYear != null -> "Up to $selectedBookEndYear"
-                                else -> ""
-                            }
-                            val modeText = when (selectedBookMode ?: ContentDiscoveryMode.MOST_POPULAR) {
-                                ContentDiscoveryMode.BY_YEAR -> "Discover Books $yearStr".trim()
-                                ContentDiscoveryMode.MOST_POPULAR -> "Discover Most Popular Books"
-                            }
-                            val tagsText = formatFilterCountSuffix(bookIncludedTags.size, bookExcludedTags.size)
-                            val adultText = AdultMode.formatApplySuffix(adultMode)
-                            Text(
-                                text = "$modeText$tagsText$adultText",
-                                fontWeight = FontWeight.Bold,
-                                color = com.lx.tracklist.ui.theme.LXOnAccent,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                    Button(
+                        onClick = {
+                            val filter = DiscoveryFilter.Book(
+                                mode = selectedBookMode ?: ContentDiscoveryMode.MOST_POPULAR,
+                                startYear = if (selectedBookMode == ContentDiscoveryMode.BY_YEAR) selectedBookStartYear else null,
+                                endYear = if (selectedBookMode == ContentDiscoveryMode.BY_YEAR) selectedBookEndYear else null,
+                                sortOrder = selectedBookSort,
+                                includedTags = bookIncludedTags,
+                                excludedTags = bookExcludedTags,
+                                adultMode = adultMode,
+                                originalLanguages = selectedBookLanguages
                             )
+                            onApplyBook(filter)
+                            onDismiss()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = LXPrimaryGreen),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(42.dp)
+                    ) {
+                        val yearStr = when {
+                            selectedBookStartYear != null && selectedBookEndYear != null && selectedBookStartYear == selectedBookEndYear -> "$selectedBookStartYear"
+                            selectedBookStartYear != null && selectedBookEndYear != null -> "$selectedBookStartYear–$selectedBookEndYear"
+                            selectedBookStartYear != null -> "From $selectedBookStartYear"
+                            selectedBookEndYear != null -> "Up to $selectedBookEndYear"
+                            else -> ""
                         }
+                        val modeText = when (selectedBookMode ?: ContentDiscoveryMode.MOST_POPULAR) {
+                            ContentDiscoveryMode.BY_YEAR -> "Discover Books $yearStr".trim()
+                            ContentDiscoveryMode.MOST_POPULAR -> "Discover Most Popular Books"
+                        }
+                        val tagsText = formatFilterCountSuffix(bookIncludedTags.size, bookExcludedTags.size)
+                        val adultText = AdultMode.formatApplySuffix(adultMode)
+                        Text(
+                            text = "$modeText$tagsText$adultText",
+                            fontWeight = FontWeight.Bold,
+                            color = com.lx.tracklist.ui.theme.LXOnAccent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
 
@@ -3396,58 +3366,6 @@ internal fun YearRangeSelector(
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun TriStateTagCheckbox(
-    state: TagSelectionState,
-    modifier: Modifier = Modifier
-) {
-    val boxSize = 20.dp
-    val shape = RoundedCornerShape(4.dp)
-
-    when (state) {
-        TagSelectionState.UNSELECTED -> {
-            Box(
-                modifier = modifier
-                    .size(boxSize)
-                    .border(BorderStroke(1.5.dp, LXTextSecondary.copy(alpha = 0.6f)), shape)
-                    .clip(shape)
-            )
-        }
-        TagSelectionState.INCLUDED -> {
-            Box(
-                modifier = modifier
-                    .size(boxSize)
-                    .background(LXPrimaryGreen, shape)
-                    .clip(shape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Check,
-                    contentDescription = "Included",
-                    tint = LXBackgroundBlack,
-                    modifier = Modifier.size(14.dp)
-                )
-            }
-        }
-        TagSelectionState.EXCLUDED -> {
-            Box(
-                modifier = modifier
-                    .size(boxSize)
-                    .background(com.lx.tracklist.ui.theme.LXErrorRed, shape)
-                    .clip(shape),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "Excluded",
-                    tint = Color.White,
-                    modifier = Modifier.size(13.dp)
-                )
             }
         }
     }

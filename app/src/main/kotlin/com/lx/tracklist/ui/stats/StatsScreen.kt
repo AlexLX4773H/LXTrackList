@@ -1,6 +1,8 @@
 package com.lx.tracklist.ui.stats
 
 import com.lx.tracklist.util.DurationFormatter
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.material3.SheetState
 import com.lx.tracklist.ui.theme.isTabletLayout
 import com.lx.tracklist.ui.theme.lxCardBorderWidth
 import com.lx.tracklist.ui.theme.lxCardShape
@@ -347,33 +349,11 @@ fun StatsScreen(
                     }
 
                     // Category selection chips
-                    LazyRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        item {
-                            LXChip(
-                                selected = inlineMalCategoryKey == "ALL",
-                                label = "All Categories",
-                                onClick = { inlineMalCategoryKey = "ALL" }
-                            )
-                        }
-                        items(MediaType.entries) { cat ->
-                            LXChip(
-                                selected = inlineMalCategoryKey == cat.name,
-                                label = cat.displayName,
-                                onClick = { inlineMalCategoryKey = cat.name }
-                            )
-                        }
-                        items(state.customCategories) { customCat ->
-                            val customKey = customStatsKey(customCat.name)
-                            LXChip(
-                                selected = inlineMalCategoryKey.equals(customKey, ignoreCase = true),
-                                label = customCat.name,
-                                onClick = { inlineMalCategoryKey = customKey }
-                            )
-                        }
-                    }
+                    StatsCategoryChipRow(
+                        selectedKey = inlineMalCategoryKey,
+                        customCategories = state.customCategories,
+                        onSelect = { inlineMalCategoryKey = it }
+                    )
 
                     val inlineSummary = remember(state.categorySummaries, state.allEntries, inlineMalCategoryKey, state.customCategories) {
                         state.categorySummaries[inlineMalCategoryKey]
@@ -952,55 +932,15 @@ private fun CategoryDistributionSheet(
     onDismiss: () -> Unit,
     onOpenScoreDistribution: (String) -> Unit
 ) {
-    val isTablet = isTabletLayout()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedCategoryKey by remember { mutableStateOf(initialCategoryKey) }
-
-    val nestedScrollConnection = remember {
-        object : NestedScrollConnection {
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                return available
-            }
-        }
-    }
 
     val activeSummary = remember(precomputedSummaries, entries, selectedCategoryKey, customCategories) {
         precomputedSummaries[selectedCategoryKey]
             ?: calculateCategoryStatSummary(entries, selectedCategoryKey, customCategories)
     }
 
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = LXSurfaceBlack,
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-        sheetMaxWidth = if (isTablet) 720.dp else Dp.Unspecified,
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(vertical = 10.dp)
-                    .width(36.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(LXBorder)
-            )
-        }
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .nestedScroll(nestedScrollConnection)
-        ) {
-            val maxSheetHeight = maxHeight * 0.90f
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = maxSheetHeight)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 8.dp)
-                    .navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
+    StatsSheetScaffold(onDismiss = onDismiss, sheetState = sheetState) {
             // Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1040,35 +980,11 @@ private fun CategoryDistributionSheet(
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     color = LXTextSecondary
                 )
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    item {
-                        LXChip(
-                            selected = selectedCategoryKey == "ALL",
-                            label = "All Categories",
-                            onClick = { selectedCategoryKey = "ALL" }
-                        )
-                    }
-
-                    items(MediaType.entries) { cat ->
-                        LXChip(
-                            selected = selectedCategoryKey == cat.name,
-                            label = cat.displayName,
-                            onClick = { selectedCategoryKey = cat.name }
-                        )
-                    }
-
-                    items(customCategories) { customCat ->
-                        val customKey = customStatsKey(customCat.name)
-                        LXChip(
-                            selected = selectedCategoryKey.equals(customKey, ignoreCase = true),
-                            label = customCat.name,
-                            onClick = { selectedCategoryKey = customKey }
-                        )
-                    }
-                }
+                StatsCategoryChipRow(
+                    selectedKey = selectedCategoryKey,
+                    customCategories = customCategories,
+                    onSelect = { selectedCategoryKey = it }
+                )
             }
 
             // MAL Card for active selection
@@ -1242,9 +1158,7 @@ private fun CategoryDistributionSheet(
             }
 
             Spacer(modifier = Modifier.height(16.dp))
-        }
     }
-}
 }
 
 private fun Int.formatCommas(): String = formatCount(this)
@@ -1257,7 +1171,6 @@ private fun ScoreDistributionSheet(
     initialCategory: String? = null,
     onDismiss: () -> Unit
 ) {
-    val isTablet = isTabletLayout()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     // Determine sensible initial category: passed category, else ANIME if entries exist, else ALL
@@ -1287,46 +1200,7 @@ private fun ScoreDistributionSheet(
         }
     }
 
-    val nestedScrollConnection = remember {
-        object : NestedScrollConnection {
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                return available
-            }
-        }
-    }
-
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState,
-        containerColor = LXSurfaceBlack,
-        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
-        sheetMaxWidth = if (isTablet) 720.dp else Dp.Unspecified,
-        dragHandle = {
-            Box(
-                modifier = Modifier
-                    .padding(vertical = 10.dp)
-                    .width(36.dp)
-                    .height(4.dp)
-                    .clip(CircleShape)
-                    .background(LXBorder)
-            )
-        }
-    ) {
-        BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxWidth()
-                .nestedScroll(nestedScrollConnection)
-        ) {
-            val maxSheetHeight = maxHeight * 0.90f
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = maxSheetHeight)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 8.dp)
-                    .navigationBarsPadding(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
+    StatsSheetScaffold(onDismiss = onDismiss, sheetState = sheetState) {
             // Header Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -1395,46 +1269,14 @@ private fun ScoreDistributionSheet(
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                     color = LXTextSecondary
                 )
-                LazyRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    item {
-                        LXChip(
-                            selected = selectedCategoryKey == "ALL",
-                            label = "All Categories",
-                            onClick = {
-                                selectedCategoryKey = "ALL"
-                                inspectedScore = null
-                            }
-                        )
+                StatsCategoryChipRow(
+                    selectedKey = selectedCategoryKey,
+                    customCategories = customCategories,
+                    onSelect = { key ->
+                        selectedCategoryKey = key
+                        inspectedScore = null
                     }
-
-                    items(MediaType.entries) { cat ->
-                        val isSelected = selectedCategoryKey == cat.name
-                        LXChip(
-                            selected = isSelected,
-                            label = cat.displayName,
-                            onClick = {
-                                selectedCategoryKey = cat.name
-                                inspectedScore = null
-                            }
-                        )
-                    }
-
-                    items(customCategories) { customCat ->
-                        val customKey = customStatsKey(customCat.name)
-                        val isSelected = selectedCategoryKey.equals(customKey, ignoreCase = true)
-                        LXChip(
-                            selected = isSelected,
-                            label = customCat.name,
-                            onClick = {
-                                selectedCategoryKey = customKey
-                                inspectedScore = null
-                            }
-                        )
-                    }
-                }
+                )
             }
 
             // Status Filter Toggle: All Statuses vs Completed Only
@@ -1744,9 +1586,7 @@ private fun ScoreDistributionSheet(
             }
 
             Spacer(modifier = Modifier.height(20.dp))
-        }
     }
-}
 }
 
 @Composable
@@ -1878,6 +1718,101 @@ internal fun resolveMalUnitRows(summary: CategoryStatSummary): List<MalUnitRow> 
             add(MalUnitRow("Chapters", summary.chaptersCount.formatCommas()))
             if (summary.volumesCount > 0) add(MalUnitRow("Volumes", summary.volumesCount.formatCommas()))
             if (summary.pagesCount > 0) add(MalUnitRow("Pages", summary.pagesCount.formatCommas()))
+        }
+    }
+}
+
+/**
+ * Category chips (All + built-in types + custom categories) shared by the inline breakdown and both
+ * Stats sheets (DEAD-04: previously copied three times).
+ */
+@Composable
+private fun StatsCategoryChipRow(
+    selectedKey: String,
+    customCategories: List<CustomCategory>,
+    onSelect: (String) -> Unit
+) {
+    LazyRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        item {
+            LXChip(
+                selected = selectedKey == "ALL",
+                label = "All Categories",
+                onClick = { onSelect("ALL") }
+            )
+        }
+        items(MediaType.entries) { cat ->
+            LXChip(
+                selected = selectedKey == cat.name,
+                label = cat.displayName,
+                onClick = { onSelect(cat.name) }
+            )
+        }
+        items(customCategories) { customCat ->
+            val customKey = customStatsKey(customCat.name)
+            LXChip(
+                selected = selectedKey.equals(customKey, ignoreCase = true),
+                label = customCat.name,
+                onClick = { onSelect(customKey) }
+            )
+        }
+    }
+}
+
+/**
+ * Bottom-sheet scaffold shared by the Category Distribution and Score Distribution sheets
+ * (DEAD-04): same handle, insets, tablet max width, fling handling and 90%-height scroll column.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun StatsSheetScaffold(
+    onDismiss: () -> Unit,
+    sheetState: SheetState,
+    content: @Composable ColumnScope.() -> Unit
+) {
+    val isTablet = isTabletLayout()
+    val nestedScrollConnection = remember {
+        object : NestedScrollConnection {
+            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+                return available
+            }
+        }
+    }
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = LXSurfaceBlack,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
+        sheetMaxWidth = if (isTablet) 720.dp else Dp.Unspecified,
+        dragHandle = {
+            Box(
+                modifier = Modifier
+                    .padding(vertical = 10.dp)
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(LXBorder)
+            )
+        }
+    ) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxWidth()
+                .nestedScroll(nestedScrollConnection)
+        ) {
+            val maxSheetHeight = maxHeight * 0.90f
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxSheetHeight)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
+                    .navigationBarsPadding(),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+                content = content
+            )
         }
     }
 }

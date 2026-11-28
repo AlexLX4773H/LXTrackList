@@ -849,7 +849,6 @@ class FeaturesTest {
         val state = com.lx.tracklist.ui.settings.SettingsUiState()
         assertNotNull(state.activeUser)
         assertEquals(1L, state.activeUser.id)
-        assertNull(state.selectedProfileIdForDefaults)
         assertTrue(state.allSubCategories.isEmpty())
         assertTrue(state.allUsers.isEmpty())
     }

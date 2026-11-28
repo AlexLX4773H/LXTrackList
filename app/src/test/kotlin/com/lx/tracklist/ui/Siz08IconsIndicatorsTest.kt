@@ -19,10 +19,16 @@ class Siz08IconsIndicatorsTest {
     @Test
     fun `library top-bar sort icons are 24dp in every theme`() {
         val library = readSource(base + "library/LibraryScreen.kt")
-        val sortSizes = Regex("""contentDescription = "Sort",\s*modifier = Modifier\.size\((\d+)\.dp\)""")
-            .findAll(library).map { it.groupValues[1] }.toList()
-        assertTrue(sortSizes.isNotEmpty())
-        assertTrue("Sort icon sizes: $sortSizes", sortSizes.all { it == "24" })
+        // DEAD-04: every theme renders its top-bar icons through one 24dp ActionIcon.
+        assertTrue(library.contains("private fun LibraryTopBarActions("))
+        assertTrue(
+            Regex("""painter = painterResource\(drawable\),\s*contentDescription = description,\s*modifier = Modifier\.size\(24\.dp\)""")
+                .containsMatchIn(library)
+        )
+        assertFalse(
+            "No per-theme Sort icon sizes should remain",
+            Regex("""contentDescription = "Sort",\s*modifier = Modifier\.size\((?!24)\d+\.dp\)""").containsMatchIn(library)
+        )
     }
 
     @Test

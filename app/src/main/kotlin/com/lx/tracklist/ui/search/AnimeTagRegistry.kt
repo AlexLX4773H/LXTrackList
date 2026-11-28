@@ -10,7 +10,6 @@ data class AnimeTagDefinition(
     val name: String,
     val category: AnimeTagCategory,
     val malId: Int,
-    val isExplicit: Boolean = false,
     val subtitle: String? = null
 )
 
@@ -34,7 +33,7 @@ object AnimeTagRegistry {
         AnimeTagDefinition("Sports", AnimeTagCategory.GENRE, 30),
         AnimeTagDefinition("Supernatural", AnimeTagCategory.GENRE, 37),
         AnimeTagDefinition("Suspense", AnimeTagCategory.GENRE, 41),
-        AnimeTagDefinition("Ecchi", AnimeTagCategory.GENRE, 9, isExplicit = true),
+        AnimeTagDefinition("Ecchi", AnimeTagCategory.GENRE, 9),
 
         // === THEMES ===
         AnimeTagDefinition("Isekai", AnimeTagCategory.THEME, 61),
@@ -55,7 +54,7 @@ object AnimeTagRegistry {
         AnimeTagDefinition("Mythology", AnimeTagCategory.THEME, 6),
         AnimeTagDefinition("Detective", AnimeTagCategory.THEME, 39),
         AnimeTagDefinition("Gag Humor", AnimeTagCategory.THEME, 57),
-        AnimeTagDefinition("Gore", AnimeTagCategory.THEME, 58, isExplicit = true),
+        AnimeTagDefinition("Gore", AnimeTagCategory.THEME, 58),
         AnimeTagDefinition("Workplace", AnimeTagCategory.THEME, 48),
         AnimeTagDefinition("Otaku Culture", AnimeTagCategory.THEME, 68),
         AnimeTagDefinition("Idol", AnimeTagCategory.THEME, 60),
