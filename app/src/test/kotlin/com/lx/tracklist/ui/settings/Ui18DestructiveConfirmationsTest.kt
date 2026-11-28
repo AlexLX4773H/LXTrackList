@@ -28,7 +28,7 @@ class Ui18DestructiveConfirmationsTest {
         assertTrue(vm.contains("if (_uiState.value.isClearingCoverCache || _uiState.value.isReindexingCovers) return"))
 
         val option2Block = screen.substringAfter("// Option 2: Clear Entire Cache")
-            .substringBefore("shape = RoundedCornerShape(12.dp)")
+            .substringBefore("shape = lxCardShape()") // SIZ-09: cards read the theme shape
         assertFalse(
             "Option 2 card click must open confirmation instead of invoking onClearCoverCache() directly",
             option2Block.contains("onClearCoverCache()")

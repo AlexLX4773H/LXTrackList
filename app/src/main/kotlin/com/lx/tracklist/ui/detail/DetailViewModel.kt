@@ -40,10 +40,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Locale
 import kotlin.math.max
 
 enum class DetailRefreshProvider {
@@ -608,13 +605,6 @@ class DetailViewModel(
         }
     }
 
-    fun toggleExternalTracking() {
-        val cur = entry.value ?: return
-        viewModelScope.launch {
-            repository.toggleExternalTracking(cur)
-        }
-    }
-
     fun setExternalTracking(isExternallyTracked: Boolean) {
         val cur = entry.value ?: return
         viewModelScope.launch {
@@ -982,16 +972,12 @@ class DetailViewModel(
                 }
 
                 val isTachiyomi = JikanSyncManager.isTachiyomiSource(cur)
-                val isTvContaminatedMovie = cur.mediaType == MediaType.MOVIE && (
-                    cur.alternateTitle?.contains("Dr. Hudson", ignoreCase = true) == true ||
-                    (cur.title.equals("Black Widow", ignoreCase = true) && cur.externalId == "19345")
-                )
-                if (plan.provider == DetailRefreshProvider.RESOLVE_IDS || forceReLink || isTvContaminatedMovie) {
+                if (plan.provider == DetailRefreshProvider.RESOLVE_IDS || forceReLink) {
                     val outcome = TachiyomiResolverManager.matchAndResolveEntry(
                         entry = cur,
                         repository = repository,
                         context = context,
-                        skipExistingIdCheck = forceReLink || isTvContaminatedMovie
+                        skipExistingIdCheck = forceReLink
                     )
                     when (outcome) {
                         is TachiyomiResolverManager.ResolutionOutcome.Success -> {
@@ -1039,7 +1025,7 @@ class DetailViewModel(
                     }
                 }
 
-                val extIdStr = if (forceReLink || isTvContaminatedMovie) "" else cur.externalId?.trim().orEmpty()
+                val extIdStr = if (forceReLink) "" else cur.externalId?.trim().orEmpty()
                 val isManga = JikanSyncManager.isMangaType(cur.mediaType)
                 val extId = extIdStr.toLongOrNull()
 
@@ -1062,7 +1048,7 @@ class DetailViewModel(
                             val candidateAlts = details.alternateTitle?.split("\n")?.map { it.trim() }?.filter { it.isNotBlank() } ?: emptyList()
                             val currentAlts = (latest.alternateTitle?.split("\n") ?: emptyList()).map { it.trim() }.filter { it.isNotBlank() }
                             val allCandidates = (listOf(candidateTitle) + candidateAlts).filter { it.isNotBlank() && !it.equals(latest.title, ignoreCase = true) }
-                            val mergedAlts = if (forceReLink || isTvContaminatedMovie || latest.alternateTitle?.contains("Dr. Hudson", ignoreCase = true) == true) {
+                            val mergedAlts = if (forceReLink) {
                                 allCandidates.distinct()
                             } else {
                                 (currentAlts + allCandidates).distinct()

@@ -276,9 +276,6 @@ data class SearchResultItem(
             ?: gameDevelopers.takeIf { it.isNotEmpty() }?.joinToString(", ")
             ?: rawGameResult?.developers?.takeIf { it.isNotEmpty() }?.joinToString(", ")
 
-    val originalLanguageDisplayName: String?
-        get() = OriginalLanguageRegistry.getDisplayName(originalLanguage)
-
     val originalLanguageWithFlag: String?
         get() = OriginalLanguageRegistry.getDisplayWithFlag(originalLanguage)
 
@@ -916,25 +913,6 @@ class SearchViewModel(
         }
     }
 
-    fun applyAnimeSeasonalFilter(
-        season: AnimeSeason,
-        year: Int,
-        sort: AnimeSortOrder,
-        adultMode: AdultMode = AdultMode.OFF,
-        context: Context? = null
-    ) {
-        applyAnimeDiscoveryFilter(
-            DiscoveryFilter.Anime(
-                mode = AnimeDiscoveryMode.SEASONAL,
-                season = season,
-                year = year,
-                sortOrder = sort,
-                adultMode = adultMode
-            ),
-            context = context
-        )
-    }
-
     fun removeAnimeTagFilter(tag: String, context: Context? = null) {
         val currentFilter = _uiState.value.activeDiscoveryFilter as? DiscoveryFilter.Anime ?: return
         val newIncluded = currentFilter.includedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
@@ -943,17 +921,6 @@ class SearchViewModel(
             currentFilter.copy(
                 includedTags = newIncluded,
                 excludedTags = newExcluded
-            ),
-            context = context
-        )
-    }
-
-    fun clearAnimeTagFilters(context: Context? = null) {
-        val currentFilter = _uiState.value.activeDiscoveryFilter as? DiscoveryFilter.Anime ?: return
-        applyAnimeDiscoveryFilter(
-            currentFilter.copy(
-                includedTags = emptySet(),
-                excludedTags = emptySet()
             ),
             context = context
         )

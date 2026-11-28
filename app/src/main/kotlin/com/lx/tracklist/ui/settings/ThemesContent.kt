@@ -1,6 +1,8 @@
 package com.lx.tracklist.ui.settings
 
 import android.content.Context
+import com.lx.tracklist.ui.theme.lxCardBorderWidth
+import com.lx.tracklist.ui.theme.lxCardShape
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -16,7 +18,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -135,8 +136,8 @@ fun ThemesContent(
         // Profile Identification Header
         Surface(
             color = LXSurfaceElevated,
-            shape = RoundedCornerShape(10.dp),
-            border = BorderStroke(1.dp, LXBorder),
+            shape = lxCardShape(),
+            border = BorderStroke(lxCardBorderWidth(), LXBorder),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -174,8 +175,8 @@ fun ThemesContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = BorderStroke(1.dp, LXPrimaryGreen.copy(alpha = 0.35f)),
-            shape = RoundedCornerShape(12.dp)
+            border = BorderStroke(lxCardBorderWidth(), LXPrimaryGreen.copy(alpha = 0.35f)),
+            shape = lxCardShape()
         ) {
             Column(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -357,8 +358,8 @@ fun ThemesContent(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-                border = BorderStroke(1.dp, if (customBgUri != null) LXPrimaryGreen.copy(alpha = 0.5f) else LXBorder),
-                shape = RoundedCornerShape(12.dp)
+                border = BorderStroke(lxCardBorderWidth(), if (customBgUri != null) LXPrimaryGreen.copy(alpha = 0.5f) else LXBorder),
+                shape = lxCardShape()
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -576,8 +577,8 @@ fun ThemesContent(
                             showEditorDialog = true
                         },
                     colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-                    border = BorderStroke(1.dp, LXBorder),
-                    shape = RoundedCornerShape(12.dp)
+                    border = BorderStroke(lxCardBorderWidth(), LXBorder),
+                    shape = lxCardShape()
                 ) {
                     Column(
                         modifier = Modifier
@@ -679,7 +680,7 @@ private fun CustomThemeCard(
             width = if (isSelected) 1.5.dp else 1.dp,
             color = if (isSelected) LXPrimaryGreen else LXBorder
         ),
-        shape = RoundedCornerShape(12.dp)
+        shape = lxCardShape()
     ) {
         Column(
             modifier = Modifier
@@ -877,7 +878,7 @@ private fun ThemePresetCard(
             width = if (isSelected) 1.5.dp else 1.dp,
             color = if (isSelected) LXPrimaryGreen else LXBorder
         ),
-        shape = RoundedCornerShape(10.dp)
+        shape = lxCardShape()
     ) {
         Row(
             modifier = Modifier
@@ -961,7 +962,7 @@ private fun AdvancedThemeCard(
             width = if (isSelected) 2.dp else 1.dp,
             color = if (isSelected) LXPrimaryGreen else LXBorder
         ),
-        shape = RoundedCornerShape(12.dp)
+        shape = lxCardShape()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // Theme Preview Image Banner

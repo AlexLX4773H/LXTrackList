@@ -1,6 +1,8 @@
 package com.lx.tracklist.ui.library
 
 import android.Manifest
+import com.lx.tracklist.ui.theme.isTabletLayout
+import com.lx.tracklist.ui.theme.lxCardShape
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.compose.BackHandler
@@ -47,7 +49,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.Category
@@ -60,17 +61,9 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Image as ImageFill
 import androidx.compose.foundation.Image
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import com.lx.tracklist.R
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Refresh
@@ -96,14 +89,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.FloatingActionButton
 import com.lx.tracklist.ui.components.ThemedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -119,12 +109,8 @@ import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TextField
-import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -143,13 +129,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaStatus
 import com.lx.tracklist.data.model.MediaType
@@ -189,9 +173,8 @@ fun LibraryScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
-    val configuration = LocalConfiguration.current
     val context = LocalContext.current
-    val isTablet = configuration.screenWidthDp >= 600
+    val isTablet = isTabletLayout()
     var showDeleteConfirmDialog by remember { mutableStateOf(false) }
     var showCategoryBatchDialog by remember { mutableStateOf(false) }
     var showSubCategoryBatchDialog by remember { mutableStateOf(false) }
@@ -917,7 +900,7 @@ fun LibraryScreen(
                                     Image(
                                         painter = painterResource(R.drawable.theme_beyond_icon_glasses),
                                         contentDescription = "Sort",
-                                        modifier = Modifier.size(26.dp)
+                                        modifier = Modifier.size(24.dp)
                                     )
                                 }
                                 DropdownMenu(
@@ -1079,7 +1062,7 @@ fun LibraryScreen(
                                     Image(
                                         painter = painterResource(R.drawable.theme_gate_header_portal_arch),
                                         contentDescription = "Sort",
-                                        modifier = Modifier.size(28.dp)
+                                        modifier = Modifier.size(24.dp)
                                     )
                                 }
                                 DropdownMenu(
@@ -1160,7 +1143,7 @@ fun LibraryScreen(
                                     Image(
                                         painter = painterResource(R.drawable.theme_sky_header_sort_btn),
                                         contentDescription = "Sort",
-                                        modifier = Modifier.size(30.dp)
+                                        modifier = Modifier.size(24.dp)
                                     )
                                 }
                                 DropdownMenu(
@@ -1210,14 +1193,14 @@ fun LibraryScreen(
                                         Image(
                                             painter = painterResource(R.drawable.theme_sky_header_filter_btn),
                                             contentDescription = "All Filters",
-                                            modifier = Modifier.size(30.dp)
+                                            modifier = Modifier.size(24.dp)
                                         )
                                     }
                                 } else {
                                     Image(
                                         painter = painterResource(R.drawable.theme_sky_header_filter_btn),
                                         contentDescription = "All Filters",
-                                        modifier = Modifier.size(30.dp)
+                                        modifier = Modifier.size(24.dp)
                                     )
                                 }
                             }
@@ -1231,7 +1214,7 @@ fun LibraryScreen(
                                 Image(
                                     painter = painterResource(R.drawable.theme_sky_header_list_btn),
                                     contentDescription = "Select Mode",
-                                    modifier = Modifier.size(30.dp)
+                                    modifier = Modifier.size(24.dp)
                                 )
                             }
                         } else {
@@ -3291,7 +3274,7 @@ private fun AdvancedFilterSheet(
                             1.dp,
                             if (state.includedTags.isNotEmpty() || state.excludedTags.isNotEmpty()) LXPrimaryGreen.copy(alpha = 0.6f) else LXBorder
                         ),
-                        shape = RoundedCornerShape(10.dp)
+                        shape = lxCardShape()
                     ) {
                         Row(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -3415,7 +3398,7 @@ private fun AdvancedFilterSheet(
                                 1.dp,
                                 if (state.includedPlatforms.isNotEmpty() || state.excludedPlatforms.isNotEmpty()) LXPrimaryGreen.copy(alpha = 0.6f) else LXBorder
                             ),
-                            shape = RoundedCornerShape(10.dp)
+                            shape = lxCardShape()
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -3533,7 +3516,7 @@ private fun AdvancedFilterSheet(
                                 1.dp,
                                 if (state.includedLanguages.isNotEmpty()) LXPrimaryGreen.copy(alpha = 0.6f) else LXBorder
                             ),
-                            shape = RoundedCornerShape(10.dp)
+                            shape = lxCardShape()
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),

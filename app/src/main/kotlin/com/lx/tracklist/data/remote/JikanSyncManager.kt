@@ -30,7 +30,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -169,7 +168,7 @@ object JikanSyncManager {
         if (isTachiyomiSource(entry)) return false
         val isVideo = entry.mediaType == MediaType.ANIME || entry.mediaType == MediaType.MOVIE || entry.mediaType == MediaType.SHOW
         val missingCover = entry.coverImageUri.isNullOrBlank()
-        val missingDescription = (entry.description ?: entry.notes).isNullOrBlank()
+        val missingDescription = entry.description.isNullOrBlank()
         val missingTotalUnit = when {
             entry.mediaType == MediaType.MOVIE -> entry.durationMinutes == null || entry.durationMinutes <= 0
             isVideo -> entry.totalEpisodes <= 0 || entry.episodeLengthMinutes == null || entry.episodeLengthMinutes <= 0
@@ -610,7 +609,7 @@ object JikanSyncManager {
         }
 
         if (detailsResult.isFailure) {
-            val descAniIds = TachiyomiResolverManager.extractAniListIdsFromDescription(entry.description ?: entry.notes, preferManga = isManga)
+            val descAniIds = TachiyomiResolverManager.extractAniListIdsFromDescription(entry.description, preferManga = isManga)
                 .filter { it != aniListId }
             for (descId in descAniIds) {
                 val res = JikanApiClient.queryAniListById(aniListId = descId, isManga = isManga)
@@ -899,7 +898,7 @@ object JikanSyncManager {
             latest.tags
         }
 
-        val curDesc = latest.description ?: latest.notes
+        val curDesc = latest.description
         val newDescription = if (!details.synopsis.isNullOrBlank() &&
             (curDesc.isNullOrBlank() || forceRefresh) &&
             details.synopsis != curDesc

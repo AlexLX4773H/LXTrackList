@@ -14,7 +14,6 @@ import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import com.lx.tracklist.ui.navigation.AppNavigation
 import com.lx.tracklist.ui.theme.AppThemeBackgroundContainer
-import com.lx.tracklist.ui.theme.LXBackgroundBlack
 import com.lx.tracklist.ui.theme.LXTrackListTheme
 
 import android.content.Intent

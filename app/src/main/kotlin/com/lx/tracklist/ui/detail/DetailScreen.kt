@@ -1,6 +1,9 @@
 package com.lx.tracklist.ui.detail
 
 import com.lx.tracklist.util.DurationFormatter
+import com.lx.tracklist.ui.theme.isTabletLayout
+import com.lx.tracklist.ui.theme.lxCardBorderWidth
+import com.lx.tracklist.ui.theme.lxCardShape
 import android.content.Context
 import android.net.Uri
 import android.widget.Toast
@@ -36,7 +39,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,7 +61,6 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Movie
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
 import com.lx.tracklist.ui.components.LXBadge
@@ -72,10 +73,8 @@ import com.lx.tracklist.ui.components.getCategoryIcon
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -124,7 +123,6 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -160,7 +158,6 @@ import com.lx.tracklist.data.remote.JikanSyncManager
 import com.lx.tracklist.data.remote.KitsuApiClient
 import com.lx.tracklist.data.remote.MangaDexApiClient
 import com.lx.tracklist.data.remote.MusicMetadataManager
-import com.lx.tracklist.data.remote.TachiyomiResolverManager
 import com.lx.tracklist.data.remote.TmdbApiClient
 import com.lx.tracklist.data.remote.mal.MalSyncManager
 import com.lx.tracklist.data.remote.mal.MalTokenStore
@@ -183,7 +180,6 @@ import com.lx.tracklist.ui.theme.parseHexColor
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -225,8 +221,7 @@ fun DetailScreen(
     var previewRelatedItem by remember { mutableStateOf<RelatedMediaItem?>(null) }
     var isAddingRelated by remember { mutableStateOf(false) }
 
-    val configuration = LocalConfiguration.current
-    val isTablet = configuration.screenWidthDp >= 720
+    val isTablet = isTabletLayout()
 
     LaunchedEffect(entry?.id) {
         entry?.let { viewModel.loadRelatedEntries(it, context) }
@@ -1026,8 +1021,8 @@ private fun DetailProgressCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-        border = BorderStroke(1.dp, LXBorder),
-        shape = RoundedCornerShape(12.dp)
+        border = BorderStroke(lxCardBorderWidth(), LXBorder),
+        shape = lxCardShape()
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -1754,8 +1749,8 @@ private fun DetailDatesCard(entry: MediaEntry) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-        border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-        shape = RoundedCornerShape(12.dp)
+        border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+        shape = lxCardShape()
     ) {
         Column(
             modifier = Modifier
@@ -2021,8 +2016,8 @@ private fun DetailExternalTrackingCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-        border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-        shape = RoundedCornerShape(12.dp)
+        border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+        shape = lxCardShape()
     ) {
         Column(
             modifier = Modifier
@@ -2518,8 +2513,8 @@ private fun DetailDescriptionCard(entry: MediaEntry) {
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+            shape = lxCardShape()
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Text(
@@ -2544,8 +2539,8 @@ private fun DetailUserCommentsCard(entry: MediaEntry) {
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+            shape = lxCardShape()
         ) {
             Column(modifier = Modifier.padding(14.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2945,8 +2940,8 @@ private fun DetailRelatedCard(
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-        border = BorderStroke(1.dp, LXBorder),
-        shape = RoundedCornerShape(12.dp)
+        border = BorderStroke(lxCardBorderWidth(), LXBorder),
+        shape = lxCardShape()
     ) {
         Column(
             modifier = Modifier
@@ -3918,8 +3913,8 @@ private fun RelatedItemDetailSheet(
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = LXSurfaceElevated),
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, LXBorder)
+                        shape = lxCardShape(),
+                        border = BorderStroke(lxCardBorderWidth(), LXBorder)
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),

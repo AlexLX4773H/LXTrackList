@@ -268,10 +268,10 @@ object BookMetadataManager {
         }
 
         val authorRegex = Regex("(?i)Author:\\s*([^\r\n]+)")
-        val authorFromDesc = (entry.description ?: entry.notes)?.let { authorRegex.find(it)?.groupValues?.get(1)?.trim() }
+        val authorFromDesc = entry.description?.let { authorRegex.find(it)?.groupValues?.get(1)?.trim() }
 
         val isbnRegex = Regex("(?i)ISBN:\\s*([0-9Xx-]+)")
-        val isbnFromDesc = (entry.description ?: entry.notes)?.let { isbnRegex.find(it)?.groupValues?.get(1)?.replace("-", "")?.trim() }
+        val isbnFromDesc = entry.description?.let { isbnRegex.find(it)?.groupValues?.get(1)?.replace("-", "")?.trim() }
 
         val publishYear = entry.airedStartDate?.let {
             val cal = Calendar.getInstance(TimeZone.getTimeZone("UTC")).apply { timeInMillis = it }

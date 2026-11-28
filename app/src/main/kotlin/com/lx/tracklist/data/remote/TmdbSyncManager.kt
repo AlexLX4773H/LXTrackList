@@ -88,7 +88,7 @@ object TmdbSyncManager {
         val tmdbId = (entry.externalId ?: entry.foreignDatabaseId)?.trim()?.toLongOrNull()
         val isMovie = entry.mediaType == MediaType.MOVIE
         val missingCover = entry.coverImageUri.isNullOrBlank()
-        val missingDescription = (entry.description ?: entry.notes).isNullOrBlank()
+        val missingDescription = entry.description.isNullOrBlank()
         val missingTotalUnit = if (isMovie) {
             entry.durationMinutes == null || entry.durationMinutes <= 0
         } else {
@@ -461,11 +461,7 @@ object TmdbSyncManager {
         forceRefresh: Boolean,
         replaceCustomCovers: Boolean = false
     ): TmdbSyncItemResult {
-        val isTvContaminatedMovie = entry.mediaType == MediaType.MOVIE && (
-            entry.alternateTitle?.contains("Dr. Hudson", ignoreCase = true) == true ||
-            (entry.title.equals("Black Widow", ignoreCase = true) && entry.externalId == "19345")
-        )
-        val tmdbId = if (isTvContaminatedMovie) null else (entry.externalId ?: entry.foreignDatabaseId)?.trim()?.toLongOrNull()
+        val tmdbId = (entry.externalId ?: entry.foreignDatabaseId)?.trim()?.toLongOrNull()
         val inferredTvForAnime = entry.totalSeasons > 1 ||
             entry.totalEpisodes > 1 ||
             entry.episodeLengthMinutes != null ||
@@ -504,7 +500,7 @@ object TmdbSyncManager {
             val details = detailsResult.getOrNull()
             Log.d(TAG, "Successfully resolved entry '${entry.title}' (tmdbId=${details?.tmdbId}): poster=${details?.posterUrl}, duration=${details?.durationMinutes}")
             if (details != null) {
-                val candidateExternalId = if ((tmdbId == null || isTvContaminatedMovie) && details.tmdbId > 0) {
+                val candidateExternalId = if (tmdbId == null && details.tmdbId > 0) {
                     details.tmdbId.toString()
                 } else {
                     entry.externalId
@@ -527,16 +523,11 @@ object TmdbSyncManager {
 
                 // BUG-17: Re-read latest row right before merging so concurrent user edits survive sync.
                 val latest = repository.getEntryByIdSync(entry.id) ?: entry
-                val isLatestTvContaminatedMovie = latest.mediaType == MediaType.MOVIE && (
-                    latest.alternateTitle?.contains("Dr. Hudson", ignoreCase = true) == true ||
-                    (latest.title.equals("Black Widow", ignoreCase = true) && latest.externalId == "19345")
-                )
-                val latestTmdbIdMissing = (if (isLatestTvContaminatedMovie) null else (latest.externalId ?: latest.foreignDatabaseId)?.trim()?.toLongOrNull()) == null
+                val latestTmdbIdMissing = (latest.externalId ?: latest.foreignDatabaseId)?.trim()?.toLongOrNull() == null
                 val isCoverBroken = FailedCoverTracker.isEntryCoverBroken(latest)
                 val (updatedEntry, hasChanges) = applyTmdbMetadataToFresh(
                     latest = latest,
                     details = details,
-                    isTvContaminatedMovie = isLatestTvContaminatedMovie,
                     tmdbIdWasMissing = latestTmdbIdMissing,
                     isCoverBroken = isCoverBroken,
                     fetchedRelatedJson = fetchedRelatedJson,
@@ -571,7 +562,6 @@ object TmdbSyncManager {
     internal fun applyTmdbMetadataToFresh(
         latest: MediaEntry,
         details: TmdbMediaDetails,
-        isTvContaminatedMovie: Boolean = false,
         tmdbIdWasMissing: Boolean = (latest.externalId ?: latest.foreignDatabaseId).isNullOrBlank(),
         isCoverBroken: Boolean = false,
         fetchedRelatedJson: String? = null,
@@ -598,7 +588,7 @@ object TmdbSyncManager {
         val isMovieLike = !isTv && (latest.mediaType == MediaType.MOVIE || latest.mediaType == MediaType.ANIME)
         val isShowLike = isTv && (latest.mediaType == MediaType.SHOW || latest.mediaType == MediaType.ANIME)
 
-        if ((tmdbIdWasMissing || isTvContaminatedMovie) && details.tmdbId > 0) {
+        if (tmdbIdWasMissing && details.tmdbId > 0) {
             finalExternalId = details.tmdbId.toString()
             finalExternalSource = ExternalSources.TMDB
             hasChanges = true
@@ -608,7 +598,7 @@ object TmdbSyncManager {
             existingUri = latest.coverImageUri,
             incomingUri = details.posterUrl,
             isCoverBroken = isCoverBroken,
-            forceRefresh = forceRefresh || isTvContaminatedMovie,
+            forceRefresh = forceRefresh,
             replaceCustomCovers = replaceCustomCovers
         )
         if (resolvedPoster != latest.coverImageUri && !resolvedPoster.isNullOrBlank()) {
@@ -705,14 +695,11 @@ object TmdbSyncManager {
         }
 
         val newAlternateTitle = if (!details.alternateTitle.isNullOrBlank() &&
-            (latest.alternateTitle.isNullOrBlank() || forceRefresh || isTvContaminatedMovie) &&
+            (latest.alternateTitle.isNullOrBlank() || forceRefresh) &&
             details.alternateTitle != latest.alternateTitle
         ) {
             hasChanges = true
             details.alternateTitle
-        } else if (isTvContaminatedMovie || (forceRefresh && details.alternateTitle.isNullOrBlank() && latest.alternateTitle?.contains("Dr. Hudson", ignoreCase = true) == true)) {
-            hasChanges = true
-            null
         } else {
             latest.alternateTitle
         }
@@ -727,7 +714,7 @@ object TmdbSyncManager {
             latest.tags
         }
 
-        val curDesc = latest.description ?: latest.notes
+        val curDesc = latest.description
         val formattedDesc = details.buildDescriptionWithMetadata().takeIf { it.isNotBlank() } ?: details.synopsis
         val newDescription = if (!formattedDesc.isNullOrBlank() &&
             (curDesc.isNullOrBlank() || forceRefresh) &&

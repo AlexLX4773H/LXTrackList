@@ -1,9 +1,8 @@
 package com.lx.tracklist.ui.theme
 
 import android.content.Context
-import android.content.SharedPreferences
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -898,3 +897,13 @@ object ThemeManager {
             else -> DefaultCardInsets
         }
 }
+
+/** Card shape of the active theme preset (SIZ-09): Beyond 10dp, Slime 16dp, Gate 8dp, default 12dp. */
+@Composable
+@ReadOnlyComposable
+fun lxCardShape(): RoundedCornerShape = RoundedCornerShape(LocalLXColors.current.cardCornerRadius)
+
+/** Card border width of the active theme preset (SIZ-09). */
+@Composable
+@ReadOnlyComposable
+fun lxCardBorderWidth(): Dp = LocalLXColors.current.cardBorderWidth

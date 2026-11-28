@@ -37,7 +37,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.lx.tracklist.data.remote.SyncJobBadgeState
 import com.lx.tracklist.data.remote.SyncJobUiState
 import com.lx.tracklist.ui.theme.LocalLXColors

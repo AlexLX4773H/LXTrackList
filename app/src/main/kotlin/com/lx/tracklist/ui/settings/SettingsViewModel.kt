@@ -632,13 +632,9 @@ class SettingsViewModel(
         )
     }
 
-    fun startIdResolution(context: Context) = startTachiyomiResolution(context)
-
     fun cancelTachiyomiResolution(context: Context) {
         TachiyomiResolverManager.cancelResolution(context)
     }
-
-    fun cancelIdResolution(context: Context) = cancelTachiyomiResolution(context)
 
     fun onAppResumed(context: Context = LXApplication.instance.applicationContext) {
         refreshMalStatus(context)
@@ -1210,12 +1206,6 @@ class SettingsViewModel(
         }
     }
 
-    fun resetUpdateStatus() {
-        updateDownloadJob?.cancel()
-        updateDownloadJob = null
-        _uiState.update { it.copy(updateStatus = AppUpdateStatus.Idle) }
-    }
-
     fun importLocalFile(context: Context, fileInfo: StorageFileInfo) {
         viewModelScope.launch {
             _uiState.update { it.copy(isPreparingImport = true, statusMessage = null) }
@@ -1689,39 +1679,6 @@ class SettingsViewModel(
         }
     }
 
-    fun exportToHomeOutput(context: Context) {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isExporting = true, statusMessage = null) }
-            try {
-                val (allEntries, json) = withContext(Dispatchers.IO) {
-                    val entriesList = repository.getAllEntriesSync()
-                    val customCats = repository.getCustomCategoriesSync()
-                    val subCats = repository.getAllSubCategoriesSync()
-                    entriesList to JsonExporter.exportToJson(entriesList, customCats, subCats)
-                }
-                val targetFile = withContext(Dispatchers.IO) {
-                    StorageHelper.exportToJsonFile(json)
-                }
-
-                _uiState.update {
-                    it.copy(
-                        isExporting = false,
-                        statusMessage = "Saved ${allEntries.size} entries to:\n${targetFile.absolutePath}",
-                        isErrorMessage = false
-                    )
-                }
-            } catch (e: Exception) {
-                _uiState.update {
-                    it.copy(
-                        isExporting = false,
-                        statusMessage = "Export failed: ${e.localizedMessage ?: "Unknown error"}",
-                        isErrorMessage = true
-                    )
-                }
-            }
-        }
-    }
-
     fun importFromUri(context: Context, uri: Uri) {
         viewModelScope.launch {
             _uiState.update { it.copy(isPreparingImport = true, statusMessage = null) }
@@ -1919,73 +1876,6 @@ class SettingsViewModel(
         StorageHelper.createPreImportSnapshot(snapshotJson, fallbackBackupDir = fallbackDir)
     }
 
-    private suspend fun saveImportedEntries(entries: List<MediaEntry>, sourceName: String) {
-        val appContext = LXApplication.instance.applicationContext
-        val activeUserId = _uiState.value.activeUser.id
-        val activeProfileName = _uiState.value.activeUser.name
-        val preparedEntries = entries.map { it.copy(id = 0L, userId = activeUserId) }
-        if (preparedEntries.isEmpty()) {
-            NotificationHelper.showImportFailed(appContext, sourceName, "No valid media entries found", profileName = activeProfileName)
-            _uiState.update {
-                it.copy(
-                    isImporting = false,
-                    statusMessage = "No valid media entries found to import",
-                    isErrorMessage = true
-                )
-            }
-            return
-        }
-
-        NotificationHelper.showImportProgress(appContext, sourceName, profileName = activeProfileName)
-        try {
-            withContext(Dispatchers.IO) {
-                createPreImportSnapshotIfNotEmpty(appContext, activeUserId)
-            }
-            val (inserted, updated) = withContext(Dispatchers.IO) {
-                repository.importEntries(
-                    entries = preparedEntries,
-                    strategy = _uiState.value.selectedConflictStrategy,
-                    targetUserId = activeUserId
-                )
-            }
-
-            NotificationHelper.showImportComplete(
-                context = appContext,
-                sourceName = sourceName,
-                totalCount = preparedEntries.size,
-                addedCount = inserted,
-                updatedCount = updated,
-                profileName = activeProfileName
-            )
-
-            val skipped = (preparedEntries.size - inserted - updated).coerceAtLeast(0)
-            _uiState.update {
-                it.copy(
-                    isImporting = false,
-                    statusMessage = formatImportStatusMessage(
-                        inserted = inserted,
-                        updated = updated,
-                        skipped = skipped
-                    ),
-                    isErrorMessage = false
-                )
-            }
-        } catch (e: Exception) {
-            NotificationHelper.showImportFailed(
-                context = appContext,
-                sourceName = sourceName,
-                errorMessage = e.localizedMessage ?: "Unknown error",
-                profileName = activeProfileName
-            )
-            _uiState.update {
-                it.copy(
-                    isImporting = false,
-                    statusMessage = "Import failed: ${e.localizedMessage ?: "Unknown error"}",
-                    isErrorMessage = true
-                )
-            }
-        }
-    }
 }
 
 class SettingsViewModelFactory(private val repository: MediaRepository) : ViewModelProvider.Factory {

@@ -312,14 +312,6 @@ data class LibraryUiState(
         }
     }
 
-    fun getPlatformState(platform: String): TagSelectionState {
-        val clean = platform.trim()
-        return when {
-            includedPlatforms.any { it.equals(clean, ignoreCase = true) } -> TagSelectionState.INCLUDED
-            excludedPlatforms.any { it.equals(clean, ignoreCase = true) } -> TagSelectionState.EXCLUDED
-            else -> TagSelectionState.UNSELECTED
-        }
-    }
 }
 
 internal data class LibraryFilterState(
@@ -833,32 +825,6 @@ class LibraryViewModel(private val repository: MediaRepository) : ViewModel() {
         }
     }
 
-    fun toggleIncludedTag(tag: String) {
-        _filterState.update { state ->
-            val cleanTag = tag.trim()
-            val newIncluded = if (state.includedTags.any { it.equals(cleanTag, ignoreCase = true) }) {
-                state.includedTags.filter { !it.equals(cleanTag, ignoreCase = true) }.toSet()
-            } else {
-                state.includedTags + cleanTag
-            }
-            val newExcluded = state.excludedTags.filter { !it.equals(cleanTag, ignoreCase = true) }.toSet()
-            state.copy(includedTags = newIncluded, excludedTags = newExcluded)
-        }
-    }
-
-    fun toggleExcludedTag(tag: String) {
-        _filterState.update { state ->
-            val cleanTag = tag.trim()
-            val newExcluded = if (state.excludedTags.any { it.equals(cleanTag, ignoreCase = true) }) {
-                state.excludedTags.filter { !it.equals(cleanTag, ignoreCase = true) }.toSet()
-            } else {
-                state.excludedTags + cleanTag
-            }
-            val newIncluded = state.includedTags.filter { !it.equals(cleanTag, ignoreCase = true) }.toSet()
-            state.copy(includedTags = newIncluded, excludedTags = newExcluded)
-        }
-    }
-
     fun removeTagFilter(tag: String) {
         _filterState.update { state ->
             val cleanTag = tag.trim()
@@ -1216,36 +1182,6 @@ class LibraryViewModel(private val repository: MediaRepository) : ViewModel() {
         }
     }
 
-    fun syncSelectedWithJikan(context: Context, forceRefresh: Boolean = false) {
-        val selected = _filterState.value.selectedIds.toSet()
-        if (selected.isEmpty()) return
-        clearSelection()
-        val user = repository.activeUser.value
-        JikanSyncManager.startSync(
-            context = context,
-            repository = repository,
-            forceRefresh = forceRefresh,
-            targetEntryIds = selected,
-            targetProfileId = user.id,
-            targetProfileName = user.name
-        )
-    }
-
-    fun syncSelectedWithTmdb(context: Context, forceRefresh: Boolean = false) {
-        val selected = _filterState.value.selectedIds.toSet()
-        if (selected.isEmpty()) return
-        clearSelection()
-        val user = repository.activeUser.value
-        TmdbSyncManager.startSync(
-            context = context,
-            repository = repository,
-            forceRefresh = forceRefresh,
-            targetEntryIds = selected,
-            targetProfileId = user.id,
-            targetProfileName = user.name
-        )
-    }
-
     fun resolveIdsSelected(context: Context) {
         val selected = _filterState.value.selectedIds.toSet()
         if (selected.isEmpty()) return
@@ -1259,8 +1195,6 @@ class LibraryViewModel(private val repository: MediaRepository) : ViewModel() {
             targetProfileName = user.name
         )
     }
-
-    fun resolveTachiyomiSelected(context: Context) = resolveIdsSelected(context)
 
     fun incrementProgress(entry: MediaEntry, andChangeStatusTo: MediaStatus? = null) {
         viewModelScope.launch {

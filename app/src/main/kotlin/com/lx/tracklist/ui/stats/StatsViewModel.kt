@@ -37,7 +37,6 @@ data class CategoryStatSummary(
     val isMusic: Boolean = false,
     val daysSpent: Double,
     val daysRemaining: Double = 0.0,
-    val totalDays: Double = daysSpent + daysRemaining,
     val meanScore: Double,
     val scoredCount: Int,
     val totalEntries: Int,
@@ -252,7 +251,6 @@ fun calculateCategoryStatSummary(
         isMusic = isMusic,
         daysSpent = days,
         daysRemaining = daysRem,
-        totalDays = days + daysRem,
         meanScore = mean,
         scoredCount = scored.size,
         totalEntries = total,
@@ -344,8 +342,6 @@ fun getScoreLabel(score: Int): String = when (score) {
 data class StatsUiState(
     val totalEntries: Int = 0,
     val completedCount: Int = 0,
-    val inProgressCount: Int = 0,
-    val planToCount: Int = 0,
     val averageScore: Double = 0.0,
     val totalFavorites: Int = 0,
     val categoryCounts: Map<MediaType, Int> = emptyMap(),
@@ -384,8 +380,6 @@ class StatsViewModel(private val repository: MediaRepository) : ViewModel() {
     ) { entries, customCats ->
         val total = entries.size
         val completed = entries.count { it.status == MediaStatus.COMPLETED }
-        val inProgress = entries.count { it.status == MediaStatus.WATCHING }
-        val planTo = entries.count { it.status == MediaStatus.PLAN_TO_WATCH }
         val favs = entries.count { it.isFavorite }
 
         val scoredEntries = entries.filter { it.score.isValidScore() }
@@ -426,8 +420,6 @@ class StatsViewModel(private val repository: MediaRepository) : ViewModel() {
         StatsUiState(
             totalEntries = total,
             completedCount = completed,
-            inProgressCount = inProgress,
-            planToCount = planTo,
             averageScore = avgScore,
             totalFavorites = favs,
             categoryCounts = catCounts,

@@ -253,17 +253,6 @@ object ExternalLinkHelper {
         return "https://www.rottentomatoes.com/search?search=$encodedTitle"
     }
 
-    fun toKitsuSlug(title: String): String {
-        val cleanTitle = title
-            .replace(Regex("\\((TV|ONA|OVA|Movie|Special|Dub|Sub)\\)", RegexOption.IGNORE_CASE), "")
-            .trim()
-        return cleanTitle
-            .lowercase()
-            .replace(Regex("['’]"), "")
-            .replace(Regex("[^a-z0-9]+"), "-")
-            .trim('-')
-    }
-
     fun buildTmdbUrl(tmdbId: String, isMovie: Boolean): String {
         val type = if (isMovie) "movie" else "tv"
         return "https://www.themoviedb.org/$type/$tmdbId"

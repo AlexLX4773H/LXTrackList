@@ -1,6 +1,5 @@
 package com.lx.tracklist.ui.edit
 
-import android.widget.Toast
 import com.lx.tracklist.data.model.ExternalSources
 import kotlin.math.roundToInt
 import androidx.activity.compose.BackHandler
@@ -9,7 +8,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,23 +44,18 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.CalendarToday
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
@@ -127,15 +120,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.lx.tracklist.R
 import com.lx.tracklist.data.remote.JikanMediaDetails
 import com.lx.tracklist.data.remote.mal.MalSyncManager
 import com.lx.tracklist.util.ExternalLinkHelper
 import com.lx.tracklist.data.remote.TmdbSearchResult
-import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import com.lx.tracklist.data.model.MediaEntry
@@ -182,10 +172,6 @@ fun AddEditScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     var showExternalSyncDialog by remember { mutableStateOf(false) }
     val context = LocalContext.current
-    val defaultExternalSource = remember(state.mediaType, context) {
-        AddEditViewModel.getDefaultSourceForType(state.mediaType, context)
-    }
-    var selectedExternalSource by remember(defaultExternalSource) { mutableStateOf(defaultExternalSource) }
     val customCategories by viewModel.customCategories.collectAsState(initial = emptyList())
     val subCategories by viewModel.subCategories.collectAsState(initial = emptyList())
     var showCoverSearchDialog by remember { mutableStateOf(false) }
@@ -397,7 +383,6 @@ fun AddEditScreen(
                                         },
                                         onClick = {
                                             showSyncDropdown = false
-                                            selectedExternalSource = ExternalDbSource.MUSICBRAINZ
                                             viewModel.searchExternalDb(state.title, ExternalDbSource.MUSICBRAINZ, context)
                                             showExternalSyncDialog = true
                                         }
@@ -419,7 +404,6 @@ fun AddEditScreen(
                                         },
                                         onClick = {
                                             showSyncDropdown = false
-                                            selectedExternalSource = ExternalDbSource.MAL
                                             viewModel.searchExternalDb(state.title, ExternalDbSource.MAL, context)
                                             showExternalSyncDialog = true
                                         }
@@ -435,7 +419,6 @@ fun AddEditScreen(
                                         },
                                         onClick = {
                                             showSyncDropdown = false
-                                            selectedExternalSource = ExternalDbSource.MANGADEX
                                             viewModel.searchExternalDb(state.title, ExternalDbSource.MANGADEX, context)
                                             showExternalSyncDialog = true
                                         }
@@ -461,7 +444,6 @@ fun AddEditScreen(
                                         },
                                         onClick = {
                                             showSyncDropdown = false
-                                            selectedExternalSource = ExternalDbSource.TMDB
                                             viewModel.searchExternalDb(state.title, ExternalDbSource.TMDB, context)
                                             showExternalSyncDialog = true
                                         }
@@ -477,7 +459,6 @@ fun AddEditScreen(
                                         },
                                         onClick = {
                                             showSyncDropdown = false
-                                            selectedExternalSource = ExternalDbSource.GOOGLE_BOOKS
                                             viewModel.searchExternalDb(state.title, ExternalDbSource.GOOGLE_BOOKS, context)
                                             showExternalSyncDialog = true
                                         }
@@ -493,7 +474,6 @@ fun AddEditScreen(
                                         },
                                         onClick = {
                                             showSyncDropdown = false
-                                            selectedExternalSource = ExternalDbSource.OPEN_LIBRARY
                                             viewModel.searchExternalDb(state.title, ExternalDbSource.OPEN_LIBRARY, context)
                                             showExternalSyncDialog = true
                                         }
@@ -521,7 +501,6 @@ fun AddEditScreen(
                                         },
                                         onClick = {
                                             showSyncDropdown = false
-                                            selectedExternalSource = ExternalDbSource.ANILIST
                                             viewModel.searchExternalDb(state.title, ExternalDbSource.ANILIST, context)
                                             showExternalSyncDialog = true
                                         }
@@ -537,7 +516,6 @@ fun AddEditScreen(
                                         },
                                         onClick = {
                                             showSyncDropdown = false
-                                            selectedExternalSource = ExternalDbSource.IGDB
                                             viewModel.searchExternalDb(state.title, ExternalDbSource.IGDB, context)
                                             showExternalSyncDialog = true
                                         }
@@ -553,7 +531,6 @@ fun AddEditScreen(
                                         },
                                         onClick = {
                                             showSyncDropdown = false
-                                            selectedExternalSource = ExternalDbSource.RAWG
                                             viewModel.searchExternalDb(state.title, ExternalDbSource.RAWG, context)
                                             showExternalSyncDialog = true
                                         }

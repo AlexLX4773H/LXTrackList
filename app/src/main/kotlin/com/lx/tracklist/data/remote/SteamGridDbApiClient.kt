@@ -1,10 +1,8 @@
 package com.lx.tracklist.data.remote
 
 import android.content.Context
-import android.net.Uri
 import android.util.Log
 import com.google.gson.Gson
-import com.google.gson.JsonArray
 import com.google.gson.JsonObject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext

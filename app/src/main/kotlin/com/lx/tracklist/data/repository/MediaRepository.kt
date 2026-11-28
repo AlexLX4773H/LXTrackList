@@ -40,8 +40,6 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Locale
 import kotlin.math.max
 
 enum class ConflictStrategy {
@@ -576,24 +574,6 @@ class MediaRepository(
             }
         }
         return partition
-    }
-
-    suspend fun toggleExternalTracking(entry: MediaEntry): MediaEntry {
-        val effectiveEntry = if (entry.userId <= 0L) {
-            val existing = dao.getEntryByIdSync(entry.id)
-            entry.copy(userId = existing?.userId ?: _activeUser.value.id)
-        } else {
-            entry
-        }
-        val newTracked = !effectiveEntry.isExternallyTracked
-        val updated = effectiveEntry.copy(isExternallyTracked = newTracked, updatedAt = System.currentTimeMillis())
-        dao.update(updated)
-        if (newTracked) {
-            context?.let { ctx ->
-                com.lx.tracklist.data.remote.mal.MalSyncManager.pushUpdateInBackground(ctx, updated)
-            }
-        }
-        return updated
     }
 
     suspend fun setExternalTracking(entry: MediaEntry, isExternallyTracked: Boolean): MediaEntry {

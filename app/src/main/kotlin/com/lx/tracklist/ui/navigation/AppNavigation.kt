@@ -1,6 +1,7 @@
 package com.lx.tracklist.ui.navigation
 
 import android.app.Activity
+import com.lx.tracklist.ui.theme.isTabletLayout
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -29,8 +30,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -50,15 +49,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import coil.compose.AsyncImage
 import com.lx.tracklist.LXApplication
 import com.lx.tracklist.R
 import com.lx.tracklist.data.model.MediaStatus
@@ -329,8 +325,7 @@ fun AppNavigation() {
         navigateBack()
     }
 
-    val configuration = LocalConfiguration.current
-    val isTablet = configuration.screenWidthDp >= 600
+    val isTablet = isTabletLayout()
 
     val isTopLevelScreen = currentDestination in listOf(
         NavDestination.Home,
@@ -704,8 +699,8 @@ fun AppNavigation() {
                                     ) {
                                         Box(
                                             modifier = Modifier
-                                                .height(if (isGate || isSky) 32.dp else 28.dp)
-                                                .width(if (isGate || isSky) 36.dp else 48.dp)
+                                                .height(if (isGate || isSky) NavIconArtIndicatorHeight else NavIndicatorHeight)
+                                                .width(if (isGate || isSky) NavIconArtIndicatorWidth else NavIndicatorWidth)
                                                 .clip(RoundedCornerShape(if (isGate || isSky) 6.dp else 14.dp))
                                                 .background(
                                                     if (isSelected && !isGate && !isSky && !isBeyond && !isSlime) {
@@ -783,3 +778,12 @@ fun AppNavigation() {
         }
     }
 }
+
+/**
+ * Bottom-nav indicator sizes (SIZ-08). Default/Beyond/Slime use the 48dp x 28dp pill; Gate and Sky
+ * draw image-based nav icons that need a squarer 36dp x 32dp frame (documented exception).
+ */
+private val NavIndicatorWidth = 48.dp
+private val NavIndicatorHeight = 28.dp
+private val NavIconArtIndicatorWidth = 36.dp
+private val NavIconArtIndicatorHeight = 32.dp

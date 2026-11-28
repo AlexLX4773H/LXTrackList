@@ -1,7 +1,5 @@
 package com.lx.tracklist.ui.components
 
-import androidx.compose.ui.draw.clip
-
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -9,14 +7,11 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.FloatingActionButton
@@ -26,12 +21,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.lx.tracklist.R
 import com.lx.tracklist.ui.theme.ThemeManager
+
+/**
+ * One art size for every special-theme FAB (Beyond/Slime/Gate/Sky) (SIZ-08). The art is drawn with
+ * the default `ContentScale.Fit`, so non-square art keeps its aspect ratio inside this box.
+ * The default theme keeps the Material 56dp FAB (documented exception).
+ */
+internal val ThemedFabArtSize = 68.dp
 
 @Composable
 fun ThemedFloatingActionButton(
@@ -61,7 +62,7 @@ fun ThemedFloatingActionButton(
 
             Box(
                 modifier = modifier
-                    .size(72.dp)
+                    .size(ThemedFabArtSize)
                     .clip(CircleShape)
                     .clickable(onClick = onClick),
                 contentAlignment = Alignment.Center
@@ -90,7 +91,7 @@ fun ThemedFloatingActionButton(
 
             Box(
                 modifier = modifier
-                    .size(width = 72.dp, height = 64.dp)
+                    .size(ThemedFabArtSize)
                     .clip(CircleShape)
                     .clickable(onClick = onClick),
                 contentAlignment = Alignment.Center
@@ -119,7 +120,7 @@ fun ThemedFloatingActionButton(
 
             Box(
                 modifier = modifier
-                    .size(width = 68.dp, height = 62.dp)
+                    .size(ThemedFabArtSize)
                     .clip(CircleShape)
                     .clickable(onClick = onClick),
                 contentAlignment = Alignment.Center
@@ -148,7 +149,7 @@ fun ThemedFloatingActionButton(
 
             Box(
                 modifier = modifier
-                    .size(68.dp)
+                    .size(ThemedFabArtSize)
                     .clip(CircleShape)
                     .clickable(onClick = onClick),
                 contentAlignment = Alignment.Center

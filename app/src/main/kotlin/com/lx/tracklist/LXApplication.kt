@@ -17,7 +17,6 @@ import com.lx.tracklist.data.remote.TmdbApiClient
 import com.lx.tracklist.data.remote.TmdbDnsHelper
 import com.lx.tracklist.data.repository.MediaRepository
 import com.lx.tracklist.util.NotificationHelper
-import okhttp3.OkHttpClient
 
 class LXApplication : Application(), ImageLoaderFactory {
 

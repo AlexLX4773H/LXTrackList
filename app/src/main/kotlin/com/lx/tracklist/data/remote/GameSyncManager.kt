@@ -75,7 +75,7 @@ object GameSyncManager {
         val extId = (entry.externalId ?: entry.foreignDatabaseId)?.trim()
         val missingCover = entry.coverImageUri.isNullOrBlank()
         val missingPlatforms = entry.gamePlatforms.isNullOrBlank()
-        val missingDescription = (entry.description ?: entry.notes).isNullOrBlank()
+        val missingDescription = entry.description.isNullOrBlank()
         val missingCreator = entry.creator.isNullOrBlank()
         val missingTags = entry.tags.isNullOrBlank()
         return SyncJobReadiness.evaluateNeedsSync(

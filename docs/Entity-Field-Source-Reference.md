@@ -6,135 +6,186 @@
 
 ## 1. Entity Storage Architecture
 
-LX Track List uses **Room (SQLite)** for local persistence, configured in `LXTrackListDatabase.kt`. 
+LX Track List uses **Room (SQLite)** for local persistence, configured in `data/local/LXTrackListDatabase.kt` (schema **version 22**; the latest migration is `MIGRATION_21_22`, which added `lastMetadataSyncAt` and normalized source names).
 
 ### 1.1 Database Tables & Schemas
 
 | Entity Class | Table Name | Primary Key | Key Indices | Description |
 |---|---|---|---|---|
-| `MediaEntry` | `media_entries` | `id: Long` (Auto-generate) | `mediaType`, `status`, `isFavorite`, `isExternallyTracked`, `title`, `userId`, `customCategory`, `subCategory`, `[externalId, externalSource]` | The central entity representing any trackable media item. |
+| `MediaEntry` | `media_entries` | `id: Long` (Auto-generate) | `mediaType`, `status`, `isFavorite`, `isExternallyTracked`, `title`, `userId`, `customCategory`, `subCategory`, `creator`, `[externalId, externalSource]` | The central entity representing any trackable media item. |
 | `CustomCategory` | `custom_categories` | `id: Long` (Auto-generate) | `[userId, name]` (Unique) | Top-level custom categories created by the user (e.g. "Donghua", "Web Novels"). |
-| `SubCategory` | `sub_categories` | `id: Long` (Auto-generate) | `[userId, categoryKey, name]` (Unique) | Hierarchical sub-genres/tags linked to a category (e.g. "Isekai", "Murim"). |
+| `SubCategory` | `sub_categories` | `id: Long` (Auto-generate) | `[userId, categoryKey, name]` (Unique) | Subcategories linked to a built-in or custom category (e.g. "Isekai", "Murim", "Light Novel"). |
 | `UserProfile` | `user_profiles` | `id: Long` (Auto-generate) | None | Multi-user profiles with personal avatar, pin/passkey, and startup defaults. |
 
 ### 1.2 Type Converters (`Converters.kt`)
 
-Room serializes enums and complex structures using `Converters.kt`:
-- `MediaType` ↔ String (`"ANIME"`, `"MANGA"`, `"MANHWA"`, `"MOVIE"`, `"SHOW"`, `"BOOK"`)
-- `MediaStatus` ↔ String (`"WATCHING"`, `"PLAN_TO_WATCH"`, `"COMPLETED"`, `"ON_HOLD"`, `"DROPPED"`)
+Room stores enums by their `name` using `data/local/Converters.kt`:
+- `MediaType` ↔ String (`"ANIME"`, `"MANGA"`, `"MANHWA"`, `"MOVIE"`, `"SHOW"`, `"BOOK"`, `"GAME"`, `"MUSIC"`)
+- `MediaStatus` ↔ String (`"WATCHING"`, `"PLAN_TO_WATCH"`, `"COMPLETED"`, `"ON_HOLD"`, `"DROPPED"`). The UI shows category-aware labels (Reading / Playing / Listening, Plan to Read / Play / Listen), but storage always uses these five values.
 - `Priority` ↔ String (`"LOW"`, `"MEDIUM"`, `"HIGH"`)
-- `TrackingUnit` ↔ String (`"CHAPTERS"`, `"VOLUMES"`, `"PAGES"`, `"COMBINED"`)
-- Complex JSON structures (`relatedEntriesJson`, `seasonEpisodesJson`) are serialized as standard JSON strings using Google `Gson`.
+- `TrackingUnit` ↔ String (`"CHAPTERS"`, `"VOLUMES"`, `"PAGES"`, `"COMBINED"`, `"PERCENTAGE"`, `"CUSTOM"`). Reading types use the first four; Games use `PERCENTAGE` or `CUSTOM`.
+- Complex JSON structures (`relatedEntriesJson`, `seasonEpisodesJson`, `gameSeriesEntriesJson`) are stored as JSON strings serialized with Google `Gson`.
+
+Light Novels are **not** a separate `MediaType`: they are `BOOK` entries with `subCategory = "Light Novel"`, detected only via `MediaEntry.isLightNovel()`.
+
+### 1.3 Canonical External Source Names
+
+`externalSource`, `externalScoreSource` and `RelatedMediaItem.externalSource` are written only through `ExternalSources.canonical()` (`data/model/ExternalSources.kt`), which maps legacy spellings (e.g. "iTunes", "MyAnimeList", "Jikan") to one of these values:
+
+| Constant | Stored value | Used by |
+|---|---|---|
+| `MAL` | `MAL` | Anime, Manga, Manhwa, Light Novels (Jikan / official MAL API) |
+| `ANILIST` | `AniList` | Anime, Manga, Manhwa, Light Novels |
+| `KITSU` | `Kitsu` | Anime, Manga (fallback) |
+| `MANGADEX` | `MangaDex` | Manga, Manhwa |
+| `TMDB` | `TMDB` | Movies, TV Shows (and Anime via TMDB) |
+| `GOOGLE_BOOKS` | `Google Books` | Books, Light Novels |
+| `OPEN_LIBRARY` | `Open Library` | Books |
+| `IGDB` | `IGDB` | Games |
+| `RAWG` | `RAWG` | Games |
+| `APPLE_MUSIC` | `Apple Music` | Music (iTunes Search API) |
+| `MUSICBRAINZ` | `MusicBrainz` | Music |
+| `TACHIYOMI` | `Tachiyomi` | Entries imported from Tachiyomi / Mihon backups before ID resolution |
 
 ---
 
 ## 2. Complete Entity Property Dictionary
 
-### 2.1 `MediaEntry` Properties (Full 52-Field Breakdown)
+### 2.1 `MediaEntry` Properties (Full 63-Field Breakdown)
 
-The table below lists every field of the core `MediaEntry` Room entity, its column name, type, default, and purpose:
+The table below lists every column of the core `MediaEntry` Room entity (`data/model/MediaEntry.kt`), its type, default, and purpose:
 
 | # | Kotlin Property | DB Column | Data Type | Default | Category Scope | Description |
 |---|---|---|---|---|---|---|
-| 1 | `id` | `id` | `Long` | `0L` | All | Room Auto-generated primary key |
-| 2 | `userId` | `userId` | `Long` | `0L` | All | Foreign key linking entry to a `UserProfile` |
-| 3 | `customCategory` | `customCategory` | `String?` | `null` | All | Optional custom category override (e.g. "Donghua") |
-| 4 | `subCategory` | `subCategory` | `String?` | `null` | All | Sub-category tag (e.g. "Isekai", "Murim") |
+| 1 | `id` | `id` | `Long` | `0L` | All | Room auto-generated primary key |
+| 2 | `userId` | `userId` | `Long` | `0L` | All | Links the entry to a `UserProfile` |
+| 3 | `customCategory` | `customCategory` | `String?` | `null` | All | Optional custom category name (e.g. "Donghua") |
+| 4 | `subCategory` | `subCategory` | `String?` | `null` | All | Subcategory (e.g. "Isekai", "Murim"; `"Light Novel"` marks Light Novels) |
 | 5 | `title` | `title` | `String` | *(required)* | All | Primary display title |
 | 6 | `alternateTitle` | `alternateTitle` | `String?` | `null` | All | Newline-separated alternate titles (Romaji, English, Native, Synonyms) |
-| 7 | `mediaType` | `mediaType` | `MediaType` | *(required)* | All | Core media type enum (`ANIME`, `MANGA`, `MANHWA`, `MOVIE`, `SHOW`, `BOOK`) |
-| 8 | `status` | `status` | `MediaStatus` | *(required)* | All | User consumption status (`WATCHING`, `PLAN_TO_WATCH`, `COMPLETED`, etc.) |
-| 9 | `score` | `score` | `Int?` | `null` | All | User's personal rating (1 to 10) |
-| 10 | `externalScore` | `externalScore` | `Float?` | `null` | All | Public rating from external database (e.g. 8.42 on MAL, 7.8 on TMDB) |
-| 11 | `externalScoreSource` | `externalScoreSource` | `String?` | `null` | All | Provider of the external score (e.g. "MAL", "AniList", "TMDB", "Google Books") |
-| 12 | `startDate` | `startDate` | `Long?` | `null` | All | User's personal consumption start date (epoch ms) |
-| 13 | `finishDate` | `finishDate` | `Long?` | `null` | All | User's personal completion date (epoch ms) |
-| 14 | `airedStartDate` | `airedStartDate` | `Long?` | `null` | All | Official release/broadcast premiere date (epoch ms) |
-| 15 | `airedEndDate` | `airedEndDate` | `Long?` | `null` | All | Official finale/end publication date (epoch ms) |
-| 16 | `description` | `notes` | `String?` | `null` | All | Synopsis / plot summary. (Serialized as `description`, legacy column `notes`) |
-| 17 | `tags` | `tags` | `String?` | `null` | All | Comma-separated list of genres, demographics, and content tags |
-| 18 | `coverImageUri` | `coverImageUri` | `String?` | `null` | All | Web URL or local file URI for the primary poster / book cover |
-| 19 | `priority` | `priority` | `Priority` | `Priority.MEDIUM` | All | User priority flag (`LOW`, `MEDIUM`, `HIGH`) |
-| 20 | `rewatchCount` | `rewatchCount` | `Int` | `0` | All | Number of times rewatched or reread |
-| 21 | `isRewatching` | `isRewatching` | `Boolean` | `false` | All | Whether user is currently rewatching / rereading |
-| 22 | `isFavorite` | `isFavorite` | `Boolean` | `false` | All | Favorite bookmark toggle |
-| 23 | `isExternallyTracked`| `isExternallyTracked`| `Boolean` | `false` | All | Whether changes auto-push to MyAnimeList |
-| 24 | `externalId` | `externalId` | `String?` | `null` | All | Primary ID in external DB (MAL ID, TMDB ID, MangaDex UUID, Google Books ID, etc.) |
-| 25 | `externalSource` | `externalSource` | `String?` | `null` | All | Provider name ("MAL", "AniList", "TMDB", "MangaDex", "Google Books", etc.) |
-| 26 | `createdAt` | `createdAt` | `Long` | `now` | All | Local creation timestamp in epoch ms |
-| 27 | `updatedAt` | `updatedAt` | `Long` | `now` | All | Local modification timestamp in epoch ms |
-| 28 | `currentEpisodes` | `currentEpisodes` | `Int` | `0` | Video | Episodes watched by user |
-| 29 | `totalEpisodes` | `totalEpisodes` | `Int` | `0` | Video | Total official episode count |
-| 30 | `airedEpisodes` | `airedEpisodes` | `Int` | `0` | Video | Currently released episodes for ongoing shows/anime |
-| 31 | `seasonNumber` | `seasonNumber` | `Int` | `1` | Shows | Legacy season pointer |
-| 32 | `currentSeasons` | `currentSeasons` | `Int` | `1` | Shows | Current season user is watching |
-| 33 | `totalSeasons` | `totalSeasons` | `Int` | `1` | Shows | Total available seasons |
-| 34 | `seasonEpisodesJson` | `seasonEpisodesJson`| `String?` | `null` | Shows | JSON array of episode counts per season (e.g. `"[12, 24, 12]"`) |
-| 35 | `episodeLengthMinutes`| `episodeLengthMinutes`| `Int?` | `null` | Video | Average runtime per episode in minutes |
-| 36 | `currentTimeMinutes` | `currentTimeMinutes` | `Int?` | `null` | Video | Intra-episode playback checkpoint (minutes elapsed) |
-| 37 | `isAiring` | `isAiring` | `Boolean` | `false` | Video/Reading | Whether media is currently releasing / broadcasting / serializing |
-| 38 | `broadcastTime` | `broadcastTime` | `String?` | `null` | Anime | Scheduled airing day/time (e.g. "Sundays at 00:00 (JST)") |
-| 39 | `nextAiringEpoch` | `nextAiringEpoch` | `Long?` | `null` | Anime | Exact epoch ms timestamp when next episode will broadcast |
-| 40 | `currentVolumes` | `currentVolumes` | `Int` | `0` | Reading | Volumes read by user |
-| 41 | `totalVolumes` | `totalVolumes` | `Int` | `0` | Reading | Total published volume count |
-| 42 | `currentChapters` | `currentChapters` | `Int` | `0` | Reading | Chapters read by user |
-| 43 | `totalChapters` | `totalChapters` | `Int` | `0` | Reading | Total released chapter count |
-| 44 | `airedChapters` | `airedChapters` | `Int` | `0` | Reading | Current published chapters for ongoing manga/manhwa |
-| 45 | `currentPages` | `currentPages` | `Int` | `0` | Reading | Current page number read by user |
-| 46 | `totalPages` | `totalPages` | `Int` | `0` | Reading | Total page count of book |
-| 47 | `trackingUnit` | `trackingUnit` | `TrackingUnit` | `CHAPTERS` | Reading | Active progress unit (`CHAPTERS`, `VOLUMES`, `PAGES`, `COMBINED`) |
-| 48 | `movieSeriesNumber` | `movieSeriesNumber` | `Int?` | `null` | Movies | Sequence order in a film series (e.g. 2 for "The Two Towers") |
-| 49 | `movieSeriesName` | `movieSeriesName` | `String?` | `null` | Movies | Collection franchise name (e.g. "The Lord of the Rings Collection") |
-| 50 | `durationMinutes` | `durationMinutes` | `Int?` | `null` | Movies | Total movie runtime in minutes |
-| 51 | `relatedEntriesJson`| `relatedEntriesJson`| `String?` | `null` | All | JSON array of serialized `RelatedMediaItem` records |
-| 52 | `userComments` | `userComments` | `String?` | `null` | All | User personal thoughts/notes kept separate from official synopsis |
+| 7 | `mediaType` | `mediaType` | `MediaType` | *(required)* | All | `ANIME`, `MANGA`, `MANHWA`, `MOVIE`, `SHOW`, `BOOK`, `GAME`, `MUSIC` |
+| 8 | `status` | `status` | `MediaStatus` | *(required)* | All | `WATCHING`, `PLAN_TO_WATCH`, `COMPLETED`, `ON_HOLD`, `DROPPED` |
+| 9 | `score` | `score` | `Int?` | `null` | All | User rating; only 1–10 counts as rated (`isValidScore()`) |
+| 10 | `externalScore` | `externalScore` | `Float?` | `null` | All | Public rating from an external database (0.0–10.0) |
+| 11 | `externalScoreSource` | `externalScoreSource` | `String?` | `null` | All | Canonical provider of `externalScore` (§1.3) |
+| 12 | `startDate` | `startDate` | `Long?` | `null` | All | User's start date (epoch ms) |
+| 13 | `finishDate` | `finishDate` | `Long?` | `null` | All | User's finish date (epoch ms) |
+| 14 | `airedStartDate` | `airedStartDate` | `Long?` | `null` | All | Official release / premiere / publication date (epoch ms) |
+| 15 | `airedEndDate` | `airedEndDate` | `Long?` | `null` | All | Official end / finale date (epoch ms) |
+| 16 | `description` | `notes` | `String?` | `null` | All | Synopsis. Serialized as `description` (legacy JSON key and DB column `notes`) |
+| 17 | `tags` | `tags` | `String?` | `null` | All | Comma-separated genres / tags |
+| 18 | `coverImageUri` | `coverImageUri` | `String?` | `null` | All | Web URL or local file URI of the cover |
+| 19 | `priority` | `priority` | `Priority` | `MEDIUM` | All | `LOW`, `MEDIUM`, `HIGH` |
+| 20 | `rewatchCount` | `rewatchCount` | `Int` | `0` | All | Completed repeat cycles (rewatch / reread / replay / relisten) |
+| 21 | `isRewatching` | `isRewatching` | `Boolean` | `false` | All | A repeat cycle is in progress |
+| 22 | `isFavorite` | `isFavorite` | `Boolean` | `false` | All | Favorite toggle |
+| 23 | `isExternallyTracked` | `isExternallyTracked` | `Boolean` | `false` | All | User progress changes auto-push to MyAnimeList |
+| 24 | `externalId` | `externalId` | `String?` | `null` | All | ID in the external database (MAL ID, TMDB ID, MangaDex UUID, IGDB ID, …) |
+| 25 | `externalSource` | `externalSource` | `String?` | `null` | All | Canonical provider of `externalId` (§1.3) |
+| 26 | `createdAt` | `createdAt` | `Long` | `now` | All | Local creation timestamp (epoch ms) |
+| 27 | `updatedAt` | `updatedAt` | `Long` | `now` | All | Local modification timestamp (epoch ms) |
+| 28 | `currentEpisodes` | `currentEpisodes` | `Int` | `0` | Anime, TV | Episodes watched |
+| 29 | `totalEpisodes` | `totalEpisodes` | `Int` | `0` | Anime, TV | Total episode count |
+| 30 | `airedEpisodes` | `airedEpisodes` | `Int` | `0` | Anime, TV | Episodes released so far (ongoing series) |
+| 31 | `seasonNumber` | `seasonNumber` | `Int` | `1` | TV | Legacy season pointer |
+| 32 | `currentSeasons` | `currentSeasons` | `Int` | `1` | TV | Season the user is on |
+| 33 | `totalSeasons` | `totalSeasons` | `Int` | `1` | TV | Total seasons |
+| 34 | `seasonEpisodesJson` | `seasonEpisodesJson` | `String?` | `null` | TV | JSON array of episode counts per season (e.g. `"[12, 24, 12]"`) |
+| 35 | `episodeLengthMinutes` | `episodeLengthMinutes` | `Int?` | `null` | Anime, TV | Average episode length in minutes (stats default: Anime 24, TV 45) |
+| 36 | `currentTimeMinutes` | `currentTimeMinutes` | `Int?` | `null` | Anime, TV, Movies | Playback checkpoint inside the current episode / movie (minutes) |
+| 37 | `isAiring` | `isAiring` | `Boolean` | `false` | Anime, TV, Reading | Currently airing / publishing |
+| 38 | `broadcastTime` | `broadcastTime` | `String?` | `null` | Anime, TV | Broadcast slot text (e.g. "Sundays at 00:00 (JST)") |
+| 39 | `nextAiringEpoch` | `nextAiringEpoch` | `Long?` | `null` | Anime, TV | Epoch ms of the next episode |
+| 40 | `currentVolumes` | `currentVolumes` | `Int` | `0` | Reading | Volumes read |
+| 41 | `totalVolumes` | `totalVolumes` | `Int` | `0` | Reading | Total volumes |
+| 42 | `currentChapters` | `currentChapters` | `Int` | `0` | Reading | Chapters read |
+| 43 | `totalChapters` | `totalChapters` | `Int` | `0` | Reading | Total chapters |
+| 44 | `airedChapters` | `airedChapters` | `Int` | `0` | Reading | Chapters published so far (ongoing series) |
+| 45 | `currentPages` | `currentPages` | `Int` | `0` | Reading | Pages read |
+| 46 | `totalPages` | `totalPages` | `Int` | `0` | Reading | Total pages |
+| 47 | `trackingUnit` | `trackingUnit` | `TrackingUnit` | `CHAPTERS` | Reading, Games | Reading: `CHAPTERS` / `VOLUMES` / `PAGES` / `COMBINED`; Games: `PERCENTAGE` / `CUSTOM` |
+| 48 | `movieSeriesNumber` | `movieSeriesNumber` | `Int?` | `null` | Movies, Music | **Overloaded**: see §2.2 |
+| 49 | `movieSeriesName` | `movieSeriesName` | `String?` | `null` | Movies, Music | **Overloaded**: see §2.2 |
+| 50 | `durationMinutes` | `durationMinutes` | `Int?` | `null` | Movies, Music, Games | **Overloaded**: see §2.2 |
+| 51 | `relatedEntriesJson` | `relatedEntriesJson` | `String?` | `null` | All | JSON array of `RelatedMediaItem` records |
+| 52 | `gamePlatforms` | `gamePlatforms` | `String?` | `null` | Games | Comma-separated canonical umbrella platforms (`PC`, `PlayStation`, `Xbox`, `Switch`, `Mobile`, `Retro`) |
+| 53 | `isGameFranchise` | `isGameFranchise` | `Boolean` | `false` | Games | Entry tracks a whole game series |
+| 54 | `gameSeriesEntriesJson` | `gameSeriesEntriesJson` | `String?` | `null` | Games | JSON array of `GameSeriesItem` records for a franchise |
+| 55 | `gameProgressPercent` | `gameProgressPercent` | `Int` | `0` | Games | Completion percentage (0–100) in `PERCENTAGE` mode |
+| 56 | `customUnitLabel` | `customUnitLabel` | `String?` | `null` | Games | Custom unit name (e.g. "Hours", "Levels") in `CUSTOM` mode |
+| 57 | `customUnitCurrent` | `customUnitCurrent` | `Double` | `0.0` | Games | Current custom-unit progress (decimals allowed) |
+| 58 | `customUnitTotal` | `customUnitTotal` | `Double` | `0.0` | Games | Custom-unit target (0 = none; Hours fall back to `durationMinutes`) |
+| 59 | `userComments` | `userComments` | `String?` | `null` | All | User's own notes, separate from `description` |
+| 60 | `originalLanguage` | `originalLanguage` | `String?` | `null` | All | ISO 639-1 code (e.g. `ja`, `ko`, `zh`, `en`) |
+| 61 | `creator` | `creator` | `String?` | `null` | All | Universal creator (JSON aliases `artist`, `author`, `studio`, `developer`); role label per type in §2.2 |
+| 62 | `musicAlbumId` | `musicAlbumId` | `String?` | `null` | Music | Album ID (Apple Music collection ID or MusicBrainz release-group MBID; JSON alias `albumId`) |
+| 63 | `lastMetadataSyncAt` | `lastMetadataSyncAt` | `Long?` | `null` | All | Epoch ms of the last metadata sync attempt; used by Fetch Missing to settle entries (added in `MIGRATION_21_22`) |
 
----
+### 2.2 Per-Type Meaning of Overloaded Fields
 
-### 2.2 Supporting Models & Data Transfer Objects (DTOs)
+Some columns mean different things per `MediaType`. Code should read them through the typed `@get:Ignore` accessors on `MediaEntry`, never directly:
+
+| Column | `MOVIE` | `MUSIC` | `GAME` | Other types | Typed accessor(s) |
+|---|---|---|---|---|---|
+| `durationMinutes` | Runtime in **minutes** | Track length in **seconds** | Average 100% completion time in **minutes** | Unused | `runtimeMinutes`, `trackDurationSeconds`, `avgCompletionMinutes` |
+| `movieSeriesName` | Movie series / collection name | **Album** title | Unused | Unused | `albumName` (Music) |
+| `movieSeriesNumber` | Position in the series | **Track number** on the album | Unused | Unused | `trackNumber` (Music) |
+| `creator` | Director | Artist | Developer | Anime: Studio · Manga/Manhwa/Books: Author · TV: Creator / Network | `getCreatorRoleLabel()` |
+| `trackingUnit` | Unused | Unused | `PERCENTAGE` or `CUSTOM` | Reading types: `CHAPTERS` / `VOLUMES` / `PAGES` / `COMBINED` | — |
+
+### 2.3 Supporting Models & Data Transfer Objects (DTOs)
 
 #### `RelatedMediaItem`
 Stored as a serialized JSON array inside `MediaEntry.relatedEntriesJson`:
-- `title: String` — Title of the related work
-- `relationship: String` — Relationship type: `"Sequel"`, `"Prequel"`, `"Part of Series"`, `"Side Story"`, `"Alternative Version"`, `"Related"`
-- `externalId: String` — External ID on source platform
-- `externalSource: String` — `"MAL"`, `"AniList"`, or `"TMDB"`
-- `mediaType: MediaType` — Target media type
-- `posterUrl: String?` — Thumbnail / poster image URL
-- `releaseYear: String?` — 4-digit release year (e.g. `"2024"`)
-- `score: Float?` — External score (0.0 to 10.0)
-- `inLibraryEntryId: Long?` — Correlated local entry ID (if already in user library)
-- `inLibraryStatus: MediaStatus?` — Correlated local library status
+- `title: String`: Title of the related work
+- `relationship: String`: e.g. `"Sequel"`, `"Prequel"`, `"Part of Series"`, `"Side Story"`, `"Alternative Version"`, `"Related"`, or album sibling tracks for Music
+- `externalId: String`: External ID on the source platform
+- `externalSource: String`: Any canonical source from §1.3 (MAL, AniList, Kitsu, MangaDex, TMDB, Google Books, Open Library, IGDB, RAWG, Apple Music, MusicBrainz)
+- `mediaType: MediaType`: Target media type
+- `posterUrl: String?`: Thumbnail / poster URL
+- `releaseYear: String?`: 4-digit release year (e.g. `"2024"`)
+- `score: Float?`: External score (0.0 to 10.0)
+- `inLibraryEntryId: Long?`: Matching local entry ID, if already in the library
+- `inLibraryStatus: MediaStatus?`: Matching local entry status
+- `platforms: List<String>?`: Game platforms (Games only)
+- `subCategory: String?`: e.g. `"Light Novel"` for Light Novel relations
+
+#### `GameSeriesItem`
+Stored as a serialized JSON array inside `MediaEntry.gameSeriesEntriesJson` for game franchises:
+- `id: String`, `order: Int`, `title: String`, `externalId: String?`, `externalSource: String?`, `releaseYear: String?`, `coverUrl: String?`, `status: GameSeriesItemStatus` (default `PLANNED`), `progressPercent: Int`, `customUnitCurrent: Double`, `customUnitTotal: Double`, `platforms: List<String>`
 
 #### `CustomCategory`
 - `id: Long` (PK)
-- `userId: Long` — User profile association
-- `name: String` — Custom category name (e.g. "Donghua", "Web Novels")
-- `mediaType: MediaType?` — Base tracking behavior
-- `isWatchType: Boolean` — True for video tracking, false for reading
-- `trackingUnit: TrackingUnit` — Default tracking unit
-- `colorHex: String` — UI theme accent hex code
-- `createdAt: Long` — Creation epoch ms
+- `userId: Long`: User profile association
+- `name: String`: Custom category name (e.g. "Donghua", "Web Novels")
+- `mediaType: MediaType?`: Base media type the category behaves like; resolved by `effectiveMediaType()` as `mediaType ?: if (isWatchType) ANIME else MANGA`
+- `isWatchType: Boolean`: Legacy flag (true for video tracking, false for reading), used when `mediaType` is null
+- `trackingUnit: TrackingUnit`: Default tracking unit
+- `colorHex: String`: Badge accent color (default `#A7EF60`)
+- `createdAt: Long`: Creation epoch ms
 
 #### `SubCategory`
 - `id: Long` (PK)
-- `userId: Long` — User profile association
-- `categoryKey: String` — Parent category key (e.g. `"MANGA"`, `"MANHWA"`, `"ANIME"`, `"Donghua"`)
-- `name: String` — Sub-category name (e.g. "Isekai", "Murim", "Cyberpunk")
-- `colorHex: String` — UI tag color hex code
-- `createdAt: Long` — Creation epoch ms
+- `userId: Long`: User profile association
+- `categoryKey: String`: Parent category key: a `MediaType` name (`"ANIME"`, `"MANGA"`, `"MANHWA"`, `"MOVIE"`, `"SHOW"`, `"BOOK"`, `"GAME"`, `"MUSIC"`) or a custom category name (e.g. `"Donghua"`)
+- `name: String`: Subcategory name (e.g. "Isekai", "Murim", "Cyberpunk")
+- `colorHex: String`: Tag color (default `#A7EF60`)
+- `createdAt: Long`: Creation epoch ms
 
 #### `UserProfile`
 - `id: Long` (PK)
-- `name: String` — Profile name (e.g. "Alex")
-- `avatarColorHex: String` — Profile badge color
-- `avatarImageUri: String?` — Custom avatar image URI
-- `isDefault: Boolean` — Default startup profile
-- `defaultMediaType: MediaType?` — Default landing tab
-- `defaultCustomCategory: String?` — Default custom category tab
-- `defaultSubCategory: String?` — Default sub-category filter
-- `defaultStatus: MediaStatus?` — Default status filter tab
-- `passKey: String?` — Optional PIN / lock passkey
+- `name: String`: Profile name
+- `avatarColorHex: String`: Profile badge color (default `#A7EF60`)
+- `avatarImageUri: String?`: Custom avatar image URI
+- `isDefault: Boolean`: Default startup profile
+- `createdAt: Long`: Creation epoch ms
+- `defaultMediaType: MediaType?`: Default landing tab
+- `defaultCustomCategory: String?`: Default custom category tab
+- `defaultSubCategory: String?`: Default subcategory filter
+- `defaultStatus: MediaStatus?`: Default status filter tab
+- `passKey: String?`: Optional 4-digit passkey (stored as plain digits on the device, not hashed)
+
+### 2.4 Book DTO
 
 #### `BookDetails`
 DTO used by `GoogleBooksApiClient` and `OpenLibraryApiClient`:
@@ -154,12 +205,18 @@ DTO used by `GoogleBooksApiClient` and `OpenLibraryApiClient`:
 | **Kitsu** | JSON:API | None | Fair use (~30 req/min) | Anime & Manga details, canonical titles, poster images, episode/chapter counts. |
 | **Google Books** | REST | API Key (Optional) | 1k/day (free), 25k/day (key) | Books, ISBN search, page counts, publishers, publication dates, descriptions. |
 | **Open Library** | REST | None | 100 req/5 min | Open source book catalog, ISBN lookups, series ordering, author works. |
+| **IGDB** | REST (Apicalypse) | Twitch Client ID + Secret | 4 req/sec | Games, platforms, genres, release dates, `game_time_to_beats` completion times. |
+| **RAWG** | REST | API Key | Fair use | Games, platforms, ratings, playtime. |
+| **SteamGridDB** | REST | API Key | Fair use | Game cover / grid / hero artwork. |
+| **Apple Music / iTunes Search** | REST | None | ~20 req/min | Tracks, albums, charts, artwork, track numbers, durations. |
+| **MusicBrainz** | REST | None (User-Agent required) | 1 req/sec | Recordings, releases / release groups, track lists, URL relationships. |
+| **Cover Art Archive** | REST | None | Fair use | Album artwork for MusicBrainz releases. |
 
 ---
 
 ## 4. Field-by-Field Source Mapping Per Category
 
-Below are the exact source mapping tables for every field of `MediaEntry` across all 7 categories. Each table shows the **Current Source & Hierarchy** alongside the **New Plan Source & Hierarchy**.
+Below are the source mapping tables for the reading and video categories. Each table shows the **Current Source & Hierarchy** alongside the **New Plan Source & Hierarchy** written when this guide was first drafted; the plan columns are design notes, and the sync managers in `data/remote/` are the source of truth. Games (IGDB / RAWG / SteamGridDB) and Music (Apple Music / MusicBrainz / Cover Art Archive) are covered in `docs/games_tracking_feature_plan.md`, `docs/music_tracking_feature_plan.md` and `docs/Games-API-Setup-Guide.md`.
 
 ---
 

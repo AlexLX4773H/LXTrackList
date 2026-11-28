@@ -123,14 +123,20 @@ No need to rebuild the application! You can paste and test keys directly on your
 1. Launch **LX Track List**.
 2. Tap the **Settings** tab.
 3. Select **External Sync Jobs**.
-4. Scroll to the **Video Games Metadata & Posters** card.
-5. Paste your credentials:
-   - `IGDB Client ID` & `IGDB Client Secret`
-   - `RAWG API Key`
-   - `SteamGridDB API Key`
-6. Tap the **Test Connection** button under each service:
-   - A green confirmation message indicates successful authentication.
-   - Credentials are automatically saved to private encrypted preferences on your device.
+4. Scroll down to the **API KEYS** section at the bottom and open the **Games & Posters API Keys** card.
+5. Paste your credentials into the matching fields:
+   - **IGDB v4 Credentials (Twitch Developer API)**: `IGDB Client ID` and `IGDB Client Secret`
+   - **RAWG API Key (Fallback)**: `RAWG API Key`
+   - **SteamGridDB API Key (Optional Posters)**: `SteamGridDB API Key`
+6. Tap **Save** for each service, then **Test** to check the connection (**Clear** removes a custom key).
+7. Each field shows its key state:
+   - **Built-in**: the build already contains a key from `.env` (the field placeholder reads *"Using built-in key — enter a custom key to override"*).
+   - **Custom**: you saved your own key, which takes precedence over the built-in one.
+   - **Missing**: no key is available; that service is skipped.
+   - The card header shows **IGDB CONNECTED**, **RAWG CONNECTED** or **MISSING** for the game sources as a whole.
+8. Custom keys are stored in the app's private preferences on your device (readable only by LX Track List, not encrypted) and are never exported with backups.
+
+> The **Movies, TV & Books API Keys** card in the same section holds the TMDB Read Access Token (required for Movies & TV) and an optional Google Books API key, with the same Built-in / Custom / Missing states.
 
 ### Option B: Compile-Time via `.env` (Recommended for Dev & Personal Builds)
 If you build and run the app from Android Studio or command-line Gradle:

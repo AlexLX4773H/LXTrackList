@@ -4,7 +4,7 @@ data class RelatedMediaItem(
     val title: String,
     val relationship: String, // "Sequel", "Prequel", "Part of Series", "Side Story", "Alternative Version", "Related"
     val externalId: String,
-    val externalSource: String, // "MAL" or "TMDB"
+    val externalSource: String, // canonical ExternalSources name: MAL, AniList, Kitsu, MangaDex, TMDB, Google Books, Open Library, IGDB, RAWG, Apple Music, MusicBrainz
     val mediaType: MediaType,
     val posterUrl: String? = null,
     val releaseYear: String? = null,

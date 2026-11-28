@@ -1,6 +1,9 @@
 package com.lx.tracklist.ui.settings
 
 import android.Manifest
+import com.lx.tracklist.ui.theme.isTabletLayout
+import com.lx.tracklist.ui.theme.lxCardBorderWidth
+import com.lx.tracklist.ui.theme.lxCardShape
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -29,7 +32,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -45,7 +47,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -59,7 +60,6 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Book
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
@@ -141,10 +141,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.AnnotatedString
@@ -210,7 +208,6 @@ import com.lx.tracklist.ui.theme.LXProgressTrack
 import com.lx.tracklist.ui.theme.LXScoreGold
 import com.lx.tracklist.ui.theme.LXSurfaceBlack
 import com.lx.tracklist.ui.theme.LXSurfaceElevated
-import com.lx.tracklist.ui.theme.LXSurfaceVariant
 import com.lx.tracklist.ui.theme.LXTextPrimary
 import com.lx.tracklist.ui.theme.LXTextSecondary
 import com.lx.tracklist.ui.theme.LocalLXColors
@@ -247,7 +244,7 @@ fun SettingsScreen(
     val tachiyomiResolveState by viewModel.tachiyomiResolveState.collectAsState()
     val context = LocalContext.current
     val configuration = LocalConfiguration.current
-    val isTablet = configuration.screenWidthDp >= 600
+    val isTablet = isTabletLayout()
 
     var activeSubMenu by rememberSaveable { mutableStateOf<SettingsSubMenu?>(null) }
 
@@ -671,8 +668,8 @@ fun SettingsScreen(
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-                        shape = RoundedCornerShape(10.dp)
+                        border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+                        shape = lxCardShape()
                     ) {
                         Row(
                             modifier = Modifier
@@ -718,8 +715,8 @@ fun SettingsScreen(
                         Card(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-                            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-                            shape = RoundedCornerShape(10.dp)
+                            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+                            shape = lxCardShape()
                         ) {
                             Row(
                                 modifier = Modifier
@@ -1070,8 +1067,8 @@ fun SettingsScreen(
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-                        shape = RoundedCornerShape(10.dp)
+                        border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+                        shape = lxCardShape()
                     ) {
                         Row(
                             modifier = Modifier
@@ -1273,8 +1270,8 @@ fun SettingsScreen(
                         .width(masterPaneWidth)
                         .fillMaxHeight(),
                     colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-                    shape = RoundedCornerShape(14.dp)
+                    border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+                    shape = lxCardShape()
                 ) {
                     SettingsMainMenu(
                         state = state,
@@ -2127,7 +2124,7 @@ private fun StatusMessageBanner(
                 1.dp,
                 if (isError) LXErrorRed else LXPrimaryGreen
             ),
-            shape = RoundedCornerShape(10.dp)
+            shape = lxCardShape()
         ) {
             Row(
                 modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
@@ -2296,8 +2293,8 @@ private fun CustomCategoriesContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+            shape = lxCardShape()
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -2503,8 +2500,8 @@ private fun BackupStorageContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+            shape = lxCardShape()
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -2595,7 +2592,7 @@ private fun BackupStorageContent(
                     Card(
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(containerColor = LXSurfaceElevated),
-                        shape = RoundedCornerShape(8.dp)
+                        shape = lxCardShape()
                     ) {
                         Column(modifier = Modifier.padding(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -2740,8 +2737,8 @@ private fun BackupStorageContent(
                     .clip(RoundedCornerShape(12.dp))
                     .clickable { onNavigateToExportGuides() },
                 colors = CardDefaults.cardColors(containerColor = LXPrimaryGreen.copy(alpha = 0.08f)),
-                border = androidx.compose.foundation.BorderStroke(1.dp, LXPrimaryGreen.copy(alpha = 0.35f)),
-                shape = RoundedCornerShape(12.dp)
+                border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXPrimaryGreen.copy(alpha = 0.35f)),
+                shape = lxCardShape()
             ) {
                 Row(
                     modifier = Modifier.padding(14.dp),
@@ -2788,8 +2785,8 @@ private fun BackupStorageContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+            shape = lxCardShape()
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -2860,8 +2857,8 @@ private fun BackupStorageContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+            shape = lxCardShape()
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -2932,8 +2929,8 @@ private fun BackupStorageContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+            shape = lxCardShape()
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -3128,9 +3125,9 @@ private fun BackupStorageContent(
                                     showClearCacheConfirmDialog = false
                                     onClearUnlinkedCoverCache()
                                 },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = lxCardShape(),
                             colors = CardDefaults.cardColors(containerColor = LXSurfaceElevated),
-                            border = BorderStroke(1.dp, LXPrimaryGreen.copy(alpha = 0.6f))
+                            border = BorderStroke(lxCardBorderWidth(), LXPrimaryGreen.copy(alpha = 0.6f))
                         ) {
                             Column(
                                 modifier = Modifier
@@ -3183,9 +3180,9 @@ private fun BackupStorageContent(
                                     showClearCacheConfirmDialog = false
                                     showClearEntireCacheConfirmDialog = true
                                 },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = lxCardShape(),
                             colors = CardDefaults.cardColors(containerColor = LXSurfaceElevated),
-                            border = BorderStroke(1.dp, LXBorder)
+                            border = BorderStroke(lxCardBorderWidth(), LXBorder)
                         ) {
                             Column(
                                 modifier = Modifier
@@ -3294,8 +3291,8 @@ private fun ExternalTrackingContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceElevated),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+            shape = lxCardShape()
         ) {
             Row(
                 modifier = Modifier
@@ -3359,8 +3356,8 @@ private fun ExternalTrackingContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+            shape = lxCardShape()
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -3560,8 +3557,8 @@ private fun SyncJobsContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+            shape = lxCardShape()
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -3642,7 +3639,7 @@ private fun SyncJobsContent(
                     BatteryMode.RESTRICTED -> LXErrorRed.copy(alpha = 0.6f)
                 }
             ),
-            shape = RoundedCornerShape(12.dp)
+            shape = lxCardShape()
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -4019,8 +4016,8 @@ private fun ConflictResolutionContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+            shape = lxCardShape()
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -4113,8 +4110,8 @@ private fun ConflictResolutionContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+            shape = lxCardShape()
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -4179,8 +4176,8 @@ private fun PreferencesContent(
                     .fillMaxWidth()
                     .clickable { onNavigateToStartupView() },
                 colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-                border = androidx.compose.foundation.BorderStroke(1.dp, com.lx.tracklist.ui.theme.LXWarningAmber.copy(alpha = 0.5f)),
-                shape = RoundedCornerShape(12.dp)
+                border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), com.lx.tracklist.ui.theme.LXWarningAmber.copy(alpha = 0.5f)),
+                shape = lxCardShape()
             ) {
                 Row(
                     modifier = Modifier.padding(16.dp),
@@ -4233,8 +4230,8 @@ private fun PreferencesContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+            shape = lxCardShape()
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -4316,8 +4313,8 @@ private fun StartupViewContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, com.lx.tracklist.ui.theme.LXWarningAmber.copy(alpha = 0.6f)),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), com.lx.tracklist.ui.theme.LXWarningAmber.copy(alpha = 0.6f)),
+            shape = lxCardShape()
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -4383,8 +4380,8 @@ private fun StartupViewContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+            shape = lxCardShape()
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -4537,8 +4534,8 @@ private fun StartupViewContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+            shape = lxCardShape()
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -4787,8 +4784,8 @@ private fun AboutContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+            shape = lxCardShape()
         ) {
             Row(
                 modifier = Modifier.padding(16.dp),
@@ -4832,7 +4829,7 @@ private fun AboutContent(
                 1.dp,
                 if (state.updateStatus is AppUpdateStatus.UpdateAvailable) LXPrimaryGreen else LXBorder
             ),
-            shape = RoundedCornerShape(12.dp)
+            shape = lxCardShape()
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -5524,8 +5521,8 @@ private fun AboutContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+            shape = lxCardShape()
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -5759,8 +5756,8 @@ private fun ExportGuidesContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+            shape = lxCardShape()
         ) {
             Row(
                 modifier = Modifier.padding(16.dp),
@@ -5802,8 +5799,8 @@ private fun ExportGuidesContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXPrimaryGreen.copy(alpha = 0.5f)),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXPrimaryGreen.copy(alpha = 0.5f)),
+            shape = lxCardShape()
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -5987,8 +5984,8 @@ private fun ExportGuidesContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+            shape = lxCardShape()
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -6154,8 +6151,8 @@ private fun ExportGuidesContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+            shape = lxCardShape()
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -6233,8 +6230,8 @@ private fun ExportGuidesContent(
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXBorder),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+            shape = lxCardShape()
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
@@ -6305,8 +6302,8 @@ private fun ExportGuidesContent(
                 .clip(RoundedCornerShape(12.dp))
                 .clickable { onNavigateToStorage() },
             colors = CardDefaults.cardColors(containerColor = LXPrimaryGreen.copy(alpha = 0.12f)),
-            border = androidx.compose.foundation.BorderStroke(1.dp, LXPrimaryGreen.copy(alpha = 0.4f)),
-            shape = RoundedCornerShape(12.dp)
+            border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXPrimaryGreen.copy(alpha = 0.4f)),
+            shape = lxCardShape()
         ) {
             Row(
                 modifier = Modifier.padding(16.dp),
@@ -6427,8 +6424,8 @@ private fun SecurityContent(
         // Status Card
         Card(
             colors = CardDefaults.cardColors(containerColor = LXSurfaceElevated),
-            border = BorderStroke(1.dp, if (hasPasskey) LXPrimaryGreen.copy(alpha = 0.5f) else LXBorder),
-            shape = RoundedCornerShape(12.dp),
+            border = BorderStroke(lxCardBorderWidth(), if (hasPasskey) LXPrimaryGreen.copy(alpha = 0.5f) else LXBorder),
+            shape = lxCardShape(),
             modifier = Modifier.fillMaxWidth()
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {

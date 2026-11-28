@@ -139,7 +139,7 @@ data class MediaEntry(
     // Original language code (e.g. "ja", "ko", "zh", "en", "fr")
     val originalLanguage: String? = null,
 
-    // Universal creator field (Music Artist, Book Author, Game Developer, Anime Studio, Movie Director)
+    // Universal creator field (Music Artist, Book Author, Game Developer, Anime Studio, Movie Director, TV Network)
     @SerializedName(value = "creator", alternate = ["artist", "author", "studio", "developer"])
     val creator: String? = null,
 
@@ -440,10 +440,8 @@ data class MediaEntry(
                     0.0
                 }
             }
-            MediaType.MUSIC -> {
-                if (status == MediaStatus.COMPLETED) 0.0
-                else (durationMinutes ?: 0).toDouble() / 60.0
-            }
+            // COMPLETED/DROPPED already returned 0.0 above (DEAD-03)
+            MediaType.MUSIC -> (durationMinutes ?: 0).toDouble() / 60.0
         }
     }
 

@@ -37,6 +37,17 @@ class Imp14AutoBackupRulesTest {
         assertTrue(extractionRules.contains("lx_mal_auth_secure_prefs.xml"))
         assertTrue(extractionRules.contains("lx_mal_auth_prefs.xml"))
 
+        // DOC-03 follow-up: custom API keys / cached Twitch token never leave the device via Auto Backup.
+        val keyPrefs = listOf("lx_game_api_config.xml", "lx_tmdb_config.xml", "lx_google_books_config.xml")
+        keyPrefs.forEach { prefsFile ->
+            val exclude = "<exclude domain=\"sharedpref\" path=\"$prefsFile\" />"
+            assertTrue("backup_rules.xml must exclude $prefsFile", backupRules.contains(exclude))
+            assertTrue(
+                "data_extraction_rules.xml must exclude $prefsFile in cloud-backup and device-transfer",
+                Regex(Regex.escape(exclude)).findAll(extractionRules).count() == 2
+            )
+        }
+
         val cacheMgr = resolveAppFile("src/main/kotlin/com/lx/tracklist/data/local/CoverCacheManager.kt").readText()
         assertTrue(cacheMgr.contains("context.noBackupFilesDir"))
         assertFalse(cacheMgr.contains("existingCacheDir(context): File =\n        File(context.filesDir"))

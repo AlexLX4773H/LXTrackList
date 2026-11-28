@@ -7,4 +7,7 @@
     <exclude domain="file" path="backup" />
     <exclude domain="sharedpref" path="lx_mal_auth_secure_prefs.xml" />
     <exclude domain="sharedpref" path="lx_mal_auth_prefs.xml" />
+    <exclude domain="sharedpref" path="lx_game_api_config.xml" />
+    <exclude domain="sharedpref" path="lx_tmdb_config.xml" />
+    <exclude domain="sharedpref" path="lx_google_books_config.xml" />
 </full-backup-content>

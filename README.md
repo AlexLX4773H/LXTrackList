@@ -31,7 +31,7 @@
 - **🎧 Direct Spotify Track Deep-Linking & Music "Open ▾" Menu**:
   - Fixed opening **Spotify** links for Music entries both **before** adding to your library (in **Search & Discover** result cards/previews and **Add / Edit**) and **after** adding (in **Details** and **Related** sheets).
   - Instead of opening `https://open.spotify.com/search/<query>` in mobile browsers (where Spotify's web SPA drops the search query onto the empty Browse screen), `ExternalLinkHelper` dynamically resolves the Spotify track ID via stored links, **MusicBrainz** URL relationships (`url-rels`), **Odesli / Songlink** cross-platform lookup (`api.song.link`), and a search fallback.
-  - Opens `spotify:track:<id>` directly in the Spotify Android app when installed (with `https://open.spotify.com/track/<id>` browser fallback), or falls back cleanly to `spotify:search:<query>` in the Spotify app / Google `site:open.spotify.com/track` track search results.
+  - Opens `spotify:track:<id>` directly in the Spotify Android app when installed (with `https://open.spotify.com/track/<id>` browser fallback), or falls back cleanly to `spotify:search:<query>` in the Spotify app, and finally to a Google `site:open.spotify.com/track` web search when the app isn't installed.
   - Fixed `SearchResultItem.webUrl` for Music so provider links resolve to Apple Music / MusicBrainz rather than falling through to MyAnimeList, and added the Music **Open ▾** dropdown (*MusicBrainz*, *Apple Music*, *Spotify*, *YouTube Music*) directly onto Search result cards.
 
 - **🎵 Full Music Tracking & Discovery (`v0.7.0`–`v0.7.1`)**:
@@ -82,10 +82,10 @@ Discover what's airing, trending, and premiering directly inside the **Search & 
     3. **18+ Only**: Strictly isolates and returns **only** 18+ entities (*Hentai* for Anime via AniList `$isAdult: true` / Jikan `Rx`, and verified adult entities for TMDB Movies/TV).
     4. Next click cycles back to **Off**.
 - **Original Language Multi-Select & Discovery**:
-  - Filter discoveries by original language with multi-select `OR` logic across Movies, TV Shows, Books, Games, and Music.
+  - Filter discoveries by original language with multi-select `OR` logic across Anime, Movies, TV Shows, Manga, Manhwa, Light Novels, Books, and Music (game APIs don't expose an original-language filter, so Games discovery has none).
   - Complete ISO 639-1 / 639-2 code mapping, localized native script names, and flag emojis (e.g., 🇯🇵 Japanese, 🇰🇷 Korean, 🇨🇳 Chinese, 🇪🇸 Spanish, 🇫🇷 French, 🇩🇪 German).
   - Full support for Indian languages: **Malayalam** (`മലയാളം` • `ml`), **Tamil** (`தமிழ்` • `ta`), **Telugu** (`తెలుగు` • `te`), and **Hindi** (`हिन्दी` • `hi`).
-  - Category-aware placement: placed in **Top for Movies** for films; placed in **Other Languages** for TV Shows, Books, Games, and Music; omitted from Anime, Manga, Manhwa, and Light Novels to keep catalogs authentic.
+  - Category-aware placement: the language filter card sits near the top for Movies and further down in the other categories' discovery sheets.
 - **Multilingual Book Discovery (Google Books & Open Library)**:
   - Deep international book discovery across Google Books and Open Library without English category lockouts.
   - Uses language-native query resolution, Solr `*:*` wildcard base queries, multi-code terminology matching (`(language:chi OR language:zho)`), and explicit field hydration.
@@ -93,13 +93,14 @@ Discover what's airing, trending, and premiering directly inside the **Search & 
   - Submenu headers in **Library (Tags Filter)** and **Search & Discover (Tags & Genres, Original Language)** dynamically morph the back arrow (`←`) into a prominent **Apply checkmark** (`✓`) whenever filters are selected.
 - **Rich Movie & TV Previews with Studios, Publishers & Genre Chips**:
   - TMDB Movie and TV previews in Search automatically display production studio and broadcasting network chips, clickable `#genre` tags, and metadata-formatted synopses in the bottom sheet.
-  - TMDB TV show previews automatically fetch authoritative season counts and total episodes (e.g. `3 Seasons • 24 Episodes • 57m/ep`), eliminating "Episodes unknown".
+  - TMDB TV show previews automatically fetch authoritative season counts and total episodes (e.g. `3 Seasons • 24 Ep • 57 min/ep`), eliminating "Episodes unknown".
   - Long-pressing the primary or alternate title in the expanded search bottom sheet copies it straight to the clipboard with instant toast confirmation.
 - **Clean Discovery UI**:
   - Automatically hides external provider attribution notices during discovery browsing to keep the catalog clean and immersive.
 - **Accelerated Multi-Source Search**:
-  - Optimized, parallel query execution across Jikan API v4, AniList GraphQL, MangaDex, and Kitsu.
-  - Dramatically speeds up Anime, Manga, and Manhwa search queries while respecting upstream rate limits.
+  - **Anime**: Jikan API v4 (MAL) and AniList GraphQL are queried in parallel; Kitsu is queried only if both return nothing.
+  - **Manga**: Jikan (MAL), MangaDex, and AniList are queried in parallel. **Manhwa**: MangaDex and AniList in parallel, with Jikan (MAL) as fallback.
+  - Speeds up Anime, Manga, and Manhwa search queries while respecting upstream rate limits.
 
 ### 🌐 Unified Multi-Platform "Open ▾" Launcher & Kitsu Resolver
 Seamlessly open external media pages on authoritative platforms without screen clutter or broken links:
@@ -119,22 +120,22 @@ Seamlessly open external media pages on authoritative platforms without screen c
   - Features an in-memory resolution cache for instant subsequent launches and a guaranteed safe Google site search fallback (`site:kitsu.app/anime ...`) if an entry is unlisted, completely eliminating 404 dead ends.
 - **Dynamic Spotify Track Resolution & Deep-Linking**:
   - Intercepts Spotify links in `ExternalLinkHelper` so Music entities open directly to the **song page** rather than Spotify's empty mobile web Browse screen (`open.spotify.com/search/...`).
-  - Resolves exact 22-character Spotify track IDs from stored URLs, MusicBrainz `url-rels`, **Odesli / Songlink** cross-platform track matching (`api.song.link`), and DuckDuckGo `site:open.spotify.com/track` fallback.
-  - Launches `spotify:track:<id>` directly in the Spotify Android app when installed (falling back to `https://open.spotify.com/track/<id>` in browser), or falls back cleanly to `spotify:search:<query>` in Spotify / Google track search results.
+  - Resolves exact 22-character Spotify track IDs from stored URLs, MusicBrainz `url-rels`, **Odesli / Songlink** cross-platform track matching (`api.song.link`), and a DuckDuckGo `site:open.spotify.com/track` lookup.
+  - Launches `spotify:track:<id>` directly in the Spotify Android app when installed (falling back to `https://open.spotify.com/track/<id>` in browser). If no track ID is found, it opens `spotify:search:<query>` in the Spotify app, or a Google `site:open.spotify.com/track` web search when the app isn't installed.
 
 ### ⏳ Universal "NYA" (Not Yet Aired) & "NYP" (Not Yet Published) Tracking
 Clear, accurate status tracking for upcoming and unreleased media across all entertainment categories:
 - **Distinct Status Badges**:
   - Prevents unreleased media from being ambiguously labeled as "Airing" or "Publishing".
-  - Displays **"NYA"** (Not Yet Aired) for Anime and TV Show episodes and upcoming Movies, **"UNRELEASED"** for upcoming Video Games, and **"NYP"** (Not Yet Published) for Manga, Manhwa, Light Novels, and Books.
+  - Displays **"NYA"** (Not Yet Aired) for Anime and TV Show episodes and upcoming Movies, **"UNRELEASED"** for upcoming Video Games and Music, and **"NYP"** (Not Yet Published) for Manga, Manhwa, Light Novels, and Books.
 - **Universal Release Countdowns & Schedule Banners**:
-  - For unreleased titles across **TV Shows**, **Video Games**, **Movies**, **Light Novels**, **Manga**, and **Manhwa**, automatically calculates and displays the release/premiere/publication date and remaining countdown (e.g. `Nov 15, 2027 • In 358d`) directly on library cards and in detail views, matching the real-time countdown banner used for Anime broadcasts.
+  - For unreleased titles across **TV Shows**, **Video Games**, **Movies**, **Music**, **Light Novels**, **Manga**, and **Manhwa**, automatically calculates and displays the release/premiere/publication date and remaining countdown (e.g. `Nov 15, 2027 • In 358d`) directly on library cards and in detail views, matching the real-time countdown banner used for Anime broadcasts.
 - **Advanced Airing Status Filter**:
-  - Filter your library with dedicated 4-mode toggles in the Advanced Filter Sheet:
-    1. **All**: Shows all entries.
-    2. **Airing / Publishing**: Shows currently active, ongoing broadcasts and releases.
-    3. **NYA / NYP**: Isolates upcoming titles that have not yet started broadcasting or publishing.
-    4. **Finished**: Shows completed releases.
+  - A category-aware toggle under **Advanced Filters → Extra Options** cycles through these states with each tap:
+    - **Anime & TV Shows** (*Airing / Not Yet Aired*): Off → Only Airing → Only Not Yet Aired → Finished.
+    - **Manga, Manhwa & Books** (*Publishing / Not Yet Published*): Off → Only Publishing → Only Not Yet Published → Finished.
+    - **Movies, Games & Music** (*Unreleased / Released*): Off → Only Unreleased → Only Released.
+    - **All categories** (*Ongoing / Unreleased*): Off → Only Ongoing → Only Unreleased → Finished.
 
 ### 🎮 Video Games & Interactive Media Tracking
 Comprehensive video game tracking with dedicated progress modes, platform icons, rich metadata, and advanced discovery:
@@ -166,7 +167,7 @@ Comprehensive video game tracking with dedicated progress modes, platform icons,
   - Smart duration formatting automatically scales very large playtimes and averages into readable human units (days, weeks, months, or years) without compressing UI stepper buttons.
 - **IGDB, RAWG & SteamGridDB Metadata Integration**:
   - Search, link, and synchronize game details, release dates, platforms, genres, IGDB/RAWG external critic ratings, community completion times, and SteamGridDB cover/banner artwork.
-  - **Studio & Publisher Auto-Enrichment**: Embeds developer (`Studio: ...`) and publisher (`Publisher: ...`) directly into game descriptions, displays genre `#tags` and metadata cards in search preview sheets, and displays platform badges in related game preview sheets.
+  - **Developer & Publisher Auto-Enrichment**: Fills the **Developer** (creator) field from IGDB/RAWG, embeds developer (`Studio: ...`) and publisher (`Publisher: ...`) into game descriptions, displays genre `#tags` and metadata cards in search preview sheets, and displays platform badges in related game preview sheets.
 - **Dedicated External Games Sync Job**:
   - Full batch metadata synchronization in **Settings $\rightarrow$ External Sync Jobs** with status indicator, live progress bar, current game title, and cancel support.
 - **Automated "Resolve IDs" for Video Games**:
@@ -177,11 +178,11 @@ Dedicated music library tracking with keyless metadata discovery, sibling album 
 - **Music Discovery (`Top Charts`, `By Genre`, `By Year`)**:
   - Browse trending charts or filter tracks by release year ranges, Original Languages, and 21 preset genres (`MusicTagRegistry`, from *Pop*, *Rock*, and *Hip-Hop / Rap* to *Anime OST*, *Video Game OST*, *J-Pop*, *K-Pop*, and *Ambient / Lo-Fi*), sorted by **Most Popular**, **Release Date**, or **Title (A–Z)**.
 - **Track, Artist & Album Metadata**:
-  - Tracks **Artist** attribution, **Album** name & ID, **Track & Disc numbers**, exact track length (`m:ss`), genres, release dates, listening dates (`My Listening Dates`), and relisten counts (**Listening**, **Completed**, **Plan to Listen**, **On Hold**, **Dropped**, **Relistened**).
+  - Tracks **Artist** attribution, **Album** name & ID, **Track #**, exact track length (`m:ss`), genres, release dates, listening dates (`My Listening Dates`), and relisten counts (**Listening**, **Completed**, **Plan to Listen**, **On Hold**, **Dropped**, **Relistened**).
 - **Automatic Related Album Tracks**:
   - Viewing any Music entity automatically loads the other tracks from the same album via **Apple Music / iTunes** or **MusicBrainz** release groups/releases, ordered by disc and track number in the **Related** section with rich track previews and one-tap library addition or linking.
 - **Unified Music "Open ▾" & Direct Spotify Deep-Linking**:
-  - Access *MusicBrainz 🎵*, *Apple Music 🍎*, *Spotify 🎧*, and *YouTube Music ▶️* from **Search & Discover**, **Add/Edit**, **Details**, and **Related** track sheets.
+  - Access *MusicBrainz*, *Apple Music*, *Spotify*, and *YouTube Music* from **Search & Discover**, **Add/Edit**, **Details**, and **Related** track sheets.
   - Dynamically resolves exact 22-character Spotify track IDs via MusicBrainz `url-rels`, **Odesli / Songlink** (`api.song.link`), and search fallback so Spotify opens straight to the song page (in the Spotify app via `spotify:track:<id>` or browser via `open.spotify.com/track/<id>`) rather than Spotify's empty mobile web landing page.
 - **Dedicated External Music Sync Job (`MusicSyncManager`)**:
   - Full batch sync under **Settings $\rightarrow$ External Sync Jobs** (as well as Home and Library multi-select) with **Fetch Missing**, **Re-fetch All**, live progress bar, **Cancel Sync**, `SyncForegroundService` background execution, and high-res album artwork caching via iTunes & Cover Art Archive.
@@ -202,7 +203,7 @@ Tailor the app's visual identity to your liking:
 ### 🔐 Profile Security & App Lock / Passkey
 - **Per-Profile PIN / Passkey Lock**: Set an optional passkey for any user profile.
 - Protect your personal libraries, reading/watching history, and adult content filters from unauthorized access.
-- Seamless unlock dialog with persistent local hashing.
+- Seamless unlock dialog. The 4-digit passkey is stored locally on the device (not hashed), so treat it as a casual privacy lock rather than strong security.
 
 ### 🔗 Related Media, Albums & Franchise Graph
 - When viewing entry details, LX Track List automatically catalogs and visualizes related media:
@@ -224,18 +225,18 @@ Track each medium with metrics tailored to its natural progression:
 ### 🌐 Multi-Source External DB & Cascading Sync
 LX Track List integrates with major metadata providers to enrich your library with covers, runtimes, episode counts, scores, and synopses:
 - **IGDB & RAWG (Video Games)**: Direct game search, platform identification, release dates, IGDB/RAWG critic scores, community average 100% completion times (`game_time_to_beats`), and high-resolution cover/grid artwork via SteamGridDB.
-- **Apple Music / iTunes, MusicBrainz & Cover Art Archive (Music)**: Keyless track/album search, cover art, release dates, track/disc numbering, genres, and album tracklists (`ITunesApiClient`, `MusicBrainzApiClient`, `MusicMetadataManager`).
+- **Apple Music / iTunes, MusicBrainz & Cover Art Archive (Music)**: Keyless track/album search, cover art, release dates, track numbering, genres, and album tracklists (`ITunesApiClient`, `MusicBrainzApiClient`, `MusicMetadataManager`).
 - **Dedicated External Games & Music Sync Jobs**: Full batch sync jobs under **Settings $\rightarrow$ External Sync Jobs** with status badge (`SYNCING`, `CONNECTED`, `ONLINE`), live progress bar, current title, pending/failed counts, and cancellation. Supports both **Fetch Missing** and **Re-fetch All**.
 - **MyAnimeList (Jikan API & AniList GraphQL)**: Fast, keyless search and metadata synchronization for Anime and Manga.
 - **Direct ID Hydration & Robust Sync**: Background and batch synchronization jobs prioritize authoritative direct ID queries (`fetchAnimeDetailsById`, `fetchMangaDetailsById`) via Jikan API v4 and official MyAnimeList OAuth, preventing sync job failures when titles have pre-existing MAL IDs.
 - **Official MyAnimeList (MAL) 2-Way Sync**: Built-in OAuth2 authentication allows opt-in, live bi-directional sync of progress, scores, and watch/read statuses directly to your MyAnimeList account.
 - **Foreground Sync Service (`SyncForegroundService`)**: Runs intensive batch sync jobs (MAL, TMDB, MangaDex, Books, Games, Music, and ID Resolution) as an Android Foreground Service with live progress notifications and battery optimization management.
 - **The Movie Database (TMDB)**: Direct search, seasonal discovery, high-resolution poster retrieval, release dates, runtimes, and season/episode breakdowns for Movies and TV Shows.
-  - **Studio & Publisher Metadata**: Automatically captures production companies (**Studio**) and networks (**Publisher**) into entry descriptions, formats search preview cards with metadata chips, and synchronizes across all update jobs.
+  - **Studio & Publisher Metadata**: Automatically captures production companies (**Studio**) and broadcasting networks (**Network**, the *Creator / Network* field on TV Shows) into entry descriptions, formats search preview cards with metadata chips, and synchronizes across all update jobs.
   - **ISP Block Bypass**: Built-in DNS-over-HTTPS (DoH via Cloudflare & Google DNS) and automatic fallback routing (`api.themoviedb.org` $\leftrightarrow$ `api.tmdb.org`) ensures uninterrupted connectivity even on restricted networks.
 - **MangaDex API**: Full native integration for Manga, Manhwa, and Manhua with direct UUID linking and alternate title matching.
 - **Light Novel AniList & MAL Accurate Mapping**: Specialized `AniListNovelApiClient` queries AniList GraphQL strictly for Light Novels (`format: NOVEL`) and resolves the official MyAnimeList manga ID (`idMal`), guaranteeing that clicking "Open in MAL" navigates directly to the authentic Light Novel entry.
-- **Intelligent Fallback Cascading**: For Manga & Manhwa, searches cascade seamlessly across **Jikan (MAL) $\rightarrow$ MangaDex $\rightarrow$ AniList $\rightarrow$ Kitsu** to discover and link obscure webtoons, manhwa, and scanlations that MyAnimeList does not index.
+- **Intelligent Fallback Cascading**: Sync jobs look up an entry by its stored ID first (MAL, AniList, MangaDex, or Kitsu). Without an ID, Manga title searches cascade **Jikan (MAL) $\rightarrow$ MangaDex $\rightarrow$ AniList $\rightarrow$ Kitsu**, while Manhwa searches start with **MangaDex $\rightarrow$ AniList $\rightarrow$ Kitsu** before trying MAL, to find webtoons and manhwa that MyAnimeList does not index.
 
 ### 🔍 Automated "Resolve IDs" Engine & Audit Reports
 Easily link unlinked entries, custom records, or Tachiyomi/Mihon imports to official databases:
@@ -270,17 +271,17 @@ Never worry about duplicate entries when restoring backups after names or IDs ch
   - **Set Category / Subcategory**: Bulk categorize your items.
   - **Batch DB Sync**: Bulk **Fetch Missing**, **Re-fetch All**, or **Resolve IDs** with background notifications.
   - **Delete**: Bulk removal with confirmation.
-- **10 Dynamic Sort Options**: Sort by Title (A-Z, Z-A), Score (Highest, Lowest), Progress (Highest, Lowest), Recently Updated, Most Re-watched / Replayed / Relistened, Most Time Watched / Played / Read, or Most Time To Watch / Play / Read (with category-adaptive dynamic labels).
-- **Granular Advanced Filters**: Filter simultaneously by Media Type, Status, Priority (Low, Medium, High), Airing Status (All, Airing/Publishing, NYA/NYP, Finished), Score, Custom Categories, **Game Platforms** (multi-select include/exclude for Games), and **Original Language** (native scripts and flag emojis for all media).
+- **10 Dynamic Sort Options**: Recently Updated, Title (A–Z / Z–A), Highest / Lowest Score, Highest / Lowest Progress, **Most Rewatched / Reread / Replayed / Relistened**, **Most Time Watched / Read / Played / Listened**, and **Most Time to Watch / Read / Play / Listen**. Labels adapt to the selected category; with no category selected they read *Most Repeated*, *Most Time Spent*, and *Most Time Remaining*.
+- **Granular Advanced Filters**: Combine Status, Score / Rating, Tags, **Game Platforms** (multi-select include/exclude for Games), and **Original Language** (native scripts and flag emojis) with the **Extra Options** toggles: release state (Airing / Publishing / Unreleased), Favorites, Rewatching / Rereading / Replaying / Relistening, External Tracking, and Valid External ID. Category chips above the list pick the media type or custom category.
 
 ### ✏️ Context-Aware External DB Sync Dialog
 - When manually editing an entry, the **Sync from External DB** dialog automatically adapts its source chips to the item's media type:
   - **Video Games**: Offers `IGDB` and `RAWG` (with SteamGridDB custom artwork).
-  - **Manga / Manhwa**: Offers `MAL`, `MangaDex`, and `AniList`.
-  - **Movies / TV Shows**: Offers `TMDB`, `IMDb`, and `Rotten Tomatoes`.
+  - **Manga**: Offers `MAL`, `MangaDex`, and `AniList`. **Manhwa**: Offers `MangaDex`, `AniList`, and `MAL`.
+  - **Movies / TV Shows**: Offers `TMDB` (IMDb and Rotten Tomatoes are available as **Open ▾** links only).
   - **Anime**: Offers `MAL`, `AniList`, and `TMDB`.
-  - **Books**: Offers `MAL` (for Light Novels), `MangaDex`, `Google Books`, and `Open Library`.
-  - **Music**: Offers `MusicBrainz` and `iTunes / Apple Music`.
+  - **Books & Light Novels**: Offers `Google Books`, `Open Library`, `AniList`, and `MAL`.
+  - **Music**: One combined `Apple Music / MusicBrainz` source.
 - Horizontally scrollable source pills with single-line enforcement prevent text wrapping.
 - Unified **"Open ▾"** button provides clean, one-tap access to IGDB, RAWG, SteamGridDB, TMDB, IMDb, Rotten Tomatoes, MAL, AniList, Kitsu, MusicBrainz, Apple Music, Spotify, and YouTube Music without cluttering the cards.
 - Expandable result cards display high-res cover art, full synopsis, broadcast schedule, release year, ratings, and genre tags.
@@ -320,7 +321,7 @@ Your data belongs to you. You can export or import your collection at any time:
   - `input/`: Drop backup files here for instant one-tap scanning and import.
   - `output/`: Full database JSON exports.
   - `data/`: Automated ID resolution audit reports (`ID_Resolution_Report_*.txt/json`).
-  - `backup/`: Automatic database snapshots.
+  - `backup/`: Automatic JSON snapshots of your library taken before each import (the 5 most recent are kept).
 - **Supported Import Formats**:
   - **MyAnimeList XML** (Supports both uncompressed `.xml` and compressed `.xml.gz` exports for anime and manga).
   - **Tachiyomi / Mihon Backups** (`.tachibk` / `.proto.gz`).
@@ -377,7 +378,7 @@ app/src/main/kotlin/com/lx/tracklist/
 │   │   ├── TmdbApiClient.kt        # TMDB API with DoH & ISP Block Bypass
 │   │   ├── TmdbDnsHelper.kt        # DNS-over-HTTPS resolver for restricted networks
 │   │   ├── TmdbSyncManager.kt      # Movie & TV metadata batch sync manager
-│   │   └── TachiyomiResolverManager.kt # Universal ID Resolution Engine (Anime, Books, Movies, Games)
+│   │   └── TachiyomiResolverManager.kt # Universal ID Resolution Engine (Anime, Manga, Manhwa, Books, Movies, TV Shows, Games; not Music)
 │   └── repository/        # MediaRepository (Single source of truth & deduplication)
 ├── ui/
 │   ├── components/        # Reusable Compose widgets (MediaCard, Drawers, Sheets, FilterChips)
@@ -450,6 +451,8 @@ app/src/main/kotlin/com/lx/tracklist/
    RAWG_API_KEY=your_rawg_api_key_here
    STEAMGRIDDB_API_KEY=your_steamgriddb_api_key_here
    ```
+   Every key is optional: blank values are ignored, and an environment variable with the same name is used when `.env` doesn't set it (useful for CI). `TMDB_API_KEY` (v3 key) is only a fallback when `TMDB_READ_ACCESS_TOKEN` is blank, and `JIKAN_BASE_URL` is only needed for a self-hosted Jikan instance. The `KEYSTORE_*` signing values below are **not** read from `.env`.
+
    *(Note: Jikan, AniList, MangaDex, Kitsu, Open Library, Apple Music / iTunes, MusicBrainz, Cover Art Archive, and Odesli work out-of-the-box without requiring any API keys. For **publicly distributed APK builds**, leave `.env` API secrets empty or pass `PUBLIC_RELEASE=true` / `-PPUBLIC_RELEASE=true` so secrets like `IGDB_CLIENT_SECRET` are not compiled into `BuildConfig`; end users can configure personal API keys directly in **Settings → External Sync Jobs → API Keys**).*
 
 3. **Release Signing Variables (`KEYSTORE_*`)**:
@@ -516,7 +519,7 @@ title,mediaType,status,score,currentEpisodes,totalEpisodes,currentChapters,total
 > **Supported CSV Columns**:
 > - `title` / `name` *(Required)*, `alternateTitle`
 > - `mediaType` / `category` (`ANIME`, `MANGA`, `MANHWA`, `MOVIE`, `SHOW`, `BOOK`, `GAME`, `MUSIC`), `customCategory`, `subCategory`
-> - `status` (`WATCHING`, `COMPLETED`, `PLAN_TO_WATCH`, `ON_HOLD`, `DROPPED`), `priority` (`LOW`, `MEDIUM`, `HIGH`), `isFavorite`
+> - `status` (`WATCHING`, `COMPLETED`, `PLAN_TO_WATCH`, `ON_HOLD`, `DROPPED`; category verbs such as `READING`, `PLAYING`, `LISTENING`, `PLAN_TO_READ` are accepted as aliases), `priority` (`LOW`, `MEDIUM`, `HIGH`), `isFavorite`
 > - `score` / `rating` (0–10), `externalScore`, `externalScoreSource`
 > - `progress` (routes by type: episodes / chapters / pages / game %)
 > - `currentEpisodes`, `totalEpisodes`, `totalSeasons`
@@ -652,7 +655,7 @@ When exporting your library from **Settings > Backup & Restore > Export**, the a
       "status": "COMPLETED",
       "score": 10,
       "gamePlatforms": "PC, Xbox, PS",
-      "gameTrackingUnit": "PERCENTAGE",
+      "trackingUnit": "PERCENTAGE",
       "gameProgressPercent": 100,
       "replayCount": 2,
       "isReplaying": false,

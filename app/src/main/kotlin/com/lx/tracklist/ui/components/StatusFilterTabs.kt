@@ -18,9 +18,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -33,13 +31,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.lx.tracklist.R
 import com.lx.tracklist.data.model.MediaStatus
 import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.data.model.SubCategory
 import com.lx.tracklist.ui.theme.LXBorder
-import com.lx.tracklist.ui.theme.LXPrimaryGreen
 import com.lx.tracklist.ui.theme.LXTextSecondary
 import com.lx.tracklist.ui.theme.ThemeManager
 import com.lx.tracklist.ui.theme.parseHexColor
@@ -235,8 +231,8 @@ private fun StatusTabItem(
                 contentDescription = null,
                 contentScale = ContentScale.FillBounds,
                 modifier = Modifier
-                    .height(8.dp)
-                    .width(52.dp)
+                    .height(ThemedTabIndicatorHeight)
+                    .width(ThemedTabIndicatorWidth)
             )
         } else if (ThemeManager.isSlimeTheme && isSelected) {
             Image(
@@ -244,8 +240,8 @@ private fun StatusTabItem(
                 contentDescription = null,
                 contentScale = ContentScale.FillBounds,
                 modifier = Modifier
-                    .height(6.dp)
-                    .width(52.dp)
+                    .height(ThemedTabIndicatorHeight)
+                    .width(ThemedTabIndicatorWidth)
             )
         } else if (ThemeManager.isGateTheme && isSelected) {
             Image(
@@ -253,8 +249,8 @@ private fun StatusTabItem(
                 contentDescription = null,
                 contentScale = ContentScale.FillBounds,
                 modifier = Modifier
-                    .height(4.dp)
-                    .width(52.dp)
+                    .height(ThemedTabIndicatorHeight)
+                    .width(ThemedTabIndicatorWidth)
             )
         } else if (ThemeManager.isSkyTheme && isSelected) {
             Image(
@@ -262,17 +258,27 @@ private fun StatusTabItem(
                 contentDescription = null,
                 contentScale = ContentScale.FillBounds,
                 modifier = Modifier
-                    .height(4.dp)
-                    .width(52.dp)
+                    .height(ThemedTabIndicatorHeight)
+                    .width(ThemedTabIndicatorWidth)
             )
         } else {
             Box(
                 modifier = Modifier
-                    .height(3.dp)
-                    .width(48.dp)
+                    .height(DefaultTabIndicatorHeight)
+                    .width(DefaultTabIndicatorWidth)
                     .clip(RoundedCornerShape(topStart = 2.dp, topEnd = 2.dp))
                     .background(if (isSelected) activeColor else Color.Transparent)
             )
         }
     }
 }
+
+/**
+ * Status-tab underline sizes (SIZ-08). Every special theme (Beyond/Slime/Gate/Sky) draws its
+ * art underline at one shared size; the default theme keeps the Material 3dp x 48dp underline
+ * (documented exception: plain bar, not image art).
+ */
+internal val ThemedTabIndicatorHeight = 6.dp
+internal val ThemedTabIndicatorWidth = 52.dp
+internal val DefaultTabIndicatorHeight = 3.dp
+internal val DefaultTabIndicatorWidth = 48.dp

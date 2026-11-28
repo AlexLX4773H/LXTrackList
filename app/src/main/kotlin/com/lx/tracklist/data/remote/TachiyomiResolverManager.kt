@@ -32,7 +32,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 import java.io.File
 import java.io.FileOutputStream
@@ -175,7 +174,7 @@ object TachiyomiResolverManager {
         if (subCat.contains("anime") || subCat.contains("animation")) return true
         val src = entry.externalSource?.lowercase(Locale.ROOT) ?: ""
         if (src == "mal" || src == "myanimelist" || src == "anilist" || src == "kitsu") return true
-        val desc = (entry.description ?: entry.notes)?.lowercase(Locale.ROOT) ?: ""
+        val desc = entry.description?.lowercase(Locale.ROOT) ?: ""
         if (desc.contains("anilist.co/anime") || desc.contains("myanimelist.net/anime")) return true
         return false
     }
@@ -863,7 +862,7 @@ object TachiyomiResolverManager {
         if (cleanMainNorm.isNotBlank()) seenNorm.add(cleanMainNorm)
 
         val combined = mutableListOf<String>()
-        (entry.getAlternateTitles() + extractAlternateTitlesFromDescription(entry.description ?: entry.notes)).forEach { raw ->
+        (entry.getAlternateTitles() + extractAlternateTitlesFromDescription(entry.description)).forEach { raw ->
             val clean = raw.trim()
             val norm = normalizeTitle(clean)
             if (clean.isNotBlank() && norm.isNotBlank() && seenNorm.add(norm)) {
@@ -1409,7 +1408,7 @@ object TachiyomiResolverManager {
                 airedEndDate = publishEpoch ?: entry.airedEndDate ?: entry.airedStartDate,
                 externalScore = pairedBookScore,
                 externalScoreSource = pairedBookScoreSrc,
-                description = if ((entry.description ?: entry.notes).isNullOrBlank() && !book.description.isNullOrBlank()) book.description else (entry.description ?: entry.notes),
+                description = if (entry.description.isNullOrBlank() && !book.description.isNullOrBlank()) book.description else entry.description,
                 tags = if (entry.tags.isNullOrBlank() && book.categories.isNotEmpty()) book.categories.joinToString(", ") else entry.tags,
                 originalLanguage = com.lx.tracklist.ui.search.OriginalLanguageRegistry.resolveFillIfBlank(entry.originalLanguage, book.language),
                 updatedAt = System.currentTimeMillis()
@@ -1608,7 +1607,7 @@ object TachiyomiResolverManager {
                 airedStartDate = game.releaseDateMillis ?: entry.airedStartDate,
                 externalScore = pairedGameScore,
                 externalScoreSource = pairedGameScoreSrc,
-                description = if ((entry.description ?: entry.notes).isNullOrBlank() && !game.summary.isNullOrBlank()) game.buildDescriptionWithMetadata() else (entry.description ?: entry.notes),
+                description = if (entry.description.isNullOrBlank() && !game.summary.isNullOrBlank()) game.buildDescriptionWithMetadata() else entry.description,
                 tags = if (entry.tags.isNullOrBlank() && game.genres.isNotEmpty()) game.genres.joinToString(", ") else entry.tags,
                 updatedAt = System.currentTimeMillis()
             )
@@ -1682,7 +1681,7 @@ object TachiyomiResolverManager {
             !it.isNullOrBlank() && (entry.externalSource?.contains("TACHIYOMI", ignoreCase = true) == true || it.startsWith("/"))
         }
         val tachiNoteMarker = if (originalTachiId != null) "[Tachiyomi ID: $originalTachiId]" else null
-        val curDesc = entry.description ?: entry.notes
+        val curDesc = entry.description
         val baseDesc = if (curDesc.isNullOrBlank() && !matchDetails.synopsis.isNullOrBlank()) matchDetails.synopsis else curDesc
         val finalDesc = if (tachiNoteMarker != null && baseDesc?.contains(tachiNoteMarker) != true) {
             if (baseDesc.isNullOrBlank()) tachiNoteMarker else "$baseDesc\n\n$tachiNoteMarker"
@@ -1832,7 +1831,7 @@ object TachiyomiResolverManager {
 
         // 2. Try AniList ID extracted from description / notes (instant single-call resolve)
         if (resolved == null) {
-            val notesAniListIds = extractAniListIdsFromDescription(entry.description ?: entry.notes, preferManga = true)
+            val notesAniListIds = extractAniListIdsFromDescription(entry.description, preferManga = true)
                 .filter { it != existingAniListId }
             if (notesAniListIds.isNotEmpty()) {
                 resolved = tryResolveFromAniListIds(notesAniListIds, isManga = true, evaluatedCandidateNames = evaluatedCandidateNames)
@@ -2054,7 +2053,7 @@ object TachiyomiResolverManager {
             externalScore = pairedTmdbScore,
             externalScoreSource = pairedTmdbScoreSrc,
             tags = if (entry.tags.isNullOrBlank() && !matchDetails.tags.isNullOrBlank()) matchDetails.tags else entry.tags,
-            description = if ((entry.description ?: entry.notes).isNullOrBlank() && !matchDetails.synopsis.isNullOrBlank()) matchDetails.buildDescriptionWithMetadata() else (entry.description ?: entry.notes),
+            description = if (entry.description.isNullOrBlank() && !matchDetails.synopsis.isNullOrBlank()) matchDetails.buildDescriptionWithMetadata() else entry.description,
             isAiring = matchDetails.isAiring ?: entry.isAiring,
             movieSeriesName = if (isMovie && !matchDetails.movieSeriesName.isNullOrBlank() && entry.movieSeriesName.isNullOrBlank()) matchDetails.movieSeriesName else entry.movieSeriesName,
             movieSeriesNumber = if (isMovie && (matchDetails.movieSeriesNumber ?: 0) > 0 && (entry.movieSeriesNumber ?: 0) <= 0) matchDetails.movieSeriesNumber else entry.movieSeriesNumber,
@@ -2147,7 +2146,7 @@ object TachiyomiResolverManager {
 
         // 2. Try AniList ID extracted from description (instant single-call resolve)
         if (resolved == null) {
-            val notesAniListIds = extractAniListIdsFromDescription(entry.description ?: entry.notes, preferManga = false)
+            val notesAniListIds = extractAniListIdsFromDescription(entry.description, preferManga = false)
                 .filter { it != existingAniListId }
             if (notesAniListIds.isNotEmpty()) {
                 resolved = tryResolveFromAniListIds(notesAniListIds, isManga = false, evaluatedCandidateNames = evaluatedCandidateNames)
@@ -2254,7 +2253,7 @@ object TachiyomiResolverManager {
             externalScore = pairedAnimeScore,
             externalScoreSource = pairedAnimeScoreSrc,
             tags = if (entry.tags.isNullOrBlank() && !matchDetails.tags.isNullOrBlank()) matchDetails.tags else entry.tags,
-            description = if ((entry.description ?: entry.notes).isNullOrBlank() && !matchDetails.synopsis.isNullOrBlank()) matchDetails.synopsis else (entry.description ?: entry.notes),
+            description = if (entry.description.isNullOrBlank() && !matchDetails.synopsis.isNullOrBlank()) matchDetails.synopsis else entry.description,
             isAiring = matchDetails.isAiring ?: entry.isAiring,
             originalLanguage = com.lx.tracklist.ui.search.OriginalLanguageRegistry.resolveFillIfBlank(entry.originalLanguage, matchDetails.originalLanguage),
             updatedAt = System.currentTimeMillis()

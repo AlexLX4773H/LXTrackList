@@ -6,7 +6,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.GameSeriesItem
-import com.lx.tracklist.data.model.GameSeriesItemStatus
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaStatus
 import com.lx.tracklist.data.model.MediaType
@@ -34,7 +33,6 @@ import com.lx.tracklist.data.repository.MediaRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -48,7 +46,6 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Calendar
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -326,11 +323,6 @@ class AddEditViewModel(
 
     fun updateTitle(value: String) = _uiState.update { it.copy(title = value) }
     fun updateCreator(value: String) = _uiState.update { it.copy(creator = value) }
-    fun updateMusicAlbumId(value: String?) = _uiState.update { it.copy(musicAlbumId = value) }
-    fun updateAlternateTitle(value: String) {
-        val split = value.split("\n").map { it.trim() }.filter { it.isNotBlank() }
-        _uiState.update { it.copy(alternateTitle = value, alternateTitles = split) }
-    }
     fun addAlternateTitle(value: String = "") {
         _uiState.update { it.copy(alternateTitles = it.alternateTitles + value) }
     }
@@ -356,7 +348,6 @@ class AddEditViewModel(
             }
         }
     }
-    fun updateMediaType(value: MediaType) = selectCategory(value, customCategory = null)
     fun updateCustomCategory(name: String?) = _uiState.update { it.copy(customCategory = name, subCategory = null) }
     fun selectCategory(mediaType: MediaType, customCategory: String? = null, context: Context? = null) {
         val defaultSource = getDefaultSourceForType(mediaType, context)
@@ -415,7 +406,6 @@ class AddEditViewModel(
     fun updateExternalSource(value: String) = _uiState.update { it.copy(externalSource = value) }
     fun updateDescription(value: String) = _uiState.update { it.copy(description = value) }
     fun updateUserComments(value: String) = _uiState.update { it.copy(userComments = value) }
-    fun updateNotes(value: String) = updateDescription(value)
     fun updateTags(value: String) = _uiState.update { it.copy(tags = value) }
     fun updateStartDate(value: Long?) = _uiState.update {
         it.copy(
@@ -996,8 +986,9 @@ class AddEditViewModel(
                         airedStartDate = releaseDate,
                         durationMinutes = fullDetails?.completionTimeMinutes ?: item.completionTimeMinutes ?: current.durationMinutes,
                         gamePlatforms = mergedPlatforms,
-                        isGameFranchise = false,
-                        gameSeriesEntries = emptyList()
+                        // DEAD-06: metadata sync never discards the user's franchise data
+                        isGameFranchise = current.isGameFranchise,
+                        gameSeriesEntries = current.gameSeriesEntries
                     )
                 }
                 val appliedLabel = resolveAppliedSourceDisplayName(item.externalSource, _syncState.value.selectedSource)

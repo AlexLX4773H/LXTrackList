@@ -1,6 +1,9 @@
 package com.lx.tracklist.ui.stats
 
 import com.lx.tracklist.util.DurationFormatter
+import com.lx.tracklist.ui.theme.isTabletLayout
+import com.lx.tracklist.ui.theme.lxCardBorderWidth
+import com.lx.tracklist.ui.theme.lxCardShape
 import com.lx.tracklist.util.formatCount
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -44,15 +47,12 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -72,13 +72,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.lx.tracklist.data.model.CustomCategory
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaStatus
@@ -99,7 +97,6 @@ import com.lx.tracklist.ui.theme.LXTextPrimary
 import com.lx.tracklist.ui.theme.LXTextSecondary
 import com.lx.tracklist.ui.theme.ThemeManager
 import com.lx.tracklist.ui.theme.parseHexColor
-import java.text.NumberFormat
 import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -111,8 +108,7 @@ fun StatsScreen(
     modifier: Modifier = Modifier
 ) {
     val state by viewModel.uiState.collectAsState()
-    val configuration = LocalConfiguration.current
-    val isTablet = configuration.screenWidthDp >= 600
+    val isTablet = isTabletLayout()
     var showScoreDistributionSheet by remember { mutableStateOf(false) }
     var scoreDistributionCategory by remember { mutableStateOf<String?>(null) }
     var showCategoryDistributionSheet by remember { mutableStateOf(false) }
@@ -249,8 +245,8 @@ fun StatsScreen(
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-                    border = BorderStroke(1.dp, LXBorder),
-                    shape = RoundedCornerShape(12.dp)
+                    border = BorderStroke(lxCardBorderWidth(), LXBorder),
+                    shape = lxCardShape()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
@@ -407,11 +403,11 @@ private fun CategoryBreakdownCard(
 ) {
     Card(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
+            .clip(lxCardShape())
             .clickable { onCategoryClick("ALL") },
         colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-        border = BorderStroke(1.dp, LXPrimaryGreen.copy(alpha = 0.5f)),
-        shape = RoundedCornerShape(12.dp)
+        border = BorderStroke(lxCardBorderWidth(), LXPrimaryGreen.copy(alpha = 0.5f)),
+        shape = lxCardShape()
     ) {
         Column(
             modifier = Modifier
@@ -531,8 +527,8 @@ private fun StatusBreakdownCard(state: StatsUiState, modifier: Modifier = Modifi
     Card(
         modifier = modifier,
         colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-        border = BorderStroke(1.dp, LXBorder),
-        shape = RoundedCornerShape(12.dp)
+        border = BorderStroke(lxCardBorderWidth(), LXBorder),
+        shape = lxCardShape()
     ) {
         Column(
             modifier = Modifier
@@ -598,13 +594,13 @@ private fun StatCard(
             .then(
                 if (onClick != null) {
                     Modifier
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(lxCardShape())
                         .clickable(onClick = onClick)
                 } else Modifier
             ),
         colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-        border = BorderStroke(1.dp, if (onClick != null) LXScoreGold.copy(alpha = 0.5f) else LXBorder),
-        shape = RoundedCornerShape(12.dp)
+        border = BorderStroke(lxCardBorderWidth(), if (onClick != null) LXScoreGold.copy(alpha = 0.5f) else LXBorder),
+        shape = lxCardShape()
     ) {
         Column(
             modifier = Modifier
@@ -657,8 +653,8 @@ fun MalCategoryStatsCard(
     Card(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
-        border = BorderStroke(1.dp, LXBorder),
-        shape = RoundedCornerShape(12.dp)
+        border = BorderStroke(lxCardBorderWidth(), LXBorder),
+        shape = lxCardShape()
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -956,8 +952,7 @@ private fun CategoryDistributionSheet(
     onDismiss: () -> Unit,
     onOpenScoreDistribution: (String) -> Unit
 ) {
-    val configuration = LocalConfiguration.current
-    val isTablet = configuration.screenWidthDp >= 600
+    val isTablet = isTabletLayout()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var selectedCategoryKey by remember { mutableStateOf(initialCategoryKey) }
 
@@ -1084,8 +1079,8 @@ private fun CategoryDistributionSheet(
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = LXSurfaceElevated),
-                    border = BorderStroke(1.dp, LXBorder),
-                    shape = RoundedCornerShape(12.dp)
+                    border = BorderStroke(lxCardBorderWidth(), LXBorder),
+                    shape = lxCardShape()
                 ) {
                     Column(
                         modifier = Modifier.padding(14.dp),
@@ -1262,8 +1257,7 @@ private fun ScoreDistributionSheet(
     initialCategory: String? = null,
     onDismiss: () -> Unit
 ) {
-    val configuration = LocalConfiguration.current
-    val isTablet = configuration.screenWidthDp >= 600
+    val isTablet = isTabletLayout()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     // Determine sensible initial category: passed category, else ANIME if entries exist, else ALL
@@ -1515,8 +1509,8 @@ private fun ScoreDistributionSheet(
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = LXSurfaceElevated),
-                    border = BorderStroke(1.dp, LXBorder),
-                    shape = RoundedCornerShape(12.dp)
+                    border = BorderStroke(lxCardBorderWidth(), LXBorder),
+                    shape = lxCardShape()
                 ) {
                     Column(
                         modifier = Modifier
@@ -1552,8 +1546,8 @@ private fun ScoreDistributionSheet(
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     colors = CardDefaults.cardColors(containerColor = LXSurfaceElevated),
-                    border = BorderStroke(1.dp, LXBorder),
-                    shape = RoundedCornerShape(12.dp)
+                    border = BorderStroke(lxCardBorderWidth(), LXBorder),
+                    shape = lxCardShape()
                 ) {
                     Column(
                         modifier = Modifier

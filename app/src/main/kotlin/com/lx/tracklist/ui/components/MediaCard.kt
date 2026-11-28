@@ -60,29 +60,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
 import com.lx.tracklist.R
 import com.lx.tracklist.data.model.CustomCategory
 import com.lx.tracklist.data.model.MediaEntry
-import com.lx.tracklist.data.model.MediaStatus
 import com.lx.tracklist.data.model.RelatedMediaItem
-import com.lx.tracklist.ui.theme.LXAiringBlue
-import com.lx.tracklist.ui.theme.LXBackgroundBlack
-import com.lx.tracklist.ui.theme.LXBorder
 import com.lx.tracklist.ui.theme.LXErrorRed
-import com.lx.tracklist.ui.theme.LXPrimaryGreen
-import com.lx.tracklist.ui.theme.LXProgressTrack
-import com.lx.tracklist.ui.theme.LXScoreGold
-import com.lx.tracklist.ui.theme.LXSurfaceBlack
-import com.lx.tracklist.ui.theme.LXSurfaceElevated
-import com.lx.tracklist.ui.theme.LXTextPrimary
-import com.lx.tracklist.ui.theme.LXTextSecondary
 import com.lx.tracklist.ui.theme.ThemeManager
 import com.lx.tracklist.ui.theme.parseHexColor
-import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
@@ -884,7 +870,7 @@ fun MediaCard(
                             Text(
                                 text = "🔗 ${correlatedRelated.size} Related:",
                                 color = colors.textSecondary,
-                                style = MaterialTheme.typography.labelSmall
+                                style = MaterialTheme.typography.caption
                             )
 
                             // Tracking pill
@@ -984,7 +970,7 @@ fun MediaCard(
                                                 Text(
                                                     text = relItem.releaseYear,
                                                     color = colors.textSecondary,
-                                                    style = MaterialTheme.typography.labelSmall
+                                                    style = MaterialTheme.typography.badge
                                                 )
                                             }
                                         }

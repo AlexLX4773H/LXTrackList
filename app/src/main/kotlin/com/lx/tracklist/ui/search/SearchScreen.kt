@@ -1,6 +1,8 @@
 package com.lx.tracklist.ui.search
 
 import com.lx.tracklist.ui.theme.badge
+import com.lx.tracklist.ui.theme.caption
+import com.lx.tracklist.ui.theme.isTabletLayout
 
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
@@ -63,14 +65,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -108,7 +105,6 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -122,7 +118,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.lx.tracklist.R
-import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaStatus
 import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.data.model.UserProfile
@@ -162,8 +157,7 @@ fun SearchScreen(
     onUserAvatarClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val configuration = LocalConfiguration.current
-    val isTablet = configuration.screenWidthDp >= 600
+    val isTablet = isTabletLayout()
     val state by viewModel.uiState.collectAsState()
     val context = LocalContext.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -273,25 +267,22 @@ fun SearchScreen(
                     )
                 },
                 actions = {
-                    val isDiscoverSupported = true
-                    if (isDiscoverSupported) {
-                        IconButton(
-                            onClick = { showDiscoverySheet = true }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Menu,
-                                    contentDescription = "Discovery Options",
-                                    tint = if (state.activeDiscoveryFilter != null) LXPrimaryGreen else LXTextPrimary
+                    IconButton(
+                        onClick = { showDiscoverySheet = true }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Menu,
+                                contentDescription = "Discovery Options",
+                                tint = if (state.activeDiscoveryFilter != null) LXPrimaryGreen else LXTextPrimary
+                            )
+                            if (state.activeDiscoveryFilter != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .align(Alignment.TopEnd)
+                                        .background(LXPrimaryGreen, CircleShape)
                                 )
-                                if (state.activeDiscoveryFilter != null) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .align(Alignment.TopEnd)
-                                            .background(LXPrimaryGreen, CircleShape)
-                                    )
-                                }
                             }
                         }
                     }
@@ -973,7 +964,7 @@ private fun SearchResultCard(
                 Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(
                         text = item.title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                         color = LXTextPrimary,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
@@ -993,7 +984,7 @@ private fun SearchResultCard(
                     formatSearchCardSubtitle(item)?.let { subtitleText ->
                         Text(
                             text = subtitleText,
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.caption,
                             color = LXTextSecondary,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis

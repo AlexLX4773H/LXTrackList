@@ -31,8 +31,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import java.text.SimpleDateFormat
-import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
 
 private data class BookSyncItemResult(
@@ -90,7 +88,7 @@ object BookSyncManager {
     ): Boolean {
         val extId = (entry.externalId ?: entry.foreignDatabaseId)?.trim()
         val missingCover = entry.coverImageUri.isNullOrBlank()
-        val missingDescription = (entry.description ?: entry.notes).isNullOrBlank()
+        val missingDescription = entry.description.isNullOrBlank()
         val missingTotalUnit = entry.totalPages <= 0 && entry.totalVolumes <= 0 && entry.totalChapters <= 0
         val missingCreator = entry.creator.isNullOrBlank()
         return SyncJobReadiness.evaluateNeedsSync(
@@ -581,7 +579,7 @@ object BookSyncManager {
             // 3. Fallback to ISBN / title ONLY when entry has no valid ID
             if (bookDetails == null && shouldAttemptBookTitleFallback(entry)) {
                 val isbnRegex = Regex("(?i)ISBN:\\s*([0-9Xx-]+)")
-                val isbn = (entry.description ?: entry.notes)?.let {
+                val isbn = entry.description?.let {
                     isbnRegex.find(it)?.groupValues?.get(1)?.replace("-", "")?.trim()
                 }
                 if (!isbn.isNullOrBlank()) {
@@ -750,7 +748,7 @@ object BookSyncManager {
             latest.tags
         }
 
-        val curDesc = latest.description ?: latest.notes
+        val curDesc = latest.description
         val descWithMeta = bookDetails.buildDescriptionWithMetadata()
         val newDescription = if ((curDesc.isNullOrBlank() || forceRefresh) && descWithMeta.isNotBlank() && descWithMeta != curDesc) {
             hasChanges = true

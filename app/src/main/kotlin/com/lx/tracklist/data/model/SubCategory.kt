@@ -14,7 +14,7 @@ data class SubCategory(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0L,
     val userId: Long = 0L,
-    val categoryKey: String, // e.g. "MANGA", "MANHWA", "ANIME", "SHOW", "MOVIE", "BOOK", or a custom category name like "Donghua"
+    val categoryKey: String, // a MediaType name ("ANIME", "MANGA", "MANHWA", "MOVIE", "SHOW", "BOOK", "GAME", "MUSIC") or a custom category name like "Donghua"
     val name: String,
     val colorHex: String = "#A7EF60",
     val createdAt: Long = System.currentTimeMillis()
