@@ -355,6 +355,7 @@ Your data belongs to you. You can export or import your collection at any time:
 - **Supported Import Formats**:
   - **MyAnimeList XML** (Supports both uncompressed `.xml` and compressed `.xml.gz` exports for anime and manga).
   - **Tachiyomi / Mihon Backups** (`.tachibk` / `.proto.gz`).
+  - **Jellyfin Server Backups** (`.zip` from Jellyfin's Backup feature). Pick one Jellyfin user and the libraries to import; watched / in-progress / unwatched become Completed / Watching / Plan to Watch.
   - **Generic CSV** (Standardized column structure).
   - **JSON** (Native full backup format).
 - **Export Formats**: Full database backup in human-readable JSON.

@@ -691,21 +691,23 @@ fun SettingsScreen(
                                 )
                             }
 
-                            TextButton(
-                                onClick = {
-                                    if (preview.selectedCategoryKeys.size == preview.categoryGroups.size) {
-                                        viewModel.deselectAllCategories()
-                                    } else {
-                                        viewModel.selectAllCategories()
-                                    }
-                                },
-                                enabled = !preview.isImporting
-                            ) {
-                                Text(
-                                    text = if (preview.selectedCategoryKeys.size == preview.categoryGroups.size) "Deselect All" else "Select All",
-                                    color = LXPrimaryGreen,
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold)
-                                )
+                            if (preview.jellyfin == null) {
+                                TextButton(
+                                    onClick = {
+                                        if (preview.selectedCategoryKeys.size == preview.categoryGroups.size) {
+                                            viewModel.deselectAllCategories()
+                                        } else {
+                                            viewModel.selectAllCategories()
+                                        }
+                                    },
+                                    enabled = !preview.isImporting
+                                ) {
+                                    Text(
+                                        text = if (preview.selectedCategoryKeys.size == preview.categoryGroups.size) "Deselect All" else "Select All",
+                                        color = LXPrimaryGreen,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                }
                             }
                         }
                     }
@@ -786,22 +788,35 @@ fun SettingsScreen(
                         }
                     }
 
-                    Text(
-                        text = "Choose types / categories to import:",
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = LXTextSecondary
-                    )
+                    val jellyfinPreview = preview.jellyfin
+                    if (jellyfinPreview != null) {
+                        // Jellyfin backup: one Jellyfin user + library checklist instead of the category list.
+                        JellyfinImportSection(
+                            jellyfin = jellyfinPreview,
+                            isEnabled = !preview.isImporting,
+                            onSelectUser = { viewModel.selectJellyfinUser(it) },
+                            onToggleLibrary = { viewModel.toggleJellyfinLibrary(it) },
+                            onSetAllLibraries = { viewModel.setAllJellyfinLibrariesSelected(it) },
+                            onKeepSubCategoriesChange = { viewModel.setKeepJellyfinLibrariesAsSubCategories(it) }
+                        )
+                    } else {
+                        Text(
+                            text = "Choose types / categories to import:",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = LXTextSecondary
+                        )
 
-                    // Categories list
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        preview.categoryGroups.forEach { group ->
-                            val isChecked = preview.selectedCategoryKeys.contains(group.key)
-                            CategoryGroupCard(
-                                group = group,
-                                isSelected = isChecked,
-                                isEnabled = !preview.isImporting,
-                                onToggle = { viewModel.toggleCategorySelection(group.key) }
-                            )
+                        // Categories list
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            preview.categoryGroups.forEach { group ->
+                                val isChecked = preview.selectedCategoryKeys.contains(group.key)
+                                CategoryGroupCard(
+                                    group = group,
+                                    isSelected = isChecked,
+                                    isEnabled = !preview.isImporting,
+                                    onToggle = { viewModel.toggleCategorySelection(group.key) }
+                                )
+                            }
                         }
                     }
                 }
