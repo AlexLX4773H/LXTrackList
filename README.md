@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.7.2-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-0.8.0-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -17,26 +17,46 @@
 
 ---
 
-## 🚀 What's New in v0.7.2
+## 🚀 What's New in v0.8.0
 
-- **🔄 Interactive Music Sync Job (`Settings → External Sync Jobs`)**:
-  - Replaced the static `Music Metadata & Services` info bar with a full **Music Sync** job card matching MAL, TMDB, MangaDex, Books, and Games sync jobs.
-  - Powered by `MusicSyncManager` with **Fetch Missing** (detects and populates missing covers, artist, album, album ID, track number, duration, release date, genres, language, and related tracks) and **Re-fetch All**, live progress bar, **Cancel Sync**, `SyncForegroundService` background execution, and dedicated progress/completion notifications.
-  - Routed batch Music syncing from **Home**, **Library multi-select**, and **Settings** through `MusicSyncManager` using Apple Music / iTunes & MusicBrainz (keeping iTunes and Apple Music external sources unified cleanly).
+v0.8.0 is a stability and polish release built from a full audit of v0.7.2 (201 fixes across every tab and category), plus a redesigned compact media card.
 
-- **💿 Related Album Tracks & Album Metadata Sync**:
-  - Opening any **Music** entity details view now automatically populates the **Related** section with the other tracks from the same album, ordered cleanly by **disc number** and **track number** across both **Apple Music / iTunes** and **MusicBrainz** release groups/releases.
-  - Enhanced `RelatedItemDetailSheet` and `MediaRepository.addRelatedItem` so sibling album tracks display full track previews (duration, artist, album, genre tags, cover art), resolve direct provider links via **Open ▾**, and add or link cleanly into your library without duplicate conflicts.
+- **🃏 Compact Media Cards (Home & Library)**:
+  - Cards are now only as tall as the cover: the title lines up with the top of the cover and the progress bar with its bottom.
+  - Favorite and ⋮ menu are small icons at the top right; progress text and badges sit just above the progress bar; the Related footer is slimmer.
+  - Consistent across every theme (Default, Clean Light, Crimson Dark, Slate Blue & Grey, Beyond, Gate, Sky, Slime).
 
-- **🎧 Direct Spotify Track Deep-Linking & Music "Open ▾" Menu**:
-  - Fixed opening **Spotify** links for Music entries both **before** adding to your library (in **Search & Discover** result cards/previews and **Add / Edit**) and **after** adding (in **Details** and **Related** sheets).
-  - Instead of opening `https://open.spotify.com/search/<query>` in mobile browsers (where Spotify's web SPA drops the search query onto the empty Browse screen), `ExternalLinkHelper` dynamically resolves the Spotify track ID via stored links, **MusicBrainz** URL relationships (`url-rels`), **Odesli / Songlink** cross-platform lookup (`api.song.link`), and a search fallback.
-  - Opens `spotify:track:<id>` directly in the Spotify Android app when installed (with `https://open.spotify.com/track/<id>` browser fallback), or falls back cleanly to `spotify:search:<query>` in the Spotify app, and finally to a Google `site:open.spotify.com/track` web search when the app isn't installed.
-  - Fixed `SearchResultItem.webUrl` for Music so provider links resolve to Apple Music / MusicBrainz rather than falling through to MyAnimeList, and added the Music **Open ▾** dropdown (*MusicBrainz*, *Apple Music*, *Spotify*, *YouTube Music*) directly onto Search result cards.
+- **🛡️ Data Safety & Security**:
+  - Fixed a passkey lock bypass from the lock screen, and the PIN keypad now scrolls on small screens.
+  - Editing an entry no longer wipes its created date, related items, broadcast schedule, or franchise data.
+  - Removed Room's destructive migration fallback. Database schema **v22** (`MIGRATION_21_22`) adds `lastMetadataSyncAt` and normalizes stored source names (e.g. `XBox` → `Xbox`) without touching your data.
+  - Deleting from a card now asks for confirmation, and deleting a custom category no longer hides its entries.
+  - **Scan & Merge Duplicates** no longer merges different works that share a title.
 
-- **🎵 Full Music Tracking & Discovery (`v0.7.0`–`v0.7.1`)**:
-  - Added end-to-end **Music** (`MediaType.MUSIC`) tracking with Artist, Album, Track #, duration (`m:ss`), listening dates, relisten counts, and keyless metadata/artwork search via **Apple Music / iTunes**, **MusicBrainz**, and **Cover Art Archive**.
-  - Added **Music Discovery** (`Top Charts`, `By Genre`, `By Year`) with **Most Popular**, **Release Date**, and **Title (A–Z)** sorting, 21 preset genres (`MusicTagRegistry`), and language filters.
+- **🔄 Sync Jobs & Sources**:
+  - Sync jobs no longer overwrite edits made while they run, and metadata-only updates no longer push to MyAnimeList.
+  - Correct IDs and sources are written everywhere (Light Novel MAL IDs, IGDB vs. RAWG IDs, AniList vs. MAL related IDs). **Resolve IDs** no longer sends Music through the manga resolver, and **Fetch Missing** no longer replaces valid covers.
+  - Shared job cards with honest readiness badges (Games no longer shows `ONLINE` without keys), last-run summaries, and a confirmation before **Re-fetch All**.
+  - In-app API key entry under **Settings → External Sync Jobs → API Keys** (TMDB, Google Books, IGDB, RAWG, SteamGridDB).
+
+- **📥 Import & Export**:
+  - CSV-imported entries can now be synced, minimal JSON files (like the samples below) import cleanly, and Tachiyomi / Mihon tracker statuses map correctly.
+  - Improved MAL XML import, CSV unit/column handling, type and status aliases, merge rules, and pre-import snapshots in `backup/`.
+
+- **🧩 Category Parity**:
+  - Custom categories have their own base media type instead of behaving like whichever category was opened last.
+  - One consistent Light Novel rule, a **Priority** (Low / Medium / High) selector in Add/Edit, and the **Open ▾** menu on the Detail screen for every category.
+  - Library platform, language, and airing filters fixed; hidden filters no longer silently empty the list.
+
+- **📊 Statistics**:
+  - Custom-category entries are no longer double-counted, **To Complete** excludes Dropped titles, and default episode lengths are Anime 24 min, TV Shows 45 min, Movies 100 min.
+  - Fixed a crash for custom categories named like a built-in type.
+
+- **✍️ Wording, Dialogs & Sizes**:
+  - Category-aware status labels (no more raw `Plan_to_watch`) and consistent naming (*TV Shows*, *On Hold*, *Reread*, *Xbox*).
+  - Unified dialog styling, a discard-changes prompt in Add/Edit, consistent typography and pill/chip sizes, and tablet layout breakpoints.
+
+- **🎵 Previously in v0.7.x**: Full **Music** tracking and discovery (Apple Music / iTunes, MusicBrainz, Cover Art Archive), related album tracks, the Music sync job, and direct Spotify track deep-linking. See the **Music & Album Tracking** section below.
 
 ---
 
@@ -336,7 +356,7 @@ Your data belongs to you. You can export or import your collection at any time:
 LX Track List features a modern, distraction-free user interface optimized for OLED screens:
 - **True Black Background (`#000000`)**: Maximizes battery efficiency and contrast.
 - **Electric Neon Accent (`#A7EF60`)**: Vibrant visual feedback for active tabs, progress bars, and action buttons (customizable to any color).
-- **Card-Based Entry Layout**: Clean cards presenting cover art, titles, date ranges, progress bars, and status badges.
+- **Compact Card Layout**: Cover-height cards with the title aligned to the top of the cover and the progress bar to its bottom, plus status badges and quick actions in a tight, scannable row.
 - **Edge-to-Edge Experience**: Full immersive Android edge-to-edge support with dynamic navigation bars.
 
 ---
