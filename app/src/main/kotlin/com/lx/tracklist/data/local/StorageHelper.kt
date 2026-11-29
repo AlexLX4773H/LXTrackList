@@ -333,17 +333,18 @@ object StorageHelper {
         }
     }
 
-    private fun isSupportedFormat(name: String): Boolean {
+    internal fun isSupportedFormat(name: String): Boolean {
         val lower = name.lowercase()
         return lower.endsWith(".xml") ||
                 lower.endsWith(".xml.gz") ||
                 lower.endsWith(".gz") ||
                 lower.endsWith(".csv") ||
                 lower.endsWith(".json") ||
-                lower.endsWith(".tachibk")
+                lower.endsWith(".tachibk") ||
+                lower.endsWith(".zip")
     }
 
-    private fun detectType(name: String): String {
+    internal fun detectType(name: String): String {
         val lower = name.lowercase()
         return when {
             lower.endsWith(".tachibk") || lower.endsWith(".proto.gz") -> "Tachiyomi (.tachibk)"
@@ -352,6 +353,7 @@ object StorageHelper {
             lower.endsWith(".csv") -> "CSV"
             lower.endsWith(".json") -> "JSON"
             lower.endsWith(".txt") || lower.endsWith(".md") -> "Report / Text"
+            lower.endsWith(".zip") -> "Jellyfin Backup (.zip)"
             else -> "Data"
         }
     }
