@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,9 +41,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -57,6 +56,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -262,10 +262,15 @@ fun MediaCard(
                         Spacer(modifier = Modifier.width(10.dp))
 
                         // Details Column
+                        // Min height = cover height + SpaceBetween: title sits flush with the
+                        // cover's top, progress bar flush with its bottom. Grows if content overflows.
                         Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(1.5.dp)
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = insets.thumbnailHeight),
+                            verticalArrangement = Arrangement.SpaceBetween
                         ) {
+                          Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             // Title and Actions
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -274,7 +279,15 @@ fun MediaCard(
                             ) {
                                 Text(
                                     text = entry.title,
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                    // Trim leading above the first / below the last line so the
+                                    // title sits flush with the cover top and wastes no height.
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                        .copy(
+                                            lineHeightStyle = LineHeightStyle(
+                                                alignment = LineHeightStyle.Alignment.Center,
+                                                trim = LineHeightStyle.Trim.Both
+                                            )
+                                        ),
                                     color = colors.textPrimary,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -282,12 +295,7 @@ fun MediaCard(
                                 )
 
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    IconButton(
-                                        onClick = onToggleFavorite,
-                                        modifier = Modifier
-                                            .minimumInteractiveComponentSize()
-                                            .size(24.dp)
-                                    ) {
+                                    CardIconButton(onClick = onToggleFavorite) {
                                         if (isBeyond) {
                                             Image(
                                                 painter = painterResource(if (entry.isFavorite) R.drawable.theme_beyond_icon_heart_active else R.drawable.theme_beyond_icon_favorite),
@@ -323,12 +331,7 @@ fun MediaCard(
                                     }
 
                                     Box {
-                                        IconButton(
-                                            onClick = { showMenu = true },
-                                            modifier = Modifier
-                                                .minimumInteractiveComponentSize()
-                                                .size(24.dp)
-                                        ) {
+                                        CardIconButton(onClick = { showMenu = true }) {
                                             if (isBeyond) {
                                                 Image(
                                                     painter = painterResource(R.drawable.theme_beyond_icon_more),
@@ -419,9 +422,13 @@ fun MediaCard(
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(vertical = 0.dp)
                             )
+                          }
 
-                            Spacer(modifier = Modifier.height(1.dp))
-
+                          // Bottom group: progress info/badges + airing strip + progress bar
+                          Column(
+                              modifier = Modifier.padding(top = 2.dp),
+                              verticalArrangement = Arrangement.spacedBy(2.dp)
+                          ) {
                             // Progress info & Badges
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
@@ -598,7 +605,6 @@ fun MediaCard(
                             if (shouldShowAiringSchedule) {
                                 val airingCardText = entry.formatAiringCardText()
                                 if (!airingCardText.isNullOrBlank()) {
-                                    Spacer(modifier = Modifier.height(2.dp))
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         modifier = Modifier
@@ -624,12 +630,10 @@ fun MediaCard(
                                 }
                             }
 
-                            Spacer(modifier = Modifier.height(2.dp))
-
-                            // Progress bar + Quick Increment button
+                            // Progress bar + Quick Increment button (bottom-aligned to the cover)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalAlignment = Alignment.Bottom
                             ) {
                                 if (isBeyond) {
                                     Box(
@@ -757,7 +761,6 @@ fun MediaCard(
                                 if (isBeyond) {
                                     Box(
                                         modifier = Modifier
-                                            .minimumInteractiveComponentSize()
                                             .size(24.dp)
                                             .clickable(onClick = onIncrement),
                                         contentAlignment = Alignment.Center
@@ -771,7 +774,6 @@ fun MediaCard(
                                 } else if (isSlime) {
                                     Box(
                                         modifier = Modifier
-                                            .minimumInteractiveComponentSize()
                                             .size(24.dp)
                                             .clickable(onClick = onIncrement),
                                         contentAlignment = Alignment.Center
@@ -785,7 +787,6 @@ fun MediaCard(
                                 } else if (isSky) {
                                     Box(
                                         modifier = Modifier
-                                            .minimumInteractiveComponentSize()
                                             .size(24.dp)
                                             .clickable(onClick = onIncrement),
                                         contentAlignment = Alignment.Center
@@ -800,7 +801,6 @@ fun MediaCard(
                                     // Gate theme quick progress "+1" action matching Gate's angular gold-framed style (PAR-17)
                                     Box(
                                         modifier = Modifier
-                                            .minimumInteractiveComponentSize()
                                             .size(22.dp)
                                             .clip(RoundedCornerShape(4.dp))
                                             .background(colors.primary.copy(alpha = 0.16f))
@@ -818,7 +818,6 @@ fun MediaCard(
                                 } else {
                                     Box(
                                         modifier = Modifier
-                                            .minimumInteractiveComponentSize()
                                             .size(22.dp)
                                             .clip(CircleShape)
                                             .background(colors.primary.copy(alpha = 0.15f))
@@ -835,6 +834,7 @@ fun MediaCard(
                                     }
                                 }
                             }
+                          }
                         }
                     }
 
@@ -859,7 +859,7 @@ fun MediaCard(
                             .clip(RoundedCornerShape(bottomStart = insets.innerCornerRadius, bottomEnd = insets.innerCornerRadius))
                             .background(colors.surfaceVariant.copy(alpha = 0.85f))
                             .clickable { isRelatedExpanded = !isRelatedExpanded }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -1045,6 +1045,28 @@ fun MediaCard(
         }
     }
 }
+}
+
+/**
+ * Compact icon button for card actions. Unlike M3 IconButton it does not reserve a
+ * 48dp layout slot; Compose hit-testing still expands the touch area for small targets.
+ */
+@Composable
+private fun CardIconButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    size: Dp = 22.dp,
+    content: @Composable () -> Unit
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        content()
+    }
 }
 
 @Composable
