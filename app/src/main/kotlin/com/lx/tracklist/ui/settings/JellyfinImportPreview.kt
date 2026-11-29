@@ -91,6 +91,12 @@ fun formatJellyfinVersion(serverVersion: String?): String? {
 
 fun formatWatchedItems(count: Int): String = if (count == 1) "1 watched item" else "$count watched items"
 
+/** Line shown under a library's name: "→ Anime · 72 · 2 completed · 2 watching", or "Not supported". */
+fun formatJellyfinLibraryDetail(row: JellyfinLibraryRow): String {
+    val target = row.library.targetType?.displayName ?: return formatJellyfinLibrarySummary(row)
+    return "→ $target · ${formatJellyfinLibrarySummary(row)}"
+}
+
 fun formatJellyfinLibrarySummary(row: JellyfinLibraryRow): String {
     if (!row.isSupported) return "Not supported"
     val parts = mutableListOf(row.count.toString())

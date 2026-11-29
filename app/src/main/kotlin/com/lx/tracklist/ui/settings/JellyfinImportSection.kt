@@ -283,22 +283,14 @@ private fun JellyfinLibraryRowItem(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
-            val target = row.library.targetType?.displayName
-            if (target != null) {
-                Text(
-                    text = "→ $target",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = LXTextSecondary,
-                    maxLines = 1
-                )
-            }
+            // Category and counts sit under the name so they never squeeze it into a narrow column.
+            Text(
+                text = formatJellyfinLibraryDetail(row),
+                style = MaterialTheme.typography.labelMedium,
+                color = LXTextSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-            text = formatJellyfinLibrarySummary(row),
-            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
-            color = LXTextSecondary,
-            maxLines = 2
-        )
     }
 }

@@ -28,10 +28,12 @@ class JellyfinImportSectionSourceTest {
             "Jellyfin user",
             "Keep library names as sub-categories",
             "lxCardShape()",
-            "formatJellyfinLibrarySummary(",
+            "formatJellyfinLibraryDetail(",
             "formatWatchedItems(",
             "formatJellyfinVersion("
         ).forEach { assertTrue("missing $it", src.contains(it)) }
+        // Counts live on the line under the name; a trailing count column squeezed long names to one letter per line.
+        assertFalse(src.contains("text = formatJellyfinLibrarySummary(row)"))
         assertFalse(Regex("""shape\s*=\s*RoundedCornerShape\(\d+\.dp\)""").containsMatchIn(src))
         assertFalse(Regex("""Color\(0x""").containsMatchIn(src))
         assertFalse(Regex("""fontSize\s*=\s*\d""").containsMatchIn(src))

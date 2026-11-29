@@ -63,4 +63,12 @@ class JellyfinImportPreviewTest {
             formatJellyfinLibrarySummary(JellyfinLibraryRow(lib.copy(targetType = null), 0, 0, 0))
         )
     }
+
+    @Test
+    fun `library detail line carries target category and counts under the name`() {
+        val lib = JellyfinLibrary("x", "Anime 1", "tvshows", MediaType.ANIME, emptySet())
+        assertEquals("→ Anime · 72 · 2 completed · 2 watching", formatJellyfinLibraryDetail(JellyfinLibraryRow(lib, 72, 2, 2)))
+        assertEquals("→ Anime · 33", formatJellyfinLibraryDetail(JellyfinLibraryRow(lib, 33, 0, 0)))
+        assertEquals("Not supported", formatJellyfinLibraryDetail(JellyfinLibraryRow(lib.copy(targetType = null), 0, 0, 0)))
+    }
 }

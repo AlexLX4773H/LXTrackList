@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.8.1-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-0.8.2-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -17,7 +17,23 @@
 
 ---
 
-## 🚀 What's New in v0.8.1
+## 🚀 What's New in v0.8.2
+
+v0.8.2 adds importing from **Jellyfin server backups**.
+
+- **📺 Jellyfin Backup Import**: Settings → Import now accepts the `.zip` made by Jellyfin's Backup feature (from the file picker or the `input/` folder).
+  - **Pick one Jellyfin user**: their watch history sets each entry's status. Played → **Completed**, partly watched → **Watching**, unwatched → **Plan to Watch**. Episode progress, resume position, watch dates and favorites carry over too.
+  - **Pick which libraries to import**, the same way you pick categories for a Tachiyomi backup. Each library shows where it will land and its counts, e.g. `Anime 1 → Anime · 72 · 2 completed · 2 watching`.
+  - **Where entries land**: Movie libraries go to **Movies**, music libraries to **Music** (one entry per song), and TV libraries to **Anime** (when they use AniDB / Shokofin IDs or "anime" is in the library's name) or **TV Shows**. Movies and TV shows keep their TMDB ID, so the TMDB sync job can fill in covers and details.
+  - **Optional**: keep library names as sub-categories.
+- **🔀 Safer Merging**:
+  - A Merge import no longer changes a status you already have in LX unless the imported history is newer.
+  - Different songs that share a title (e.g. "Intro" on two albums) are no longer merged into one entry, for every import format.
+- **💾 Large Backups**: Zip files are read without loading them fully into memory, so backups that include metadata or trickplay images don't crash the app. **Import all input files** skips Jellyfin backups with a note, since each one needs a user and libraries chosen.
+
+---
+
+## 📦 v0.8.1 Release Notes
 
 v0.8.1 is a small follow-up that refines the compact media cards introduced in v0.8.0.
 
@@ -380,7 +396,7 @@ The project follows modern Android architecture best practices (MVVM + Repositor
 app/src/main/kotlin/com/lx/tracklist/
 ├── data/
 │   ├── exporter/          # JSON data exporter
-│   ├── importer/          # MAL XML, Tachiyomi, CSV, and JSON parsers
+│   ├── importer/          # MAL XML, Tachiyomi, Jellyfin backup, CSV, and JSON parsers
 │   ├── local/             # Room Database, DAOs, TypeConverters, Cover Cache, StorageHelper
 │   ├── model/             # MediaEntry, UserProfile, CustomCategory, Enums
 │   ├── remote/            # Jikan, TMDB, MangaDex, AniList, Kitsu, Books, IGDB, RAWG, Music, MAL OAuth clients
