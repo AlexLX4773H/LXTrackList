@@ -917,6 +917,33 @@ data class MediaEntry(
             ?: emptyList()
     }
 
+    /**
+     * Every credited name: [creator] plus the values of the labelled credit lines that sync
+     * writes into [description] ("Developer: A, B", "Publisher: C", "Author: X • Artist: Y").
+     * Synopsis text and non-credit lines such as ISBN or page counts are ignored.
+     */
+    fun getCreditNames(): List<String> {
+        val fromDescription = description.orEmpty()
+            .lineSequence()
+            .flatMap { line -> line.split(" • ").asSequence() }
+            .mapNotNull { segment -> CREDIT_LINE_REGEX.matchEntire(segment.trim())?.groupValues?.get(1)?.trim() }
+            .filter { it.isNotBlank() }
+            .toList()
+        return (listOfNotNull(creator?.trim()?.takeIf { it.isNotBlank() }) + fromDescription)
+            .distinctBy { it.lowercase() }
+    }
+
+    /**
+     * Shared Library / Home search rule: [query] (already trimmed, non-blank) appears in the
+     * title, an alternate title, tags, album / series name, or any credited name.
+     */
+    fun matchesSearchQuery(query: String): Boolean =
+        title.contains(query, ignoreCase = true) ||
+            getAlternateTitles().any { it.contains(query, ignoreCase = true) } ||
+            (tags?.contains(query, ignoreCase = true) == true) ||
+            (movieSeriesName?.contains(query, ignoreCase = true) == true) ||
+            getCreditNames().any { it.contains(query, ignoreCase = true) }
+
     fun getTagList(): List<String> {
         return tags
             ?.split(",")
@@ -1132,6 +1159,13 @@ data class MediaEntry(
     }
 
     companion object {
+        /** A "Label: names" credit line in a synced description; group 1 holds the names. */
+        private val CREDIT_LINE_REGEX = Regex(
+            "^(?:Studio\\s*/\\s*(?:Developer|Publisher)|Authors?|Artists?|Developers?|Publishers?|Studios?|" +
+                "Directors?|Networks?|Broadcasters?|Production|Creators?|Illustrators?|Writers?|Composers?)\\s*:\\s*(.+)$",
+            RegexOption.IGNORE_CASE
+        )
+
         /** One external-score number format everywhere (DEAD-04): "9", "8.2", "9.31". */
         fun formatScoreNumber(score: Float): String =
             if (score % 1.0f == 0.0f) score.toInt().toString()

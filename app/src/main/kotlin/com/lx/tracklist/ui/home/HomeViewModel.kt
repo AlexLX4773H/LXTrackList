@@ -238,16 +238,7 @@ class HomeViewModel(private val repository: MediaRepository) : ViewModel() {
         }
 
         // 5. Query filtering on category entries
-        val queryFiltered = if (filter.query.isNotBlank()) {
-            categoryEntries.filter {
-                it.title.contains(filter.query, ignoreCase = true) ||
-                        it.getAlternateTitles().any { alt -> alt.contains(filter.query, ignoreCase = true) } ||
-                        (it.tags?.contains(filter.query, ignoreCase = true) == true) ||
-                        (it.subCategory?.contains(filter.query, ignoreCase = true) == true)
-            }
-        } else {
-            categoryEntries
-        }
+        val queryFiltered = filterHomeEntriesByQuery(categoryEntries, filter.query)
 
         // 6. Sort all category entries
         val sortedCategoryEntries = when (filter.sort) {
@@ -474,13 +465,7 @@ class HomeViewModel(private val repository: MediaRepository) : ViewModel() {
     }
 
     fun startRefresh(context: Context, scope: HomeRefreshScope, forceRefresh: Boolean) {
-        val currentState = uiState.value
-        val targetEntries: List<MediaEntry> = when (scope) {
-            HomeRefreshScope.CURRENT_VIEW -> currentState.entries
-            HomeRefreshScope.AIRING_ONLY -> currentState.categoryEntries.filter { it.isAiring }
-            HomeRefreshScope.CURRENT_CATEGORY -> currentState.categoryEntries
-            HomeRefreshScope.ALL_CATEGORIES -> currentState.allUserEntries
-        }
+        val targetEntries = resolveHomeRefreshTargets(uiState.value, scope)
 
         if (targetEntries.isEmpty()) return
 
@@ -554,6 +539,31 @@ class HomeViewModel(private val repository: MediaRepository) : ViewModel() {
         }
     }
 }
+
+/**
+ * Applies the Home search box [query] to [entries] using the Library search rule
+ * ([MediaEntry.matchesSearchQuery]) plus the entry's subcategory name.
+ */
+internal fun filterHomeEntriesByQuery(entries: List<MediaEntry>, query: String): List<MediaEntry> {
+    val trimmed = query.trim()
+    if (trimmed.isEmpty()) return entries
+    return entries.filter {
+        it.matchesSearchQuery(trimmed) ||
+            (it.subCategory?.contains(trimmed, ignoreCase = true) == true)
+    }
+}
+
+/**
+ * Entries a Home refresh of [scope] targets. The ongoing (Airing / Publishing) option is
+ * scoped to the current tab or subcategory ([HomeUiState.entries]), not the whole category.
+ */
+internal fun resolveHomeRefreshTargets(state: HomeUiState, scope: HomeRefreshScope): List<MediaEntry> =
+    when (scope) {
+        HomeRefreshScope.CURRENT_VIEW -> state.entries
+        HomeRefreshScope.AIRING_ONLY -> state.entries.filter { it.isAiring }
+        HomeRefreshScope.CURRENT_CATEGORY -> state.categoryEntries
+        HomeRefreshScope.ALL_CATEGORIES -> state.allUserEntries
+    }
 
 /**
  * Combines saved DB subcategories with entry-derived subcategory tabs for [activeKey].

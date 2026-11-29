@@ -29,6 +29,7 @@ import com.lx.tracklist.data.remote.KitsuApiClient
 import com.lx.tracklist.data.remote.MangaDexApiClient
 import com.lx.tracklist.data.remote.MusicMetadataManager
 import com.lx.tracklist.data.remote.OpenLibraryApiClient
+import com.lx.tracklist.data.remote.SyncJobReadiness
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -481,14 +482,26 @@ class MediaRepository(
      * Persists metadata-only changes (e.g. background sync, ID resolution, detail refresh)
      * without triggering a MAL push.
      */
-    suspend fun updateMetadataOnly(entry: MediaEntry) {
-        val effectiveEntry = if (entry.userId <= 0L) {
-            val existing = dao.getEntryByIdSync(entry.id)
+    /**
+     * Persists a metadata refresh. When the refreshed data matches the stored row (ignoring
+     * sync housekeeping timestamps), the stored [MediaEntry.updatedAt] is kept so the entry
+     * does not jump to the top of "Recently updated" without a real change.
+     *
+     * @return true when at least one metadata field changed.
+     */
+    suspend fun updateMetadataOnly(entry: MediaEntry): Boolean {
+        val existing = dao.getEntryByIdSync(entry.id)
+        val withUser = if (entry.userId <= 0L) {
             entry.copy(userId = existing?.userId ?: _activeUser.value.id)
         } else {
             entry
         }
-        dao.update(effectiveEntry)
+        val changed = existing == null || SyncJobReadiness.hasMetadataChanges(existing, withUser)
+        val effectiveEntry = if (existing != null && !changed) withUser.copy(updatedAt = existing.updatedAt) else withUser
+        if (effectiveEntry != existing) {
+            dao.update(effectiveEntry)
+        }
+        return changed
     }
 
     suspend fun update(entry: MediaEntry) {

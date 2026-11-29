@@ -508,13 +508,7 @@ internal fun filterLibraryEntries(
 
     val trimmedQuery = filter.query.trim()
     if (trimmedQuery.isNotEmpty()) {
-        list = list.filter {
-            it.title.contains(trimmedQuery, ignoreCase = true) ||
-                it.getAlternateTitles().any { alt -> alt.contains(trimmedQuery, ignoreCase = true) } ||
-                (it.tags?.contains(trimmedQuery, ignoreCase = true) == true) ||
-                (it.creator?.contains(trimmedQuery, ignoreCase = true) == true) ||
-                (it.movieSeriesName?.contains(trimmedQuery, ignoreCase = true) == true)
-        }
+        list = list.filter { it.matchesSearchQuery(trimmedQuery) }
     }
 
     return list

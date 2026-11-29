@@ -731,8 +731,8 @@ class DetailViewModel(
                             alternateTitle = capAlternateTitles(mergedAlts).joinToString("\n").takeIf { it.isNotBlank() } ?: latest.alternateTitle,
                             updatedAt = now
                         )
-                        repository.updateMetadataOnly(updated)
-                        _metadataRefreshMessage.value = "Metadata refreshed from ${match.externalSource} (${match.title})"
+                        val changed = repository.updateMetadataOnly(updated)
+                        _metadataRefreshMessage.value = detailRefreshResultMessage(changed, "${match.externalSource} (${match.title})")
                         loadRelatedEntries(updated, context, force = true)
                         return@launch
                     } else {
@@ -815,8 +815,8 @@ class DetailViewModel(
                             relatedEntriesJson = com.google.gson.Gson().toJson(filteredGameRelated),
                             updatedAt = now
                         )
-                        repository.updateMetadataOnly(updated)
-                        _metadataRefreshMessage.value = "Metadata refreshed from ${details.externalSource} (${details.title})"
+                        val changed = repository.updateMetadataOnly(updated)
+                        _metadataRefreshMessage.value = detailRefreshResultMessage(changed, "${details.externalSource} (${details.title})")
                         applyRefreshedRelatedItems(updated, filteredGameRelated)
                         recordGameCompletionChecked(updated.id)
                         return@launch
@@ -957,8 +957,8 @@ class DetailViewModel(
                             relatedEntriesJson = filteredBookRelated?.let { com.google.gson.Gson().toJson(it) },
                             updatedAt = now
                         )
-                        repository.updateMetadataOnly(updated)
-                        _metadataRefreshMessage.value = "Metadata refreshed from ${bookDetails.sourceProvider} (${bookDetails.title})"
+                        val changed = repository.updateMetadataOnly(updated)
+                        _metadataRefreshMessage.value = detailRefreshResultMessage(changed, "${bookDetails.sourceProvider} (${bookDetails.title})")
                         if (shouldSkipRelatedFetchAfterRefresh(updated, filteredBookRelated)) {
                             applyRefreshedRelatedItems(updated, filteredBookRelated.orEmpty())
                         } else {
@@ -1118,8 +1118,8 @@ class DetailViewModel(
                                 originalLanguage = com.lx.tracklist.ui.search.OriginalLanguageRegistry.resolveFillIfBlank(latest.originalLanguage, details.originalLanguage),
                                 updatedAt = now
                             )
-                            repository.updateMetadataOnly(updated)
-                            _metadataRefreshMessage.value = "Metadata refreshed from ${finalExtSource ?: "TMDB"} (TMDB #${details.tmdbId})"
+                            val changed = repository.updateMetadataOnly(updated)
+                            _metadataRefreshMessage.value = detailRefreshResultMessage(changed, "${finalExtSource ?: "TMDB"} (TMDB #${details.tmdbId})")
                             if (skipTmdbAfterRefresh) {
                                 applyRefreshedRelatedItems(updated, filteredTmdbRelated.orEmpty())
                             } else {
@@ -1245,8 +1245,8 @@ class DetailViewModel(
                                 originalLanguage = com.lx.tracklist.ui.search.OriginalLanguageRegistry.resolveFillIfBlank(latest.originalLanguage, details.originalLanguage),
                                 updatedAt = now
                             )
-                            repository.updateMetadataOnly(updated)
-                            _metadataRefreshMessage.value = "Metadata refreshed from ${resolvedSource ?: plan.sourceDisplayName} (#${newExtId ?: ""})"
+                            val changed = repository.updateMetadataOnly(updated)
+                            _metadataRefreshMessage.value = detailRefreshResultMessage(changed, "${resolvedSource ?: plan.sourceDisplayName} (#${newExtId ?: ""})")
                             if (skipAnimeAfterRefresh) {
                                 applyRefreshedRelatedItems(updated, filteredAnimeRelated.orEmpty())
                             } else {
@@ -1770,6 +1770,10 @@ class DetailViewModelFactory(
         throw IllegalArgumentException("Unknown ViewModel class")
     }
 }
+
+/** Result line for a manual Detail refresh; [changed] is false when the source returned identical data. */
+internal fun detailRefreshResultMessage(changed: Boolean, sourceLabel: String): String =
+    if (changed) "Metadata refreshed from $sourceLabel" else "Already up to date: no changes from $sourceLabel"
 
 internal fun capAlternateTitles(titles: List<String>, maxCount: Int = 10): List<String> {
     if (maxCount <= 0) return emptyList()

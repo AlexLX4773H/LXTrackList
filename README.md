@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.8.2-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-0.8.3-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -17,7 +17,18 @@
 
 ---
 
-## 🚀 What's New in v0.8.2
+## 🚀 What's New in v0.8.3
+
+v0.8.3 makes search and metadata refresh behave the way you'd expect.
+
+- **🔍 Search by Creator (Library & Home)**: Search now finds entries by any credited name, not just the main one: Director, Developer, Author, Artist, Studio, Publisher, and Network. A game also matches on its publisher and second developer, and a manga on both its author and artist. Plot summary text is still ignored, so results stay relevant.
+  - **Home search** now uses the same matching as the Library (credits plus album and movie series names), still also matches sub-category names, and ignores spaces before or after what you type.
+- **📡 Scoped Airing Refresh (Home)**: In the Home refresh dialog, **Airing / Publishing** now refreshes only the airing entries in the tab or sub-category you're viewing. On the **All** tab it still covers the whole category.
+- **🕒 Honest "Recently Updated"**: Refreshing an entry (sync jobs, the Home refresh, or the Detail screen) only moves it up in **Recently Updated** if something actually changed. A Detail refresh that finds nothing new now says **Already up to date** instead of "Metadata refreshed".
+
+---
+
+## 📦 v0.8.2 Release Notes
 
 v0.8.2 adds importing from **Jellyfin server backups**.
 
@@ -213,7 +224,7 @@ Comprehensive video game tracking with dedicated progress modes, platform icons,
   - Smart duration formatting automatically scales very large playtimes and averages into readable human units (days, weeks, months, or years) without compressing UI stepper buttons.
 - **IGDB, RAWG & SteamGridDB Metadata Integration**:
   - Search, link, and synchronize game details, release dates, platforms, genres, IGDB/RAWG external critic ratings, community completion times, and SteamGridDB cover/banner artwork.
-  - **Developer & Publisher Auto-Enrichment**: Fills the **Developer** (creator) field from IGDB/RAWG, embeds developer (`Studio: ...`) and publisher (`Publisher: ...`) into game descriptions, displays genre `#tags` and metadata cards in search preview sheets, and displays platform badges in related game preview sheets.
+  - **Developer & Publisher Auto-Enrichment**: Fills the **Developer** (creator) field from IGDB/RAWG, embeds developer (`Developer: ...`) and publisher (`Publisher: ...`) into game descriptions, displays genre `#tags` and metadata cards in search preview sheets, and displays platform badges in related game preview sheets.
 - **Dedicated External Games Sync Job**:
   - Full batch metadata synchronization in **Settings $\rightarrow$ External Sync Jobs** with status indicator, live progress bar, current game title, and cancel support.
 - **Automated "Resolve IDs" for Video Games**:
@@ -317,7 +328,8 @@ Never worry about duplicate entries when restoring backups after names or IDs ch
   - **Set Category / Subcategory**: Bulk categorize your items.
   - **Batch DB Sync**: Bulk **Fetch Missing**, **Re-fetch All**, or **Resolve IDs** with background notifications.
   - **Delete**: Bulk removal with confirmation.
-- **10 Dynamic Sort Options**: Recently Updated, Title (A–Z / Z–A), Highest / Lowest Score, Highest / Lowest Progress, **Most Rewatched / Reread / Replayed / Relistened**, **Most Time Watched / Read / Played / Listened**, and **Most Time to Watch / Read / Play / Listen**. Labels adapt to the selected category; with no category selected they read *Most Repeated*, *Most Time Spent*, and *Most Time Remaining*.
+- **Search Everything You Know About an Entry**: The Library and Home search boxes match titles, alternate titles, tags, album / movie series names, and every credited name (Director, Developer, Author, Artist, Studio, Publisher, Network). Home also matches sub-category names.
+- **10 Dynamic Sort Options**: Recently Updated (moves only when an entry actually changes, not on a refresh that returns the same data), Title (A–Z / Z–A), Highest / Lowest Score, Highest / Lowest Progress, **Most Rewatched / Reread / Replayed / Relistened**, **Most Time Watched / Read / Played / Listened**, and **Most Time to Watch / Read / Play / Listen**. Labels adapt to the selected category; with no category selected they read *Most Repeated*, *Most Time Spent*, and *Most Time Remaining*.
 - **Granular Advanced Filters**: Combine Status, Score / Rating, Tags, **Game Platforms** (multi-select include/exclude for Games), and **Original Language** (native scripts and flag emojis) with the **Extra Options** toggles: release state (Airing / Publishing / Unreleased), Favorites, Rewatching / Rereading / Replaying / Relistening, External Tracking, and Valid External ID. Category chips above the list pick the media type or custom category.
 
 ### ✏️ Context-Aware External DB Sync Dialog

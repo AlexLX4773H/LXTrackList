@@ -443,7 +443,7 @@ fun HomeScreen(
                     selectedSubCategory = state.selectedSubCategory,
                     selectedStatus = state.selectedStatus,
                     currentTabCount = state.entries.size,
-                    airingCount = state.categoryEntries.count { it.isAiring },
+                    airingCount = resolveHomeRefreshTargets(state, HomeRefreshScope.AIRING_ONLY).size,
                     categoryTotalCount = state.categoryEntries.size,
                     libraryTotalCount = state.allUserEntries.size,
                     onStartRefresh = { scope, force -> viewModel.startRefresh(context, scope, force) },
@@ -1116,8 +1116,8 @@ internal fun resolveHomeRefreshDialogCopy(
         null
     }
     val ongoingSubtitle = when (selectedMediaType) {
-        MediaType.ANIME, MediaType.SHOW -> "Fast update for newly aired episodes & schedule"
-        MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> "Fast update for newly published chapters & release status"
+        MediaType.ANIME, MediaType.SHOW -> "Fast update for newly aired episodes & schedule in this view"
+        MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> "Fast update for newly published chapters & release status in this view"
         else -> null
     }
     val tabSubtitle = when (selectedMediaType) {
