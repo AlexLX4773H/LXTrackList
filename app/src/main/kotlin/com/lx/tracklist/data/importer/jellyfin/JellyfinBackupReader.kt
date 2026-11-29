@@ -7,6 +7,7 @@ import com.google.gson.stream.JsonToken
 import com.lx.tracklist.data.model.MediaType
 import java.io.BufferedReader
 import java.io.ByteArrayInputStream
+import java.io.File
 import java.io.FilterInputStream
 import java.io.InputStream
 import java.io.InputStreamReader
@@ -14,6 +15,7 @@ import java.io.PushbackReader
 import java.io.Reader
 import java.time.Instant
 import java.time.OffsetDateTime
+import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
 
 /**
@@ -53,22 +55,54 @@ object JellyfinBackupReader {
         return hasManifest && hasBaseItems
     }
 
+    /**
+     * File variant used by the app: reads only the zip's central directory to detect a backup, so a
+     * multi-gigabyte backup (metadata / trickplay included) is never loaded into memory.
+     */
+    fun isJellyfinBackup(file: File): Boolean {
+        if (!looksLikeZip(file)) return false
+        return runCatching {
+            ZipFile(file).use { zip ->
+                val names = zip.entries().asSequence().map { entryName(it.name) }.toSet()
+                MANIFEST in names && BASE_ITEMS in names
+            }
+        }.getOrDefault(false)
+    }
+
     fun read(bytes: ByteArray): JellyfinBackup {
         if (!isJellyfinBackup(bytes)) throw IllegalArgumentException("Not a supported backup file")
         val raw = RawTables()
         ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
-                when (entryName(entry.name)) {
-                    MANIFEST -> raw.serverVersion = readManifestVersion(zip)
-                    USERS -> readRows(zip) { r -> readUser(r)?.let(raw.users::add) }
-                    BASE_ITEMS -> readRows(zip) { r -> readBaseItem(r)?.let(raw.items::add) }
-                    USER_DATA -> readRows(zip) { r -> readUserData(r)?.let(raw.userData::add) }
-                    PROVIDERS -> readRows(zip) { r -> readProvider(r)?.let(raw.providers::add) }
-                }
+                readTable(entryName(entry.name), zip, raw)
             }
         }
         return assemble(raw)
+    }
+
+    /** Streams only the needed tables out of [file]; other entries (images, trickplay, …) are never inflated. */
+    fun read(file: File): JellyfinBackup {
+        if (!isJellyfinBackup(file)) throw IllegalArgumentException("Not a supported backup file")
+        val raw = RawTables()
+        ZipFile(file).use { zip ->
+            zip.entries().asSequence()
+                .filter { !it.isDirectory && entryName(it.name) in TABLES }
+                .forEach { entry -> zip.getInputStream(entry).use { readTable(entryName(entry.name), it, raw) } }
+        }
+        return assemble(raw)
+    }
+
+    private val TABLES = setOf(MANIFEST, USERS, BASE_ITEMS, USER_DATA, PROVIDERS)
+
+    private fun readTable(name: String, stream: InputStream, raw: RawTables) {
+        when (name) {
+            MANIFEST -> raw.serverVersion = readManifestVersion(stream)
+            USERS -> readRows(stream) { r -> readUser(r)?.let(raw.users::add) }
+            BASE_ITEMS -> readRows(stream) { r -> readBaseItem(r)?.let(raw.items::add) }
+            USER_DATA -> readRows(stream) { r -> readUserData(r)?.let(raw.userData::add) }
+            PROVIDERS -> readRows(stream) { r -> readProvider(r)?.let(raw.providers::add) }
+        }
     }
 
     // ---------------------------------------------------------------- assembly
@@ -436,9 +470,23 @@ object JellyfinBackupReader {
             ?: runCatching { OffsetDateTime.parse(text).toInstant().toEpochMilli() }.getOrNull()
     }
 
-    private fun looksLikeZip(bytes: ByteArray): Boolean =
+    fun looksLikeZip(bytes: ByteArray): Boolean =
         bytes.size >= 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte() &&
             bytes[2] == 3.toByte() && bytes[3] == 4.toByte()
+
+    /** Checks the 4-byte zip signature without reading the rest of the file. */
+    fun looksLikeZip(file: File): Boolean = runCatching {
+        file.inputStream().use { input ->
+            val header = ByteArray(4)
+            var read = 0
+            while (read < 4) {
+                val n = input.read(header, read, 4 - read)
+                if (n < 0) break
+                read += n
+            }
+            read == 4 && looksLikeZip(header)
+        }
+    }.getOrDefault(false)
 
     private fun entryName(raw: String): String = raw.replace('\\', '/').trimStart('/').removePrefix("./")
 }

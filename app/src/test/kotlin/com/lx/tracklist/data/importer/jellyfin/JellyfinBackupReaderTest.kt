@@ -73,6 +73,22 @@ class JellyfinBackupReaderTest {
         assertEquals("Continuing", b.items.values.first { it.name == "Kaiju Days" }.seriesStatus)
     }
 
+    @Test
+    fun `reads the same backup from a file via the zip directory`() {
+        val dir = java.nio.file.Files.createTempDirectory("jf-reader").toFile()
+        try {
+            val jellyfin = java.io.File(dir, "jellyfin-backup.zip").apply { writeBytes(JellyfinFixture.zipBytes()) }
+            val other = java.io.File(dir, "other.zip").apply { writeBytes(JellyfinFixture.notJellyfinZip()) }
+            val csv = java.io.File(dir, "list.csv").apply { writeText("title\nA") }
+            assertTrue(JellyfinBackupReader.isJellyfinBackup(jellyfin))
+            assertFalse(JellyfinBackupReader.isJellyfinBackup(other))
+            assertFalse(JellyfinBackupReader.isJellyfinBackup(csv))
+            assertEquals(backup(), JellyfinBackupReader.read(jellyfin))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `read rejects non jellyfin zip`() {
         JellyfinBackupReader.read(JellyfinFixture.notJellyfinZip())

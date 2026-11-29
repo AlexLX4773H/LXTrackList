@@ -88,7 +88,7 @@ object JellyfinEntryBuilder {
         val ud = userData[item.id]
         val status = statusOf(ud)
         val tmdbId = backup.providers[item.id]?.get("Tmdb")
-        return base(item, MediaType.MOVIE, status, nowMillis).copy(
+        return base(item, MediaType.MOVIE, status, nowMillis, lastActivity = ud?.lastPlayedDate).copy(
             isFavorite = ud?.isFavorite == true,
             externalId = tmdbId,
             externalSource = tmdbId?.let { ExternalSources.TMDB },
@@ -102,7 +102,7 @@ object JellyfinEntryBuilder {
     private fun trackEntry(item: JellyfinItem, userData: Map<String, JellyfinUserData>, nowMillis: Long): MediaEntry {
         val ud = userData[item.id]
         val status = statusOf(ud)
-        return base(item, MediaType.MUSIC, status, nowMillis).copy(
+        return base(item, MediaType.MUSIC, status, nowMillis, lastActivity = ud?.lastPlayedDate).copy(
             isFavorite = ud?.isFavorite == true,
             creator = item.artists.firstOrNull() ?: item.albumArtists.firstOrNull(),
             movieSeriesName = item.album,
@@ -140,7 +140,10 @@ object JellyfinEntryBuilder {
         val seasons = regular.map(::season).filter { it > 0 }.distinct()
         val useSeasonTracking = type == MediaType.SHOW && seasons.size > 1
 
-        var entry = base(series, type, status, nowMillis).copy(
+        val lastActivity = (episodes.mapNotNull { userData[it.id]?.lastPlayedDate } + listOfNotNull(seriesUd?.lastPlayedDate))
+            .maxOrNull()
+
+        var entry = base(series, type, status, nowMillis, lastActivity).copy(
             isFavorite = seriesUd?.isFavorite == true,
             totalEpisodes = regular.size,
             isAiring = series.seriesStatus.equals("Continuing", ignoreCase = true),
@@ -178,7 +181,18 @@ object JellyfinEntryBuilder {
 
     // ---------------------------------------------------------------- helpers
 
-    private fun base(item: JellyfinItem, type: MediaType, status: MediaStatus, nowMillis: Long): MediaEntry =
+    /**
+     * [lastActivity] becomes `updatedAt`: MERGE imports resolve status by `updatedAt`, so an entry must carry
+     * when the user last watched it on Jellyfin. Without history it is 0, so it never overrides a status the
+     * user already has in LX (it still sorts last under "Recently updated").
+     */
+    private fun base(
+        item: JellyfinItem,
+        type: MediaType,
+        status: MediaStatus,
+        nowMillis: Long,
+        lastActivity: Long?
+    ): MediaEntry =
         MediaEntry(
             title = item.name,
             alternateTitle = item.originalTitle?.takeIf { !it.equals(item.name, ignoreCase = true) },
@@ -190,7 +204,7 @@ object JellyfinEntryBuilder {
             airedEndDate = item.endDate,
             originalLanguage = item.originalLanguage,
             createdAt = item.dateCreated ?: nowMillis,
-            updatedAt = nowMillis
+            updatedAt = lastActivity ?: 0L
         )
 
     private fun statusOf(ud: JellyfinUserData?): MediaStatus = when {

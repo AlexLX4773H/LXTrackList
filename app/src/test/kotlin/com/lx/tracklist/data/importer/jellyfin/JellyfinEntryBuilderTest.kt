@@ -98,6 +98,16 @@ class JellyfinEntryBuilderTest {
     }
 
     @Test
+    fun `updatedAt reflects the latest jellyfin activity and is zero without history`() {
+        assertEquals(millis("2026-05-01T10:00:00Z"), entry("Alpha").updatedAt)
+        assertEquals(millis("2026-02-04T00:00:00Z"), entry("Kaiju Days").updatedAt) // started E3 is the latest activity
+        assertEquals(millis("2026-01-15T00:00:00Z"), entry("Old Show").updatedAt)   // series-level record
+        assertEquals(0L, entry("Gamma").updatedAt)
+        assertEquals(0L, entry("Quiet Town").updatedAt)
+        assertEquals(0L, entry("Closing").updatedAt)
+    }
+
+    @Test
     fun `user without history gets everything as plan to watch`() {
         val built = JellyfinEntryBuilder.buildEntries(backup, backup.users.first { it.name == "empty" }.id)
         assertEquals(

@@ -814,6 +814,7 @@ class MediaRepository(
 
         // 3. Exact Title and Media Type
         val byTitle = dao.findByTitleAndType(targetUserId, impTitle, impType)
+            ?.takeIf { isMusicIdentityCompatible(it, imported) }
         if (byTitle != null) {
             val existingCanon = ExternalSources.canonical(byTitle.externalSource, byTitle.externalId)
                 ?: byTitle.externalSource
@@ -847,6 +848,7 @@ class MediaRepository(
 
         for (existing in userEntries) {
             if (!isMediaTypeCompatible(existing.mediaType, impType)) continue
+            if (!isMusicIdentityCompatible(existing, imported)) continue
 
             // If both entries have an authoritative externalSource (e.g. "MAL"), but different external IDs,
             // they are definitively two separate entries in that catalog. Never merge them!
@@ -896,6 +898,23 @@ class MediaRepository(
         }
 
         return null
+    }
+
+    /**
+     * Songs are matched by title, but "Intro" on two albums (or by two artists) is two different tracks.
+     * Two MUSIC entries only count as the same song when neither the artist nor the album contradicts:
+     * values match loosely (case-insensitive, one containing the other, e.g. "Band X" vs "Band X, Guest"),
+     * and a blank value on either side never contradicts. Non-music entries are always compatible.
+     */
+    fun isMusicIdentityCompatible(existing: MediaEntry, imported: MediaEntry): Boolean {
+        if (existing.mediaType != MediaType.MUSIC || imported.mediaType != MediaType.MUSIC) return true
+        return looselySame(existing.creator, imported.creator) && looselySame(existing.albumName, imported.albumName)
+    }
+
+    private fun looselySame(a: String?, b: String?): Boolean {
+        val x = a?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return true
+        val y = b?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return true
+        return x == y || x.contains(y) || y.contains(x)
     }
 
     fun isMediaTypeCompatible(typeA: MediaType, typeB: MediaType): Boolean {

@@ -11,6 +11,7 @@ import com.lx.tracklist.data.repository.ConflictStrategy
 import com.lx.tracklist.data.repository.MediaRepository
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -84,9 +85,8 @@ class JellyfinImportRoutingTest {
         assertEquals("Tachiyomi (.tachibk)", StorageHelper.detectType("a.tachibk"))
     }
 
-    @Test
-    fun `re-importing the same jellyfin payload inserts nothing new`() {
-        val saved = mutableListOf<MediaEntry>()
+    /** MediaRepository over an in-memory DAO that supports the lookups importEntries/findExistingEntry use. */
+    private fun fakeRepo(saved: MutableList<MediaEntry>): MediaRepository {
         val dao = Proxy.newProxyInstance(
             MediaEntryDao::class.java.classLoader,
             arrayOf(MediaEntryDao::class.java)
@@ -119,7 +119,92 @@ class JellyfinImportRoutingTest {
                 }
             }
         } as MediaEntryDao
-        val repo = MediaRepository(dao = dao, userProfileDao = null)
+        return MediaRepository(dao = dao, userProfileDao = null)
+    }
+
+    private fun millis(iso: String) = java.time.Instant.parse(iso).toEpochMilli()
+
+    @Test
+    fun `merge import keeps existing statuses the jellyfin user never touched`() {
+        val saved = mutableListOf(
+            MediaEntry(
+                id = 1L, userId = 1L, title = "Gamma", mediaType = MediaType.MOVIE,
+                status = MediaStatus.COMPLETED, updatedAt = millis("2025-06-01T00:00:00Z")
+            ),
+            MediaEntry(
+                id = 2L, userId = 1L, title = "Kaiju Days", mediaType = MediaType.ANIME,
+                status = MediaStatus.ON_HOLD, currentEpisodes = 1, updatedAt = millis("2025-06-01T00:00:00Z")
+            ),
+            MediaEntry(
+                id = 3L, userId = 1L, title = "Alpha", mediaType = MediaType.MOVIE,
+                status = MediaStatus.PLAN_TO_WATCH, updatedAt = millis("2025-01-01T00:00:00Z")
+            )
+        )
+        val repo = fakeRepo(saved)
+        val jf = SettingsViewModel.readJellyfinPreviewOrNull(JellyfinFixture.zipBytes())!!
+        val state = ImportPreviewState(sourceName = "b.zip", allEntries = emptyList(), categoryGroups = emptyList(), jellyfin = jf)
+        val (entries, subs) = SettingsViewModel.entriesAndSubCategoriesForImport(state, targetUserId = 1L)
+        runBlocking {
+            repo.importEntries(entries = entries, strategy = ConflictStrategy.MERGE, targetUserId = 1L, importedSubCategories = subs)
+        }
+        assertEquals(MediaStatus.COMPLETED, saved.first { it.title == "Gamma" }.status)     // never played on Jellyfin
+        assertEquals(MediaStatus.WATCHING, saved.first { it.title == "Kaiju Days" }.status) // newer Jellyfin activity wins
+        assertEquals(MediaStatus.COMPLETED, saved.first { it.title == "Alpha" }.status)     // watched on Jellyfin after LX edit
+    }
+
+    @Test
+    fun `different songs sharing a title are not merged`() {
+        val saved = mutableListOf<MediaEntry>()
+        val repo = fakeRepo(saved)
+        fun track(album: String, artist: String) = MediaEntry(
+            title = "Intro", mediaType = MediaType.MUSIC, status = MediaStatus.PLAN_TO_WATCH,
+            creator = artist, movieSeriesName = album
+        )
+        runBlocking {
+            val (inserted, _) = repo.importEntries(
+                entries = listOf(track("Album A", "Band X"), track("Album B", "Band X"), track("Album A", "Other Artist")),
+                strategy = ConflictStrategy.MERGE,
+                targetUserId = 1L
+            )
+            assertEquals(3, inserted)
+            val (again, _) = repo.importEntries(
+                entries = listOf(track("Album A", "Band X")),
+                strategy = ConflictStrategy.MERGE,
+                targetUserId = 1L
+            )
+            assertEquals(0, again)
+            val (looser, _) = repo.importEntries(
+                entries = listOf(track("Album B", "Band X, Guest Singer")),
+                strategy = ConflictStrategy.MERGE,
+                targetUserId = 1L
+            )
+            assertEquals(0, looser)
+        }
+        assertEquals(3, saved.size)
+    }
+
+    @Test
+    fun `zip files are classified from the file without reading it into memory`() {
+        val dir = java.nio.file.Files.createTempDirectory("jf-route").toFile()
+        try {
+            val jellyfin = java.io.File(dir, "jellyfin-backup.zip").apply { writeBytes(JellyfinFixture.zipBytes()) }
+            val other = java.io.File(dir, "other.zip").apply { writeBytes(JellyfinFixture.notJellyfinZip()) }
+            val csv = java.io.File(dir, "list.csv").apply { writeText("title\nA") }
+            assertTrue(SettingsViewModel.isZipFile(jellyfin))
+            assertTrue(SettingsViewModel.isZipFile(other))
+            assertFalse(SettingsViewModel.isZipFile(csv))
+            assertEquals(10, SettingsViewModel.readJellyfinPreviewOrNull(jellyfin)!!.totalCount)
+            assertNull(SettingsViewModel.readJellyfinPreviewOrNull(other))
+            assertNull(SettingsViewModel.readJellyfinPreviewOrNull(csv))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `re-importing the same jellyfin payload inserts nothing new`() {
+        val saved = mutableListOf<MediaEntry>()
+        val repo = fakeRepo(saved)
 
         val jf = SettingsViewModel.readJellyfinPreviewOrNull(JellyfinFixture.zipBytes())!!
         val state = ImportPreviewState(sourceName = "b.zip", allEntries = emptyList(), categoryGroups = emptyList(), jellyfin = jf)

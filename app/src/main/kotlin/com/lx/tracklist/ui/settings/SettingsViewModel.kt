@@ -50,6 +50,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Result of reading an import file: a Jellyfin library/user picker, or parsed entries for the category picker. */
+sealed interface PreparedImport {
+    data class Jellyfin(val preview: JellyfinImportPreview) : PreparedImport
+    data class Parsed(val result: JsonImportResult) : PreparedImport
+}
+
 data class ImportCategoryGroup(
     val key: String,
     val displayName: String,
@@ -333,6 +339,34 @@ class SettingsViewModel(
             return JellyfinImportPreview.create(JellyfinBackupReader.read(bytes))
         }
 
+        /** File variant: detects and reads the backup through the zip directory, never loading the whole file. */
+        internal fun readJellyfinPreviewOrNull(file: java.io.File): JellyfinImportPreview? {
+            if (!JellyfinBackupReader.isJellyfinBackup(file)) return null
+            return JellyfinImportPreview.create(JellyfinBackupReader.read(file))
+        }
+
+        /** True when [file] starts with the zip signature; reads only its first 4 bytes. */
+        internal fun isZipFile(file: java.io.File): Boolean = JellyfinBackupReader.looksLikeZip(file)
+
+        /**
+         * Prepares an import from a local file. Zips are never read into memory: a Jellyfin backup becomes a
+         * library/user picker, any other zip is rejected; other files go through content sniffing.
+         */
+        internal fun prepareImportFromFile(
+            file: java.io.File,
+            fileName: String,
+            importAsFavorites: Boolean
+        ): PreparedImport {
+            if (isZipFile(file)) {
+                val jellyfin = readJellyfinPreviewOrNull(file) ?: return PreparedImport.Parsed(
+                    JsonImportResult(errors = listOf(UNSUPPORTED_ZIP_ERROR))
+                )
+                return PreparedImport.Jellyfin(jellyfin)
+            }
+            val bytes = StorageHelper.openFileInputStream(file).use { it.readBytes() }
+            return PreparedImport.Parsed(parseBytesWithContentSniffing(bytes, fileName, importAsFavorites))
+        }
+
         /** Entries (re-targeted at [targetUserId]) and sub-categories that a confirmed import writes. */
         internal fun entriesAndSubCategoriesForImport(
             preview: ImportPreviewState,
@@ -358,17 +392,13 @@ class SettingsViewModel(
             return entries to preview.subCategories
         }
 
-        private fun isZip(bytes: ByteArray): Boolean =
-            bytes.size >= 4 && bytes[0] == 'P'.code.toByte() && bytes[1] == 'K'.code.toByte() &&
-                bytes[2] == 3.toByte() && bytes[3] == 4.toByte()
-
         internal fun parseBytesWithContentSniffing(
             bytes: ByteArray,
             fileName: String,
             importAsFavorites: Boolean
         ): JsonImportResult {
             // Jellyfin backups are routed before this point; any other zip is unsupported.
-            if (isZip(bytes)) return JsonImportResult(errors = listOf(UNSUPPORTED_ZIP_ERROR))
+            if (JellyfinBackupReader.looksLikeZip(bytes)) return JsonImportResult(errors = listOf(UNSUPPORTED_ZIP_ERROR))
             val lowerName = fileName.lowercase()
             return when {
                 lowerName.endsWith(".tachibk") || lowerName.endsWith(".proto.gz") -> {
@@ -1243,11 +1273,16 @@ class SettingsViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isPreparingImport = true, statusMessage = null) }
             try {
-                val bytes = withContext(Dispatchers.IO) {
-                    StorageHelper.openFileInputStream(fileInfo.file).use { it.readBytes() }
+                val prepared = withContext(Dispatchers.IO) {
+                    prepareImportFromFile(fileInfo.file, fileInfo.name, _uiState.value.isTachiyomiImportAsFavorites)
                 }
-                if (showJellyfinPreviewIfBackup(bytes, fileInfo.name)) return@launch
-                val parsed = withContext(Dispatchers.IO) { parseBytesForImport(bytes, fileInfo.name) }
+                val parsed = when (prepared) {
+                    is PreparedImport.Jellyfin -> {
+                        showJellyfinPreview(prepared.preview, fileInfo.name)
+                        return@launch
+                    }
+                    is PreparedImport.Parsed -> prepared.result
+                }
                 val entries = parsed.entries
 
                 if (entries.isEmpty()) {
@@ -1311,11 +1346,17 @@ class SettingsViewModel(
             withContext(Dispatchers.IO) {
                 for (fileInfo in files) {
                     try {
-                        val bytes = StorageHelper.openFileInputStream(fileInfo.file).use { it.readBytes() }
-                        if (JellyfinBackupReader.isJellyfinBackup(bytes)) {
-                            allErrors.add("${fileInfo.name}: $JELLYFIN_IMPORT_ALL_SKIP_NOTE")
+                        // Zips are checked through their directory only; a large backup is never read into memory.
+                        if (isZipFile(fileInfo.file)) {
+                            val note = if (JellyfinBackupReader.isJellyfinBackup(fileInfo.file)) {
+                                JELLYFIN_IMPORT_ALL_SKIP_NOTE
+                            } else {
+                                UNSUPPORTED_ZIP_ERROR
+                            }
+                            allErrors.add("${fileInfo.name}: $note")
                             continue
                         }
+                        val bytes = StorageHelper.openFileInputStream(fileInfo.file).use { it.readBytes() }
                         val parsed = parseBytesForImport(bytes, fileInfo.name)
                         allParsedEntries.addAll(parsed.entries)
                         allParsedCustomCategories.addAll(parsed.customCategories)
@@ -1719,13 +1760,25 @@ class SettingsViewModel(
             _uiState.update { it.copy(isPreparingImport = true, statusMessage = null) }
             try {
                 val fileName = resolveDisplayName(context, uri)
-                val bytes = withContext(Dispatchers.IO) {
-                    val stream = context.contentResolver.openInputStream(uri)
-                        ?: throw IllegalStateException("Cannot open selected file")
-                    stream.use { it.readBytes() }
+                val prepared = withContext(Dispatchers.IO) {
+                    // Copy to a cache file so zips (possibly multi-GB Jellyfin backups) can be read via ZipFile.
+                    val temp = java.io.File.createTempFile("import-", ".tmp", context.cacheDir)
+                    try {
+                        val stream = context.contentResolver.openInputStream(uri)
+                            ?: throw IllegalStateException("Cannot open selected file")
+                        stream.use { input -> temp.outputStream().use { input.copyTo(it) } }
+                        prepareImportFromFile(temp, fileName, _uiState.value.isTachiyomiImportAsFavorites)
+                    } finally {
+                        temp.delete()
+                    }
                 }
-                if (showJellyfinPreviewIfBackup(bytes, fileName)) return@launch
-                val parsed = withContext(Dispatchers.IO) { parseBytesForImport(bytes, fileName) }
+                val parsed = when (prepared) {
+                    is PreparedImport.Jellyfin -> {
+                        showJellyfinPreview(prepared.preview, fileName)
+                        return@launch
+                    }
+                    is PreparedImport.Parsed -> prepared.result
+                }
                 val entries = parsed.entries
 
                 if (entries.isEmpty()) {
@@ -1900,9 +1953,8 @@ class SettingsViewModel(
             importAsFavorites = _uiState.value.isTachiyomiImportAsFavorites
         )
 
-    /** Shows the Jellyfin user/library picker when [bytes] is a Jellyfin backup; returns false otherwise. */
-    private suspend fun showJellyfinPreviewIfBackup(bytes: ByteArray, fileName: String): Boolean {
-        val jellyfin = withContext(Dispatchers.IO) { readJellyfinPreviewOrNull(bytes) } ?: return false
+    /** Opens the import dialog with the Jellyfin user/library picker. */
+    private fun showJellyfinPreview(jellyfin: JellyfinImportPreview, fileName: String) {
         _uiState.update {
             it.copy(
                 isPreparingImport = false,
@@ -1915,7 +1967,6 @@ class SettingsViewModel(
                 )
             )
         }
-        return true
     }
 
     fun selectJellyfinUser(userId: String) {
