@@ -104,3 +104,26 @@ val Typography.caption: TextStyle
 /** Chip label text style (12sp Medium). */
 val Typography.chip: TextStyle
     get() = labelLarge.copy(fontSize = 12.sp, fontWeight = FontWeight.Medium, lineHeight = 16.sp)
+
+// Entity card (MediaCard on Home / Library) text: one step below the base tokens so the
+// title, subtitle, progress, badges and airing strip fit within the cover height.
+
+/** Entity card title (13sp Bold). */
+val Typography.cardTitle: TextStyle
+    get() = titleSmall.copy(fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 17.sp)
+
+/** Entity card subtitle / creator line (10sp). */
+val Typography.cardSubtitle: TextStyle
+    get() = caption.copy(fontSize = 10.sp, lineHeight = 13.sp)
+
+/** Entity card progress text (10sp SemiBold). */
+val Typography.cardProgress: TextStyle
+    get() = labelMedium.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.sp, lineHeight = 13.sp)
+
+/** Entity card badge / pill text (9sp Bold). */
+val Typography.cardBadge: TextStyle
+    get() = badge.copy(fontSize = 9.sp, lineHeight = 11.sp)
+
+/** Entity card meta text such as the airing-schedule strip (9sp). */
+val Typography.cardMeta: TextStyle
+    get() = labelSmall.copy(fontSize = 9.sp, lineHeight = 12.sp)

@@ -19,9 +19,15 @@ class Siz11MediaCardTextTest {
     fun `media card and search card share title subtitle and progress tokens`() {
         val card = readSource(base + "components/MediaCard.kt")
         assertFalse(Regex("""fontSize = \d""").containsMatchIn(card))
-        assertTrue(card.contains("titleSmall.copy(fontWeight = FontWeight.Bold)"))
-        assertTrue(card.contains("labelMedium.copy(fontWeight = FontWeight.SemiBold)"))
-        assertTrue(card.contains("style = MaterialTheme.typography.caption"))
+        // Home/Library entity cards use the compact card tokens (defined in ui/theme/Type.kt,
+        // derived from titleSmall / caption / labelMedium / badge one step smaller).
+        assertTrue(card.contains("style = MaterialTheme.typography.cardTitle"))
+        assertTrue(card.contains("style = MaterialTheme.typography.cardSubtitle"))
+        assertTrue(card.contains("style = MaterialTheme.typography.cardProgress"))
+        assertTrue(card.contains("style = MaterialTheme.typography.cardBadge"))
+        val type = readSource(base + "theme/Type.kt")
+        assertTrue(type.contains("val Typography.cardTitle"))
+        assertTrue(type.contains("titleSmall.copy(fontWeight = FontWeight.Bold"))
         assertFalse(
             Regex("""text = relItem\.releaseYear,\s*color = colors\.textSecondary,\s*style = MaterialTheme\.typography\.labelSmall""")
                 .containsMatchIn(card)

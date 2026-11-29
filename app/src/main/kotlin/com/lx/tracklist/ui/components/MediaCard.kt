@@ -2,7 +2,11 @@ package com.lx.tracklist.ui.components
 
 import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.ui.theme.badge
-import com.lx.tracklist.ui.theme.caption
+import com.lx.tracklist.ui.theme.cardBadge
+import com.lx.tracklist.ui.theme.cardMeta
+import com.lx.tracklist.ui.theme.cardProgress
+import com.lx.tracklist.ui.theme.cardSubtitle
+import com.lx.tracklist.ui.theme.cardTitle
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
@@ -281,7 +285,7 @@ fun MediaCard(
                                     text = entry.title,
                                     // Trim leading above the first / below the last line so the
                                     // title sits flush with the cover top and wastes no height.
-                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold)
+                                    style = MaterialTheme.typography.cardTitle
                                         .copy(
                                             lineHeightStyle = LineHeightStyle(
                                                 alignment = LineHeightStyle.Alignment.Center,
@@ -416,7 +420,7 @@ fun MediaCard(
                             }
                             Text(
                                 text = subtitleText,
-                                style = MaterialTheme.typography.caption,
+                                style = MaterialTheme.typography.cardSubtitle,
                                 color = colors.textSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -437,7 +441,7 @@ fun MediaCard(
                             ) {
                                 Text(
                                     text = entry.displayProgress,
-                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    style = MaterialTheme.typography.cardProgress,
                                     color = colors.primary,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -458,7 +462,7 @@ fun MediaCard(
                                             val extra = if (platforms.size > 2) " +${platforms.size - 2}" else ""
                                             Text(
                                                 text = "🎮 $firstTwo$extra",
-                                                style = MaterialTheme.typography.badge,
+                                                style = MaterialTheme.typography.cardBadge,
                                                 color = colors.primary,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis,
@@ -473,7 +477,7 @@ fun MediaCard(
                                     if (entry.mediaType == MediaType.MUSIC && !entry.movieSeriesName.isNullOrBlank()) {
                                         Text(
                                             text = "💿 ${entry.movieSeriesName}",
-                                            style = MaterialTheme.typography.badge,
+                                            style = MaterialTheme.typography.cardBadge,
                                             color = colors.primary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
@@ -494,7 +498,7 @@ fun MediaCard(
                                         }
                                         Text(
                                             text = entry.customCategory,
-                                            style = MaterialTheme.typography.badge,
+                                            style = MaterialTheme.typography.cardBadge,
                                             color = customAccent,
                                             maxLines = 1,
                                             softWrap = false,
@@ -510,7 +514,7 @@ fun MediaCard(
                                         val nyaLabel = entry.mediaType.unreleasedBadge()
                                         Text(
                                             text = nyaLabel,
-                                            style = MaterialTheme.typography.badge,
+                                            style = MaterialTheme.typography.cardBadge,
                                             color = com.lx.tracklist.ui.theme.LXWarningAmber,
                                             maxLines = 1,
                                             softWrap = false,
@@ -522,7 +526,7 @@ fun MediaCard(
                                         entry.mediaType.ongoingBadge()?.let { airingLabel ->
                                             Text(
                                                 text = airingLabel,
-                                                style = MaterialTheme.typography.badge,
+                                                style = MaterialTheme.typography.cardBadge,
                                                 color = colors.airingBlue,
                                                 maxLines = 1,
                                                 softWrap = false,
@@ -537,7 +541,7 @@ fun MediaCard(
                                         val rewatchText = entry.mediaType.repeatingLabel().uppercase()
                                         Text(
                                             text = rewatchText,
-                                            style = MaterialTheme.typography.badge,
+                                            style = MaterialTheme.typography.cardBadge,
                                             color = colors.primary,
                                             maxLines = 1,
                                             softWrap = false,
@@ -558,12 +562,12 @@ fun MediaCard(
                                                 imageVector = Icons.Default.Star,
                                                 contentDescription = null,
                                                 tint = colors.scoreGold,
-                                                modifier = Modifier.size(11.dp)
+                                                modifier = Modifier.size(10.dp)
                                             )
                                             Spacer(modifier = Modifier.width(2.dp))
                                             Text(
                                                 text = "${entry.score}",
-                                                style = MaterialTheme.typography.badge,
+                                                style = MaterialTheme.typography.cardBadge,
                                                 color = colors.scoreGold,
                                                 maxLines = 1,
                                                 softWrap = false
@@ -585,12 +589,12 @@ fun MediaCard(
                                                 imageVector = Icons.Default.Star,
                                                 contentDescription = null,
                                                 tint = colors.scoreGold.copy(alpha = 0.7f),
-                                                modifier = Modifier.size(11.dp)
+                                                modifier = Modifier.size(10.dp)
                                             )
                                             Spacer(modifier = Modifier.width(2.dp))
                                             Text(
                                                 text = scoreStr,
-                                                style = MaterialTheme.typography.labelSmall,
+                                                style = MaterialTheme.typography.cardMeta,
                                                 color = colors.scoreGold.copy(alpha = 0.85f),
                                                 maxLines = 1,
                                                 softWrap = false
@@ -600,6 +604,17 @@ fun MediaCard(
                                 }
                             }
 
+                            // Airing strip + progress bar stacked on the left, Quick Increment button
+                            // to their right (bottom-aligned): the button doesn't add a row of its own,
+                            // so the bar stays flush with the cover's bottom edge.
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.Bottom
+                            ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
                             val shouldShowAiringSchedule = entry.isNotYetAiredOrPublished ||
                                     (entry.isAiring && (entry.mediaType == com.lx.tracklist.data.model.MediaType.ANIME || entry.mediaType == com.lx.tracklist.data.model.MediaType.SHOW))
                             if (shouldShowAiringSchedule) {
@@ -616,12 +631,12 @@ fun MediaCard(
                                             imageVector = Icons.Default.Schedule,
                                             contentDescription = null,
                                             tint = colors.airingBlue,
-                                            modifier = Modifier.size(11.dp)
+                                            modifier = Modifier.size(10.dp)
                                         )
                                         Spacer(modifier = Modifier.width(4.dp))
                                         Text(
                                             text = airingCardText,
-                                            style = MaterialTheme.typography.labelSmall,
+                                            style = MaterialTheme.typography.cardMeta,
                                             color = colors.airingBlue,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -630,15 +645,10 @@ fun MediaCard(
                                 }
                             }
 
-                            // Progress bar + Quick Increment button (bottom-aligned to the cover)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.Bottom
-                            ) {
                                 if (isBeyond) {
                                     Box(
                                         modifier = Modifier
-                                            .weight(1f)
+                                            .fillMaxWidth()
                                             .height(14.dp),
                                         contentAlignment = Alignment.CenterStart
                                     ) {
@@ -664,7 +674,7 @@ fun MediaCard(
                                 } else if (isSlime) {
                                     Box(
                                         modifier = Modifier
-                                            .weight(1f)
+                                            .fillMaxWidth()
                                             .height(14.dp),
                                         contentAlignment = Alignment.CenterStart
                                     ) {
@@ -690,7 +700,7 @@ fun MediaCard(
                                 } else if (isGate) {
                                     Box(
                                         modifier = Modifier
-                                            .weight(1f)
+                                            .fillMaxWidth()
                                             .height(10.dp),
                                         contentAlignment = Alignment.CenterStart
                                     ) {
@@ -715,7 +725,7 @@ fun MediaCard(
                                 } else if (isSky) {
                                     Box(
                                         modifier = Modifier
-                                            .weight(1f)
+                                            .fillMaxWidth()
                                             .height(11.dp),
                                         contentAlignment = Alignment.CenterStart
                                     ) {
@@ -740,7 +750,7 @@ fun MediaCard(
                                 } else {
                                     Box(
                                         modifier = Modifier
-                                            .weight(1f)
+                                            .fillMaxWidth()
                                             .height(6.dp)
                                             .clip(RoundedCornerShape(3.dp))
                                             .background(colors.progressTrack)
@@ -754,6 +764,8 @@ fun MediaCard(
                                         )
                                     }
                                 }
+
+                            }
 
                                 Spacer(modifier = Modifier.width(8.dp))
                                 val stepContentDescription = entry.progressStepContentDescription()
@@ -871,7 +883,7 @@ fun MediaCard(
                             Text(
                                 text = "🔗 ${correlatedRelated.size} Related:",
                                 color = colors.textSecondary,
-                                style = MaterialTheme.typography.caption,
+                                style = MaterialTheme.typography.cardSubtitle,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
@@ -887,7 +899,7 @@ fun MediaCard(
                                 Text(
                                     text = "$trackingCount Tracking",
                                     color = colors.primary,
-                                    style = MaterialTheme.typography.badge
+                                    style = MaterialTheme.typography.cardBadge
                                 )
                             }
 
@@ -902,7 +914,7 @@ fun MediaCard(
                                     Text(
                                         text = "$untrackedCount Untracked",
                                         color = com.lx.tracklist.ui.theme.LXWarningAmber,
-                                        style = MaterialTheme.typography.badge
+                                        style = MaterialTheme.typography.cardBadge
                                     )
                                 }
                             }
@@ -911,7 +923,7 @@ fun MediaCard(
                         Text(
                             text = if (isRelatedExpanded) "Hide ▲" else "View ▼",
                             color = colors.primary,
-                            style = MaterialTheme.typography.badge,
+                            style = MaterialTheme.typography.cardBadge,
                             maxLines = 1,
                             softWrap = false,
                             modifier = Modifier.padding(start = 6.dp)

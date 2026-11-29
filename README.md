@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.8.0-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-0.8.1-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -17,7 +17,17 @@
 
 ---
 
-## 🚀 What's New in v0.8.0
+## 🚀 What's New in v0.8.1
+
+v0.8.1 is a small follow-up that refines the compact media cards introduced in v0.8.0.
+
+- **🔤 Smaller Card Text (Home & Library)**: Card text is one size step smaller (title 13sp, studio/author and progress 10sp, badges and the airing schedule 9sp), so long two-line titles no longer push the card taller than its cover.
+- **➕ Tidier Bottom Row**: The **+1** quick-progress button now sits beside the airing schedule and progress bar instead of on its own row, so the progress bar lines up with the bottom of the cover even on airing entries. Works the same in every theme.
+- The Related footer under each card uses the same smaller text.
+
+---
+
+## 📦 v0.8.0 Release Notes
 
 v0.8.0 is a stability and polish release built from a full audit of v0.7.2 (201 fixes across every tab and category), plus a redesigned compact media card.
 
@@ -356,7 +366,7 @@ Your data belongs to you. You can export or import your collection at any time:
 LX Track List features a modern, distraction-free user interface optimized for OLED screens:
 - **True Black Background (`#000000`)**: Maximizes battery efficiency and contrast.
 - **Electric Neon Accent (`#A7EF60`)**: Vibrant visual feedback for active tabs, progress bars, and action buttons (customizable to any color).
-- **Compact Card Layout**: Cover-height cards with the title aligned to the top of the cover and the progress bar to its bottom, plus status badges and quick actions in a tight, scannable row.
+- **Compact Card Layout**: Cover-height cards with compact text: the title aligned to the top of the cover, the progress bar to its bottom with the **+1** quick action beside it, and status badges in a tight, scannable row.
 - **Edge-to-Edge Experience**: Full immersive Android edge-to-edge support with dynamic navigation bars.
 
 ---
