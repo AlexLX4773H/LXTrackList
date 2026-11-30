@@ -58,6 +58,14 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForwardIos
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.style.TextAlign
+import com.lx.tracklist.data.backup.AutoBackupInterval
+import com.lx.tracklist.data.backup.AutoBackupRules
+import com.lx.tracklist.ui.components.LXChip
+import com.lx.tracklist.util.formatCount
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Bookmark
@@ -620,6 +628,26 @@ fun SettingsScreen(
         )
     }
 
+    // Passkey prompt for an encrypted backup; the import preview opens once it decrypts.
+    state.encryptedImportPrompt?.let { prompt ->
+        val ownerName = prompt.profileName?.takeIf { it.isNotBlank() }
+        PasskeyVerificationDialog(
+            profileName = prompt.fileName,
+            expectedPasskey = "",
+            title = "Encrypted Backup",
+            subtitle = if (ownerName != null) {
+                "Enter the passkey \"$ownerName\" had when this backup was made"
+            } else {
+                "Enter the passkey this backup was encrypted with"
+            },
+            onPinEntered = { viewModel.submitEncryptedImportPasskey(it) },
+            externalError = prompt.error,
+            isVerifying = prompt.isDecrypting,
+            onSuccess = {},
+            onDismiss = { if (!prompt.isDecrypting) viewModel.cancelEncryptedImport() }
+        )
+    }
+
     // Import Preview and Confirmation Dialog
     val preview = state.importPreview
     if (preview != null) {
@@ -1040,6 +1068,10 @@ fun SettingsScreen(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    if (!state.activeUser.passKey.isNullOrBlank()) {
+                        EncryptedBackupNote(profileName = state.activeUser.name)
+                    }
+
                     // Export destination selection
                     Text(
                         text = "Export Destination:",
@@ -1151,7 +1183,12 @@ fun SettingsScreen(
                             viewModel.confirmExportToHomeOutput(context)
                         } else {
                             viewModel.startCustomExport {
-                                exportLauncher.launch("LX_Track_List_Backup_${System.currentTimeMillis()}.json")
+                                exportLauncher.launch(
+                                    StorageHelper.buildManualExportFileName(
+                                        stamp = System.currentTimeMillis().toString(),
+                                        encrypted = !state.activeUser.passKey.isNullOrBlank()
+                                    )
+                                )
                             }
                         }
                     },
@@ -1399,6 +1436,13 @@ fun SettingsScreen(
                             onClearCoverCache = { viewModel.clearCoverCache(context) },
                             onClearUnlinkedCoverCache = { viewModel.clearUnlinkedCoverCache(context) },
                             onChangeStoragePath = { viewModel.setCustomStoragePath(context, it) },
+                            onSetAutoBackupEnabled = { enabled ->
+                                if (enabled) ensureNotificationPermission()
+                                viewModel.setAutoBackupEnabled(context, enabled)
+                            },
+                            onSetAutoBackupInterval = { viewModel.setAutoBackupInterval(context, it) },
+                            onSetAutoBackupMaxCount = { viewModel.setAutoBackupMaxCount(context, it) },
+                            onChangeAutoBackupFolder = { viewModel.setAutoBackupFolder(context, it) },
                             onNavigateToExportGuides = { activeSubMenu = SettingsSubMenu.EXPORT_GUIDES }
                         )
                         SettingsSubMenu.CONFLICTS -> ConflictResolutionContent(
@@ -1565,6 +1609,13 @@ fun SettingsScreen(
                             onClearCoverCache = { viewModel.clearCoverCache(context) },
                             onClearUnlinkedCoverCache = { viewModel.clearUnlinkedCoverCache(context) },
                             onChangeStoragePath = { viewModel.setCustomStoragePath(context, it) },
+                            onSetAutoBackupEnabled = { enabled ->
+                                if (enabled) ensureNotificationPermission()
+                                viewModel.setAutoBackupEnabled(context, enabled)
+                            },
+                            onSetAutoBackupInterval = { viewModel.setAutoBackupInterval(context, it) },
+                            onSetAutoBackupMaxCount = { viewModel.setAutoBackupMaxCount(context, it) },
+                            onChangeAutoBackupFolder = { viewModel.setAutoBackupFolder(context, it) },
                             onNavigateToExportGuides = { activeSubMenu = SettingsSubMenu.EXPORT_GUIDES },
                             modifier = Modifier.widthIn(max = 840.dp)
                         )
@@ -2497,12 +2548,17 @@ private fun BackupStorageContent(
     onClearCoverCache: () -> Unit,
     onClearUnlinkedCoverCache: () -> Unit,
     onChangeStoragePath: (String?) -> Unit,
+    onSetAutoBackupEnabled: (Boolean) -> Unit,
+    onSetAutoBackupInterval: (AutoBackupInterval) -> Unit,
+    onSetAutoBackupMaxCount: (Int) -> Unit,
+    onChangeAutoBackupFolder: (String?) -> Unit,
     onNavigateToExportGuides: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var showReindexConfirmDialog by remember { mutableStateOf(false) }
     var showClearCacheConfirmDialog by remember { mutableStateOf(false) }
     var showChangeStorageDialog by remember { mutableStateOf(false) }
+    var showAutoBackupFolderDialog by remember { mutableStateOf(false) }
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
@@ -2742,6 +2798,14 @@ private fun BackupStorageContent(
                 }
             }
         }
+
+        AutoBackupCard(
+            state = state,
+            onSetEnabled = onSetAutoBackupEnabled,
+            onSetInterval = onSetAutoBackupInterval,
+            onSetMaxCount = onSetAutoBackupMaxCount,
+            onEditFolder = { showAutoBackupFolderDialog = true }
+        )
 
         // Help on Exporting from Sources Banner
         if (onNavigateToExportGuides != null) {
@@ -3268,6 +3332,22 @@ private fun BackupStorageContent(
                 onConfirm = { newPath ->
                     onChangeStoragePath(newPath)
                     showChangeStorageDialog = false
+                }
+            )
+        }
+
+        if (showAutoBackupFolderDialog) {
+            val defaultFolder = state.defaultAutoBackupFolderPath
+            ChangeStorageLocationDialog(
+                currentPath = state.autoBackupFolderPath,
+                defaultPath = defaultFolder,
+                title = "Auto Backup Folder",
+                description = "Choose where automatic backups are saved. Defaults to $defaultFolder (inside the Root Storage Folder).",
+                fieldLabel = "Auto Backup Folder Path",
+                onDismiss = { showAutoBackupFolderDialog = false },
+                onConfirm = { newPath ->
+                    onChangeAutoBackupFolder(newPath)
+                    showAutoBackupFolderDialog = false
                 }
             )
         }
@@ -5552,6 +5632,11 @@ private fun AboutContent(
                     path = state.homeFolderPath.ifBlank { "/storage/emulated/0/LXTrackList" }
                 )
 
+                StorageLocationItem(
+                    label = "Auto Backup Folder",
+                    path = state.autoBackupFolderPath.ifBlank { "/storage/emulated/0/LXTrackList/output/autobackup" }
+                )
+
                 HorizontalDivider(color = LXBorder, thickness = 1.dp)
 
                 Text(
@@ -5566,6 +5651,218 @@ private fun AboutContent(
         }
 
         Spacer(modifier = Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun AutoBackupCard(
+    state: SettingsUiState,
+    onSetEnabled: (Boolean) -> Unit,
+    onSetInterval: (AutoBackupInterval) -> Unit,
+    onSetMaxCount: (Int) -> Unit,
+    onEditFolder: () -> Unit
+) {
+    val colors = LocalLXColors.current
+    val backup = state.autoBackup
+    val controlsAlpha = if (backup.enabled) 1f else 0.45f
+    val lastBackupText = remember(backup.lastBackupAt) {
+        if (backup.lastBackupAt > 0L) {
+            java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
+                .format(java.util.Date(backup.lastBackupAt))
+        } else {
+            "Never"
+        }
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
+        border = androidx.compose.foundation.BorderStroke(lxCardBorderWidth(), LXBorder),
+        shape = lxCardShape()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.Backup, contentDescription = null, tint = LXPrimaryGreen)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "Automatic Backups",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = LXTextPrimary,
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Switch(
+                    checked = backup.enabled,
+                    onCheckedChange = onSetEnabled,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = if (colors.isLight) Color.White else colors.background,
+                        checkedTrackColor = colors.primary,
+                        uncheckedThumbColor = colors.textSecondary,
+                        uncheckedTrackColor = colors.border
+                    )
+                )
+            }
+
+            Text(
+                text = "Backs up every profile when the app is opened or running, once per interval. " +
+                    "Profiles with a passkey are encrypted with their passkey.",
+                style = MaterialTheme.typography.bodySmall,
+                color = LXTextSecondary
+            )
+
+            Column(
+                modifier = Modifier.alpha(controlsAlpha),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Text(
+                    text = "Frequency",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = LXTextSecondary
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AutoBackupInterval.entries.forEach { interval ->
+                        LXChip(
+                            selected = backup.interval == interval,
+                            label = interval.label,
+                            onClick = { if (backup.enabled) onSetInterval(interval) }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = "Keep last ${backup.maxBackups} per profile",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = LXTextPrimary
+                        )
+                        Text(
+                            text = "Older ones are deleted after each new backup",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = LXTextSecondary
+                        )
+                    }
+                    IconButton(
+                        onClick = { onSetMaxCount(backup.maxBackups - 1) },
+                        enabled = backup.enabled && backup.maxBackups > AutoBackupRules.MAX_BACKUPS_RANGE.first
+                    ) {
+                        Icon(Icons.Default.Remove, contentDescription = "Keep fewer backups", tint = LXPrimaryGreen)
+                    }
+                    Text(
+                        text = backup.maxBackups.toString(),
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        color = LXTextPrimary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.widthIn(min = 28.dp)
+                    )
+                    IconButton(
+                        onClick = { onSetMaxCount(backup.maxBackups + 1) },
+                        enabled = backup.enabled && backup.maxBackups < AutoBackupRules.MAX_BACKUPS_RANGE.last
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = "Keep more backups", tint = LXPrimaryGreen)
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(LXSurfaceElevated)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Folder: ",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = LXPrimaryGreen
+                    )
+                    Text(
+                        text = state.autoBackupFolderPath,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                        color = LXTextPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 8.dp)
+                    )
+                    IconButton(
+                        onClick = onEditFolder,
+                        enabled = backup.enabled,
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Edit,
+                            contentDescription = "Change Auto Backup Folder",
+                            tint = LXPrimaryGreen,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+            }
+
+            InfoRow(label = "Last auto backup", value = lastBackupText)
+
+            if (backup.isRunning) {
+                val fraction = if (backup.progressTotal > 0) {
+                    (backup.progressDone.toFloat() / backup.progressTotal).coerceIn(0f, 1f)
+                } else 0f
+                LinearProgressIndicator(
+                    progress = { fraction },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = LXPrimaryGreen,
+                    trackColor = LXBorder
+                )
+                Text(
+                    text = "Backing up ${backup.currentProfileName ?: "profiles"}... " +
+                        "${formatCount(backup.progressDone)} / ${formatCount(backup.progressTotal)} entries",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = LXTextSecondary
+                )
+            }
+
+            if (backup.enabled && !state.hasStoragePermission) {
+                Text(
+                    text = "Needs storage access. Grant it in Home Storage Folder above.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = LXScoreGold
+                )
+            } else if (backup.enabled && !backup.isRunning && !backup.lastError.isNullOrBlank()) {
+                Text(
+                    text = "Last attempt failed: ${backup.lastError}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = LXErrorRed
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EncryptedBackupNote(profileName: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(LXPrimaryGreen.copy(alpha = 0.08f))
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Default.Lock, contentDescription = null, tint = LXPrimaryGreen, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = "This backup will be encrypted with \"$profileName\"'s passkey. You'll need that passkey to import it.",
+            style = MaterialTheme.typography.bodySmall,
+            color = LXTextPrimary
+        )
     }
 }
 
@@ -5612,10 +5909,13 @@ private fun StorageLocationItem(
 private fun ChangeStorageLocationDialog(
     currentPath: String,
     onDismiss: () -> Unit,
-    onConfirm: (String?) -> Unit
+    onConfirm: (String?) -> Unit,
+    defaultPath: String = remember { StorageHelper.getDefaultBaseDir().absolutePath },
+    title: String = "Change Storage Location",
+    description: String = "Specify the root folder where all backups, input files, output exports, and data reports are stored. Defaults to $defaultPath.",
+    fieldLabel: String = "Storage Folder Path"
 ) {
     var pathInput by remember { mutableStateOf(currentPath) }
-    val defaultPath = remember { StorageHelper.getDefaultBaseDir().absolutePath }
     val isDefault = pathInput.trim() == defaultPath || pathInput.isBlank()
 
     val folderPickerLauncher = rememberLauncherForActivityResult(
@@ -5633,7 +5933,7 @@ private fun ChangeStorageLocationDialog(
         onDismissRequest = onDismiss,
         title = {
             Text(
-                text = "Change Storage Location",
+                text = title,
                 color = LXTextPrimary,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold
@@ -5645,7 +5945,7 @@ private fun ChangeStorageLocationDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(
-                    text = "Specify the root folder where all backups, input files, output exports, and data reports are stored. Defaults to $defaultPath.",
+                    text = description,
                     style = MaterialTheme.typography.bodySmall,
                     color = LXTextSecondary
                 )
@@ -5653,7 +5953,7 @@ private fun ChangeStorageLocationDialog(
                 OutlinedTextField(
                     value = pathInput,
                     onValueChange = { pathInput = it },
-                    label = { Text("Storage Folder Path", color = LXTextSecondary) },
+                    label = { Text(fieldLabel, color = LXTextSecondary) },
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = LXTextPrimary,

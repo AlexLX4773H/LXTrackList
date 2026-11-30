@@ -40,6 +40,11 @@ object StorageHelper {
     private const val KEY_CUSTOM_STORAGE_PATH = "custom_storage_path"
     internal const val MAX_AUTO_SNAPSHOTS = 5
     internal const val SNAPSHOT_FILE_PREFIX = "LX_AutoSnapshot_"
+    private const val AUTO_BACKUP_FOLDER_NAME = "autobackup"
+
+    /** `LX_Track_List_Backup_<stamp>.json`, with `_Encrypted` when the file is passkey-encrypted. */
+    fun buildManualExportFileName(stamp: String, encrypted: Boolean): String =
+        "LX_Track_List_Backup_$stamp${if (encrypted) "_Encrypted" else ""}.json"
 
     @Volatile
     private var cachedCustomPath: String? = null
@@ -299,10 +304,21 @@ object StorageHelper {
             }
     }
 
-    fun exportToJsonFile(jsonContent: String): File {
+    fun getDefaultAutoBackupFolder(): File = File(File(getBaseDir(), "output"), AUTO_BACKUP_FOLDER_NAME)
+
+    /** Automatic-backup folder: [customPath] when set, else `<root>/output/autobackup`. Created if missing. */
+    fun getAutoBackupFolder(customPath: String?): File {
+        val folder = customPath?.trim()?.takeIf { it.isNotBlank() }?.let { File(it) } ?: getDefaultAutoBackupFolder()
+        if (!folder.exists()) {
+            folder.mkdirs()
+        }
+        return folder
+    }
+
+    fun exportToJsonFile(jsonContent: String, encrypted: Boolean = false): File {
         val outputDir = getOutputFolder()
         val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val targetFile = File(outputDir, "LX_Track_List_Backup_$timestamp.json")
+        val targetFile = File(outputDir, buildManualExportFileName(timestamp, encrypted))
 
         FileOutputStream(targetFile).use { fos ->
             fos.write(jsonContent.toByteArray(Charsets.UTF_8))

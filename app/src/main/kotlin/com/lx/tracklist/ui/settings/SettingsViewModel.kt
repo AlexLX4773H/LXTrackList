@@ -11,7 +11,14 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import com.lx.tracklist.LXApplication
 import com.lx.tracklist.util.NotificationHelper
+import com.lx.tracklist.data.backup.AutoBackupInterval
+import com.lx.tracklist.data.backup.AutoBackupManager
+import com.lx.tracklist.data.backup.AutoBackupState
+import com.lx.tracklist.data.exporter.EncryptedBackup
+import com.lx.tracklist.data.exporter.EncryptedBackupEnvelope
+import com.lx.tracklist.data.exporter.ExportedBackup
 import com.lx.tracklist.data.exporter.JsonExporter
+import com.lx.tracklist.data.exporter.WrongPasskeyException
 import com.lx.tracklist.data.importer.CsvImporter
 import com.lx.tracklist.data.importer.JsonImportResult
 import com.lx.tracklist.data.importer.JsonImporter
@@ -50,11 +57,24 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-/** Result of reading an import file: a Jellyfin library/user picker, or parsed entries for the category picker. */
+/**
+ * Result of reading an import file: a Jellyfin library/user picker, parsed entries for the category picker,
+ * or a passkey-encrypted backup that needs its passkey before it can be read.
+ */
 sealed interface PreparedImport {
     data class Jellyfin(val preview: JellyfinImportPreview) : PreparedImport
     data class Parsed(val result: JsonImportResult) : PreparedImport
+    data class Encrypted(val envelope: EncryptedBackupEnvelope) : PreparedImport
 }
+
+/** An encrypted backup waiting for the passkey it was made with. */
+data class EncryptedImportPrompt(
+    val fileName: String,
+    val profileName: String?,
+    val envelope: EncryptedBackupEnvelope,
+    val isDecrypting: Boolean = false,
+    val error: String? = null
+)
 
 data class ImportCategoryGroup(
     val key: String,
@@ -295,7 +315,11 @@ data class SettingsUiState(
     val duplicateMergePreview: List<com.lx.tracklist.data.repository.DuplicateMergePair>? = null,
     val isScanningDuplicates: Boolean = false,
     val isMergingDuplicates: Boolean = false,
-    val refetchEntryCounts: Map<SyncJob, Int> = emptyMap()
+    val refetchEntryCounts: Map<SyncJob, Int> = emptyMap(),
+    val encryptedImportPrompt: EncryptedImportPrompt? = null,
+    val autoBackup: AutoBackupState = AutoBackupState(),
+    val autoBackupFolderPath: String = "",
+    val defaultAutoBackupFolderPath: String = ""
 )
 
 class SettingsViewModel(
@@ -364,8 +388,13 @@ class SettingsViewModel(
                 return PreparedImport.Jellyfin(jellyfin)
             }
             val bytes = StorageHelper.openFileInputStream(file).use { it.readBytes() }
+            EncryptedBackup.readEnvelope(bytes)?.let { return PreparedImport.Encrypted(it) }
             return PreparedImport.Parsed(parseBytesWithContentSniffing(bytes, fileName, importAsFavorites))
         }
+
+        internal const val ENCRYPTED_IMPORT_ALL_SKIP_NOTE =
+            "Encrypted backup: import it on its own to enter its passkey"
+        internal const val WRONG_BACKUP_PASSKEY_MESSAGE = "Incorrect passkey for this backup"
 
         /** Entries (re-targeted at [targetUserId]) and sub-categories that a confirmed import writes. */
         internal fun entriesAndSubCategoriesForImport(
@@ -509,6 +538,16 @@ class SettingsViewModel(
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
     init {
+        viewModelScope.launch {
+            AutoBackupManager.state.collect { backup ->
+                _uiState.update { state ->
+                    state.copy(
+                        autoBackup = backup,
+                        autoBackupFolderPath = autoBackupFolderPath(backup.customFolderPath, state.homeFolderPath)
+                    )
+                }
+            }
+        }
         viewModelScope.launch {
             repository.customCategories.collect { cats ->
                 _uiState.update { it.copy(customCategories = cats) }
@@ -946,10 +985,40 @@ class SettingsViewModel(
             it.copy(
                 hasStoragePermission = hasPerm,
                 inputFiles = files,
-                homeFolderPath = path
+                homeFolderPath = path,
+                defaultAutoBackupFolderPath = defaultAutoBackupFolderPath(path),
+                autoBackupFolderPath = autoBackupFolderPath(it.autoBackup.customFolderPath, path)
             )
         }
         refreshCoverCacheStats(context)
+    }
+
+    private fun defaultAutoBackupFolderPath(homeFolderPath: String): String =
+        "${homeFolderPath.ifBlank { "/storage/emulated/0/LXTrackList" }.trimEnd('/')}/output/autobackup"
+
+    private fun autoBackupFolderPath(customPath: String?, homeFolderPath: String): String =
+        customPath ?: defaultAutoBackupFolderPath(homeFolderPath)
+
+    fun setAutoBackupEnabled(context: Context, enabled: Boolean) {
+        AutoBackupManager.setEnabled(context, enabled)
+    }
+
+    fun setAutoBackupInterval(context: Context, interval: AutoBackupInterval) {
+        AutoBackupManager.setInterval(context, interval)
+    }
+
+    fun setAutoBackupMaxCount(context: Context, maxBackups: Int) {
+        AutoBackupManager.setMaxBackups(context, maxBackups)
+    }
+
+    fun setAutoBackupFolder(context: Context, path: String?) {
+        AutoBackupManager.setCustomFolder(context, path)
+        _uiState.update {
+            it.copy(
+                statusMessage = if (path.isNullOrBlank()) "Auto backup folder reset to default." else "Auto backup folder updated.",
+                isErrorMessage = false
+            )
+        }
     }
 
     fun setCustomStoragePath(context: Context, path: String?) {
@@ -1276,50 +1345,11 @@ class SettingsViewModel(
                 val prepared = withContext(Dispatchers.IO) {
                     prepareImportFromFile(fileInfo.file, fileInfo.name, _uiState.value.isTachiyomiImportAsFavorites)
                 }
-                val parsed = when (prepared) {
-                    is PreparedImport.Jellyfin -> {
-                        showJellyfinPreview(prepared.preview, fileInfo.name)
-                        return@launch
-                    }
-                    is PreparedImport.Parsed -> prepared.result
-                }
-                val entries = parsed.entries
-
-                if (entries.isEmpty()) {
-                    val reasonSuffix = parsed.errors.firstOrNull()?.let { " ($it)" } ?: ""
-                    _uiState.update {
-                        it.copy(
-                            isPreparingImport = false,
-                            statusMessage = "No valid media entries found in ${fileInfo.name}$reasonSuffix",
-                            isErrorMessage = true
-                        )
-                    }
-                    return@launch
-                }
-
-                val groups = buildCategoryGroups(entries)
-                val allKeys = groups.map { it.key }.toSet()
-                val isTachiyomi = fileInfo.name.endsWith(".tachibk", ignoreCase = true) ||
-                        fileInfo.name.endsWith(".proto.gz", ignoreCase = true) ||
-                        fileInfo.fileType.contains("Tachiyomi", ignoreCase = true) ||
-                        entries.any { ExternalSources.canonical(it.externalSource) == ExternalSources.TACHIYOMI }
-
-                _uiState.update {
-                    it.copy(
-                        isPreparingImport = false,
-                        importPreview = ImportPreviewState(
-                            sourceName = fileInfo.name,
-                            allEntries = entries,
-                            categoryGroups = groups,
-                            selectedCategoryKeys = allKeys,
-                            isTachiyomiSource = isTachiyomi,
-                            importFavorites = _uiState.value.isTachiyomiImportAsFavorites,
-                            importParseErrors = parsed.errors,
-                            customCategories = parsed.customCategories,
-                            subCategories = parsed.subCategories
-                        )
-                    )
-                }
+                handlePreparedImport(
+                    prepared = prepared,
+                    sourceName = fileInfo.name,
+                    isTachiyomiFileType = fileInfo.fileType.contains("Tachiyomi", ignoreCase = true)
+                )
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
@@ -1357,6 +1387,10 @@ class SettingsViewModel(
                             continue
                         }
                         val bytes = StorageHelper.openFileInputStream(fileInfo.file).use { it.readBytes() }
+                        if (EncryptedBackup.isEncryptedBackup(bytes)) {
+                            allErrors.add("${fileInfo.name}: $ENCRYPTED_IMPORT_ALL_SKIP_NOTE")
+                            continue
+                        }
                         val parsed = parseBytesForImport(bytes, fileInfo.name)
                         allParsedEntries.addAll(parsed.entries)
                         allParsedCustomCategories.addAll(parsed.customCategories)
@@ -1642,24 +1676,17 @@ class SettingsViewModel(
                 )
             }
             try {
-                val (exportCustomCategories, exportSubCategories, json) = withContext(Dispatchers.IO) {
-                    val customCats = repository.getCustomCategoriesSync().filter { cat ->
-                        filteredEntries.any { it.customCategory.equals(cat.name, ignoreCase = true) }
-                    }
-                    val subCats = repository.getAllSubCategoriesSync().filter { sub ->
-                        filteredEntries.any { it.subCategory.equals(sub.name, ignoreCase = true) }
-                    }
-                    Triple(customCats, subCats, JsonExporter.exportToJson(filteredEntries, customCats, subCats))
-                }
-                val targetFile = withContext(Dispatchers.IO) {
-                    StorageHelper.exportToJsonFile(json)
+                val profile = repository.activeUser.value
+                val (exported, targetFile) = withContext(Dispatchers.IO) {
+                    val exported = exportEntriesForActiveProfile(filteredEntries)
+                    exported to StorageHelper.exportToJsonFile(exported.content, encrypted = exported.isEncrypted)
                 }
 
                 _uiState.update {
                     it.copy(
                         isExporting = false,
                         exportPreview = null,
-                        statusMessage = "Saved ${filteredEntries.size} entries to:\n${targetFile.absolutePath}",
+                        statusMessage = "Saved ${filteredEntries.size} entries${encryptedNote(exported, profile)} to:\n${targetFile.absolutePath}",
                         isErrorMessage = false
                     )
                 }
@@ -1715,31 +1742,23 @@ class SettingsViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isExporting = true, statusMessage = null) }
             try {
-                val exportedCount = withContext(Dispatchers.IO) {
+                val profile = repository.activeUser.value
+                val (exportedCount, exported) = withContext(Dispatchers.IO) {
                     val entries = cachedEntries ?: repository.getAllEntriesSync().filter { entry ->
                         savedCategoryKeys!!.contains(getCategoryKeyForEntry(entry))
                     }
                     if (entries.isEmpty()) {
                         throw IllegalStateException("Selected categories contain no entries to export")
                     }
-                    val customCats = repository.getCustomCategoriesSync().filter { cat ->
-                        entries.any { it.customCategory.equals(cat.name, ignoreCase = true) }
-                    }
-                    val subCats = repository.getAllSubCategoriesSync().filter { sub ->
-                        entries.any { it.subCategory.equals(sub.name, ignoreCase = true) }
-                    }
-                    val outputStream = context.contentResolver.openOutputStream(destinationUri)
-                        ?: throw IllegalStateException("Cannot write to destination file")
-                    outputStream.use { out ->
-                        JsonExporter.writeToStream(entries, out, customCats, subCats)
-                    }
-                    entries.size
+                    val exported = exportEntriesForActiveProfile(entries)
+                    writeExportToUri(context, destinationUri, exported)
+                    entries.size to exported
                 }
 
                 _uiState.update {
                     it.copy(
                         isExporting = false,
-                        statusMessage = "Successfully exported $exportedCount entries to JSON backup",
+                        statusMessage = "Successfully exported $exportedCount entries${encryptedNote(exported, profile)} to JSON backup",
                         isErrorMessage = false
                     )
                 }
@@ -1772,49 +1791,7 @@ class SettingsViewModel(
                         temp.delete()
                     }
                 }
-                val parsed = when (prepared) {
-                    is PreparedImport.Jellyfin -> {
-                        showJellyfinPreview(prepared.preview, fileName)
-                        return@launch
-                    }
-                    is PreparedImport.Parsed -> prepared.result
-                }
-                val entries = parsed.entries
-
-                if (entries.isEmpty()) {
-                    val reasonSuffix = parsed.errors.firstOrNull()?.let { " ($it)" } ?: ""
-                    _uiState.update {
-                        it.copy(
-                            isPreparingImport = false,
-                            statusMessage = "No valid media entries found in $fileName$reasonSuffix",
-                            isErrorMessage = true
-                        )
-                    }
-                    return@launch
-                }
-
-                val groups = buildCategoryGroups(entries)
-                val allKeys = groups.map { it.key }.toSet()
-                val isTachiyomi = fileName.endsWith(".tachibk", ignoreCase = true) ||
-                        fileName.endsWith(".proto.gz", ignoreCase = true) ||
-                        entries.any { ExternalSources.canonical(it.externalSource) == ExternalSources.TACHIYOMI }
-
-                _uiState.update {
-                    it.copy(
-                        isPreparingImport = false,
-                        importPreview = ImportPreviewState(
-                            sourceName = fileName,
-                            allEntries = entries,
-                            categoryGroups = groups,
-                            selectedCategoryKeys = allKeys,
-                            isTachiyomiSource = isTachiyomi,
-                            importFavorites = _uiState.value.isTachiyomiImportAsFavorites,
-                            importParseErrors = parsed.errors,
-                            customCategories = parsed.customCategories,
-                            subCategories = parsed.subCategories
-                        )
-                    )
-                }
+                handlePreparedImport(prepared, fileName)
             } catch (e: Exception) {
                 _uiState.update {
                     it.copy(
@@ -1831,22 +1808,23 @@ class SettingsViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isExporting = true, statusMessage = null) }
             try {
-                val allEntries = withContext(Dispatchers.IO) {
+                val profile = repository.activeUser.value
+                val (allEntries, exported) = withContext(Dispatchers.IO) {
                     val entriesList = repository.getAllEntriesSync()
-                    val customCats = repository.getCustomCategoriesSync()
-                    val subCats = repository.getAllSubCategoriesSync()
-                    val outputStream = context.contentResolver.openOutputStream(destinationUri)
-                        ?: throw IllegalStateException("Cannot write to destination file")
-                    outputStream.use { out ->
-                        JsonExporter.writeToStream(entriesList, out, customCats, subCats)
-                    }
-                    entriesList
+                    val exported = JsonExporter.exportForProfile(
+                        entries = entriesList,
+                        customCategories = repository.getCustomCategoriesSync(),
+                        subCategories = repository.getAllSubCategoriesSync(),
+                        profile = profile
+                    )
+                    writeExportToUri(context, destinationUri, exported)
+                    entriesList to exported
                 }
 
                 _uiState.update {
                     it.copy(
                         isExporting = false,
-                        statusMessage = "Successfully exported ${allEntries.size} entries to JSON backup",
+                        statusMessage = "Successfully exported ${allEntries.size} entries${encryptedNote(exported, profile)} to JSON backup",
                         isErrorMessage = false
                     )
                 }
@@ -1953,6 +1931,112 @@ class SettingsViewModel(
             importAsFavorites = _uiState.value.isTachiyomiImportAsFavorites
         )
 
+    /** Routes a prepared import to the Jellyfin picker, the passkey prompt, or the category picker. */
+    private fun handlePreparedImport(
+        prepared: PreparedImport,
+        sourceName: String,
+        isTachiyomiFileType: Boolean = false
+    ) {
+        when (prepared) {
+            is PreparedImport.Jellyfin -> showJellyfinPreview(prepared.preview, sourceName)
+            is PreparedImport.Encrypted -> _uiState.update {
+                it.copy(
+                    isPreparingImport = false,
+                    encryptedImportPrompt = EncryptedImportPrompt(
+                        fileName = sourceName,
+                        profileName = prepared.envelope.profileName,
+                        envelope = prepared.envelope
+                    )
+                )
+            }
+            is PreparedImport.Parsed -> showParsedImportPreview(prepared.result, sourceName, isTachiyomiFileType)
+        }
+    }
+
+    /** Opens the import dialog with the category picker for [parsed], or reports that nothing was found. */
+    private fun showParsedImportPreview(
+        parsed: JsonImportResult,
+        sourceName: String,
+        isTachiyomiFileType: Boolean = false
+    ) {
+        val entries = parsed.entries
+        if (entries.isEmpty()) {
+            val reasonSuffix = parsed.errors.firstOrNull()?.let { " ($it)" } ?: ""
+            _uiState.update {
+                it.copy(
+                    isPreparingImport = false,
+                    statusMessage = "No valid media entries found in $sourceName$reasonSuffix",
+                    isErrorMessage = true
+                )
+            }
+            return
+        }
+
+        val groups = buildCategoryGroups(entries)
+        val allKeys = groups.map { it.key }.toSet()
+        val isTachiyomi = sourceName.endsWith(".tachibk", ignoreCase = true) ||
+                sourceName.endsWith(".proto.gz", ignoreCase = true) ||
+                isTachiyomiFileType ||
+                entries.any { ExternalSources.canonical(it.externalSource) == ExternalSources.TACHIYOMI }
+
+        _uiState.update {
+            it.copy(
+                isPreparingImport = false,
+                importPreview = ImportPreviewState(
+                    sourceName = sourceName,
+                    allEntries = entries,
+                    categoryGroups = groups,
+                    selectedCategoryKeys = allKeys,
+                    isTachiyomiSource = isTachiyomi,
+                    importFavorites = it.isTachiyomiImportAsFavorites,
+                    importParseErrors = parsed.errors,
+                    customCategories = parsed.customCategories,
+                    subCategories = parsed.subCategories
+                )
+            )
+        }
+    }
+
+    /** Tries [passkey] on the pending encrypted backup; on success the normal import preview opens. */
+    fun submitEncryptedImportPasskey(passkey: String) {
+        val prompt = _uiState.value.encryptedImportPrompt ?: return
+        if (prompt.isDecrypting) return
+        _uiState.update { it.copy(encryptedImportPrompt = prompt.copy(isDecrypting = true, error = null)) }
+        viewModelScope.launch {
+            try {
+                val parsed = withContext(Dispatchers.Default) {
+                    val plain = EncryptedBackup.decrypt(prompt.envelope, passkey)
+                    JsonImporter.parseWithReport(plain.byteInputStream(Charsets.UTF_8))
+                }
+                _uiState.update { it.copy(encryptedImportPrompt = null) }
+                showParsedImportPreview(parsed, prompt.fileName)
+            } catch (_: WrongPasskeyException) {
+                _uiState.update { state ->
+                    state.copy(
+                        encryptedImportPrompt = state.encryptedImportPrompt?.copy(
+                            isDecrypting = false,
+                            error = WRONG_BACKUP_PASSKEY_MESSAGE
+                        )
+                    )
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        encryptedImportPrompt = null,
+                        statusMessage = "Import failed: ${e.localizedMessage ?: "Unknown error"}",
+                        isErrorMessage = true
+                    )
+                }
+            }
+        }
+    }
+
+    fun cancelEncryptedImport() {
+        _uiState.update { it.copy(encryptedImportPrompt = null) }
+    }
+
     /** Opens the import dialog with the Jellyfin user/library picker. */
     private fun showJellyfinPreview(jellyfin: JellyfinImportPreview, fileName: String) {
         _uiState.update {
@@ -2009,10 +2093,35 @@ class SettingsViewModel(
         if (existingEntries.isEmpty()) return
         val customCats = repository.getCustomCategoriesSync(activeUserId)
         val subCats = repository.getAllSubCategoriesSync(activeUserId)
-        val snapshotJson = JsonExporter.exportToJson(existingEntries, customCats, subCats)
+        // Snapshots land in shared storage, so a passkey profile's snapshot is encrypted like its exports.
+        val profile = repository.activeUser.value.takeIf { it.id == activeUserId }
+            ?: repository.getAllUsersSync().firstOrNull { it.id == activeUserId }
+        val snapshot = JsonExporter.exportForProfile(existingEntries, customCats, subCats, profile)
         val fallbackDir = java.io.File(appContext.filesDir, "backup")
-        StorageHelper.createPreImportSnapshot(snapshotJson, fallbackBackupDir = fallbackDir)
+        StorageHelper.createPreImportSnapshot(snapshot.content, fallbackBackupDir = fallbackDir)
     }
+
+    /** Backup body for [entries] of the active profile with only the categories they use; encrypted for passkey profiles. */
+    private suspend fun exportEntriesForActiveProfile(entries: List<MediaEntry>): ExportedBackup {
+        val (customCats, subCats) = JsonExporter.categoriesUsedBy(
+            entries,
+            repository.getCustomCategoriesSync(),
+            repository.getAllSubCategoriesSync()
+        )
+        return JsonExporter.exportForProfile(entries, customCats, subCats, repository.activeUser.value)
+    }
+
+    private fun writeExportToUri(context: Context, destinationUri: Uri, exported: ExportedBackup) {
+        val outputStream = context.contentResolver.openOutputStream(destinationUri)
+            ?: throw IllegalStateException("Cannot write to destination file")
+        outputStream.use { out ->
+            out.write(exported.content.toByteArray(Charsets.UTF_8))
+            out.flush()
+        }
+    }
+
+    private fun encryptedNote(exported: ExportedBackup, profile: UserProfile): String =
+        if (exported.isEncrypted) " (encrypted with \"${profile.name}\" passkey)" else ""
 
 }
 

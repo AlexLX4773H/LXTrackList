@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -60,11 +61,18 @@ fun PasskeyVerificationDialog(
     secondaryActionText: String? = null,
     properties: androidx.compose.ui.window.DialogProperties = androidx.compose.ui.window.DialogProperties(),
     onExplicitDismiss: (() -> Unit)? = null,
+    // External verification: when set, a full PIN is handed to the caller instead of being compared with
+    // [expectedPasskey], and the caller reports a wrong PIN through [externalError] once [isVerifying] ends.
+    onPinEntered: ((String) -> Unit)? = null,
+    externalError: String? = null,
+    isVerifying: Boolean = false,
     onSuccess: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val lockoutKey = remember(profileId, profileName) {
-        PasskeyLockoutStore.keyFor(profileId, profileName)
+    val externalMode = onPinEntered != null
+    val lockoutKey = remember(profileId, profileName, externalMode) {
+        // External checks never record attempts, so they use their own key and never inherit a profile's cooldown.
+        if (externalMode) "external:$profileName" else PasskeyLockoutStore.keyFor(profileId, profileName)
     }
     var enteredDigits by remember(lockoutKey) { mutableStateOf("") }
     var failedAttempts by remember(lockoutKey) {
@@ -90,6 +98,14 @@ fun PasskeyVerificationDialog(
 
     val isCooldownActive = cooldownSecondsRemaining > 0
 
+    // External mode: once verification finishes without closing the dialog, the PIN was wrong.
+    LaunchedEffect(isVerifying, externalError) {
+        if (onPinEntered != null && !isVerifying && externalError != null) {
+            enteredDigits = ""
+            errorMessage = externalError
+        }
+    }
+
     // 10s cooldown countdown timer synchronized with persisted end timestamp
     LaunchedEffect(lockoutKey, isCooldownActive) {
         if (isCooldownActive) {
@@ -104,13 +120,15 @@ fun PasskeyVerificationDialog(
     }
 
     fun handleDigitPress(digit: Char) {
-        if (isCooldownActive || enteredDigits.length >= 4) return
+        if (isCooldownActive || isVerifying || enteredDigits.length >= 4) return
         val next = enteredDigits + digit
         enteredDigits = next
         errorMessage = null
 
         if (next.length == 4) {
-            if (next == expectedPasskey) {
+            if (onPinEntered != null) {
+                onPinEntered(next)
+            } else if (next == expectedPasskey) {
                 PasskeyLockoutStore.tracker.recordSuccess(lockoutKey)
                 onSuccess()
             } else {
@@ -124,7 +142,7 @@ fun PasskeyVerificationDialog(
     }
 
     fun handleBackspace() {
-        if (isCooldownActive || enteredDigits.isEmpty()) return
+        if (isCooldownActive || isVerifying || enteredDigits.isEmpty()) return
         enteredDigits = enteredDigits.dropLast(1)
         errorMessage = null
     }
@@ -217,6 +235,22 @@ fun PasskeyVerificationDialog(
                             text = "Cooldown active: try again in ${cooldownSecondsRemaining}s",
                             color = LXErrorRed,
                             style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                } else if (isVerifying) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            color = LXPrimaryGreen,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = "Checking passkey...",
+                            color = LXTextSecondary,
+                            style = MaterialTheme.typography.bodySmall
                         )
                     }
                 } else if (errorMessage != null) {

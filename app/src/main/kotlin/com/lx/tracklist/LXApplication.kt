@@ -5,6 +5,7 @@ import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
 import coil.memory.MemoryCache
+import com.lx.tracklist.data.backup.AutoBackupManager
 import com.lx.tracklist.data.local.CoverCacheManager
 import com.lx.tracklist.data.local.FailedCoverTracker
 import com.lx.tracklist.data.local.LXTrackListDatabase
@@ -42,6 +43,7 @@ class LXApplication : Application(), ImageLoaderFactory {
         instance = this
         com.lx.tracklist.ui.theme.ThemeManager.init(this)
         StorageHelper.init(this)
+        AutoBackupManager.init(this)
         NotificationHelper.initNotificationChannels(this)
         TmdbDnsHelper.createDoHResolver(this)
         TmdbApiClient.initWithDoH(this)

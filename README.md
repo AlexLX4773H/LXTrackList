@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.8.5-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-0.8.6-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -17,12 +17,17 @@
 
 ---
 
-## 🚀 What's New in v0.8.5
+## 🚀 What's New in v0.8.6
 
-v0.8.5 brightens the status colors on the Stats screen.
+v0.8.6 adds automatic backups and protects passkey profiles' backups with their passkey.
 
-- **🎨 Brighter Status Colors (Stats)**: The status colors added in v0.8.4 looked too dull on the dark background. Each one is now a brighter version of the same color: **In Progress** green, **Completed** blue, **On Hold** gold, **Dropped** red, and **Planned** grey. Completed and Dropped, which were the hardest to see, now stand out clearly against the dark cards.
-- The colors still stay the same in every theme. They apply to Status Overview, each category's status bar and legend, and View Full Breakdown.
+- **🗓️ Automatic Backups**: Turn on **Settings > Backup & Restore > Automatic Backups** and pick **Daily**, **Every 2 days**, or **Weekly**. When you open the app (or while it stays open), it checks whether that period's backup exists and creates it if not. Daily means one backup per calendar day.
+  - Every profile is backed up to its own JSON file in `output/autobackup/` inside your Root Storage Folder. You can choose a different folder.
+  - The newest **7** backups of each profile are kept by default. You can change this from 1 to 99.
+  - A notification shows the backup's progress, and the page shows when the last automatic backup was made.
+- **🔒 Encrypted Backups for Passkey Profiles**: Backups of a profile that has a passkey are now encrypted with that passkey. This covers automatic backups, **Export to Output Folder**, **Export File…**, and the snapshot taken before each import. Exported and automatic backups of these profiles end in `_Encrypted.json`. To import one, pick it on its own (Import All skips it) and enter the passkey the profile had when the backup was made.
+  - The passkey is a 4-digit PIN. The encryption stops anyone who just opens the file, but it can't stop someone who copies the file and tries all 10,000 PINs. Keep backup files somewhere private.
+  - If you change a profile's passkey, older backups still need the old one.
 
 ---
 
@@ -307,6 +312,7 @@ Your data belongs to you. You can export or import your collection at any time:
 - **Standard Storage Structure** (`/storage/emulated/0/LXTrackList/`):
   - `input/`: Drop backup files here for instant one-tap scanning and import.
   - `output/`: Full database JSON exports.
+  - `output/autobackup/`: Automatic backups, one file per profile (the newest 7 per profile are kept by default; folder and count can be changed).
   - `data/`: Automated ID resolution audit reports (`ID_Resolution_Report_*.txt/json`).
   - `backup/`: Automatic JSON snapshots of your library taken before each import (the 5 most recent are kept).
 - **Supported Import Formats**:
@@ -315,7 +321,7 @@ Your data belongs to you. You can export or import your collection at any time:
   - **Jellyfin Server Backups** (`.zip` from Jellyfin's Backup feature). Pick one Jellyfin user and the libraries to import; watched / in-progress / unwatched become Completed / Watching / Plan to Watch.
   - **Generic CSV** (Standardized column structure).
   - **JSON** (Native full backup format).
-- **Export Formats**: Full database backup in human-readable JSON.
+- **Export Formats**: Full database backup in human-readable JSON. Backups of passkey-protected profiles are encrypted with the profile's passkey (AES-256-GCM, key derived with PBKDF2) and need that passkey to import.
 
 ---
 

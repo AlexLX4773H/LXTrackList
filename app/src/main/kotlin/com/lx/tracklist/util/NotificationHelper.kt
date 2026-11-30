@@ -30,6 +30,7 @@ object NotificationHelper {
     const val CHANNEL_TACHIYOMI_RESOLVE = "tachiyomi_resolve_channel"
     const val CHANNEL_MAL_ACCOUNT = "mal_account_sync_channel"
     const val CHANNEL_SYNC_SERVICE = "sync_service_channel"
+    const val CHANNEL_AUTO_BACKUP = "auto_backup_channel"
 
     const val NOTIFICATION_ID_IMPORT = 47010
     const val NOTIFICATION_ID_JIKAN = 47007
@@ -40,6 +41,7 @@ object NotificationHelper {
     const val NOTIFICATION_ID_TACHIYOMI = 47009
     const val NOTIFICATION_ID_MAL_ACCOUNT = 47014
     const val NOTIFICATION_ID_SYNC_SERVICE = 47000
+    const val NOTIFICATION_ID_AUTO_BACKUP = 47015
 
     fun initNotificationChannels(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -119,7 +121,17 @@ object NotificationHelper {
                 setShowBadge(false)
             }
 
+            val autoBackupChannel = NotificationChannel(
+                CHANNEL_AUTO_BACKUP,
+                "Automatic Backups",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Shows progress while automatic backups are created"
+                setShowBadge(false)
+            }
+
             manager.createNotificationChannel(importChannel)
+            manager.createNotificationChannel(autoBackupChannel)
             manager.createNotificationChannel(jikanChannel)
             manager.createNotificationChannel(tmdbChannel)
             manager.createNotificationChannel(bookChannel)
@@ -668,6 +680,115 @@ object NotificationHelper {
             getLargeIcon(context)?.let { builder.setLargeIcon(it) }
 
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_MAL_ACCOUNT, builder.build())
+        } catch (_: Exception) {}
+    }
+
+    internal fun autoBackupProgressText(
+        profileName: String?,
+        profileIndex: Int,
+        profileCount: Int,
+        done: Int,
+        total: Int
+    ): String {
+        if (profileName == null || total <= 0) return "Preparing backup..."
+        val profilePart = if (profileCount > 1) "$profileName (${profileIndex + 1} of $profileCount)" else profileName
+        return "$profilePart • ${formatCount(done)} / ${formatCount(total)} entries"
+    }
+
+    fun showAutoBackupProgress(
+        context: Context,
+        profileName: String?,
+        profileIndex: Int,
+        profileCount: Int,
+        done: Int,
+        total: Int
+    ) {
+        if (!hasNotificationPermission(context)) return
+
+        try {
+            val builder = NotificationCompat.Builder(context, CHANNEL_AUTO_BACKUP)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("Creating automatic backup")
+                .setContentText(autoBackupProgressText(profileName, profileIndex, profileCount, done, total))
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setContentIntent(getMainActivityPendingIntent(context))
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+
+            if (total > 0) {
+                builder.setProgress(total, done.coerceIn(0, total), false)
+            } else {
+                builder.setProgress(0, 0, true)
+            }
+
+            getLargeIcon(context)?.let { builder.setLargeIcon(it) }
+
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_AUTO_BACKUP, builder.build())
+        } catch (_: Exception) {}
+    }
+
+    fun showAutoBackupComplete(
+        context: Context,
+        profileCount: Int,
+        entryCount: Int,
+        encryptedCount: Int,
+        folderPath: String
+    ) {
+        if (!hasNotificationPermission(context)) return
+
+        try {
+            val profiles = plural(profileCount, "profile", "profiles")
+            val entries = plural(entryCount, "entry", "entries")
+            val encryptedLine = if (encryptedCount > 0) {
+                "\n• Encrypted with passkey: ${plural(encryptedCount, "profile", "profiles")}"
+            } else ""
+            val builder = NotificationCompat.Builder(context, CHANNEL_AUTO_BACKUP)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("Automatic backup complete")
+                .setContentText("Backed up $entries from $profiles")
+                .setStyle(
+                    NotificationCompat.BigTextStyle().bigText(
+                        "Backed up $entries from $profiles.$encryptedLine\n• Saved to: $folderPath"
+                    )
+                )
+                .setProgress(0, 0, false)
+                .setOngoing(false)
+                .setAutoCancel(true)
+                .setTimeoutAfter(10_000L)
+                .setContentIntent(getMainActivityPendingIntent(context))
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+
+            getLargeIcon(context)?.let { builder.setLargeIcon(it) }
+
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_AUTO_BACKUP, builder.build())
+        } catch (_: Exception) {}
+    }
+
+    fun showAutoBackupFailed(context: Context, errorMessage: String) {
+        if (!hasNotificationPermission(context)) return
+
+        try {
+            val builder = NotificationCompat.Builder(context, CHANNEL_AUTO_BACKUP)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("Automatic backup failed")
+                .setContentText(errorMessage)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(errorMessage))
+                .setProgress(0, 0, false)
+                .setOngoing(false)
+                .setAutoCancel(true)
+                .setContentIntent(getMainActivityPendingIntent(context))
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+
+            getLargeIcon(context)?.let { builder.setLargeIcon(it) }
+
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_AUTO_BACKUP, builder.build())
+        } catch (_: Exception) {}
+    }
+
+    fun cancelAutoBackupNotification(context: Context) {
+        try {
+            NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID_AUTO_BACKUP)
         } catch (_: Exception) {}
     }
 }
