@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.8.7-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-0.8.8-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -17,12 +17,22 @@
 
 ---
 
-## 🚀 What's New in v0.8.7
+## 🚀 What's New in v0.8.8
 
-v0.8.7 makes encrypted backups more reliable to import.
+v0.8.8 gives each profile its own automatic backups and imports Tachiyomi / Mihon and Jellyfin statuses from what you've actually read or watched.
 
-- **🔒 Encrypted Backups Recognized Reliably**: Encrypted backup files (the `_Encrypted.json` files made for passkey-protected profiles) now always start with the marker the app uses to recognize them. Before, on Android this marker could end up further down the file. Encrypted backups made with v0.8.6 still import normally.
-- **✏️ Clearer Export Note**: When you export a passkey-protected profile, the export dialog now says the backup *will be encrypted with the passkey of "Kids"* instead of the awkward *"Kids"'s passkey*.
+- **👥 Automatic Backups per Profile**: Turning on **Settings > Backup & Restore > Automatic Backups** now affects only the profile you're using. Each profile turns it on for itself and has its own frequency, number of backups to keep, and folder. Profiles that leave it off are never backed up. A profile that has it on is backed up on schedule even while you're using another profile.
+  - When you update, the automatic backup setting moves to the profile that's open at the time. Other profiles start with it off.
+  - If one profile's backup fails, the others are still backed up. The error shows only on that profile's settings page.
+- **📚 Tachiyomi / Mihon Import Uses Your Reading Progress**: The status of each imported series (manga, manhwa, light novels, anything in the `.tachibk`) now comes only from the chapters you've read:
+  - No chapters read → **Plan to Read**. Some read → **Reading**. All read → **Completed**.
+  - Before, a tracker status or a category named "Completed" could put a series you hadn't started into Completed.
+  - If you're caught up on a series that's still ongoing, it stays in **Reading**, because more chapters are coming.
+  - Tracker statuses and category names no longer set the status. Categories still become sub-categories and tags, and tracker scores and IDs are still imported.
+- **🏷️ Correct Publishing Status from Tachiyomi / Mihon**: Finished series were imported as still **Publishing**, and ongoing ones as finished. They are now imported the right way round, and the total chapter count is filled in for finished series.
+- **📺 Jellyfin Series Status**: A series is **Completed** only when every episode has been watched and the series has ended. Before, a series marked as played on Jellyfin counted as Completed even when some episodes were unwatched. If you're caught up on a series that's still airing, it's **Watching**.
+
+> **Already imported?** Entries imported with an older version keep their old status. To fix them, import the backup again with the **Overwrite** conflict strategy, or delete those entries and import again. **Merge** keeps the status you already have.
 
 ---
 
@@ -248,7 +258,7 @@ Never worry about duplicate entries when restoring backups after names or IDs ch
 
 ### 👥 Multi-User Profiles with Full Isolation
 - Switch seamlessly between different user profiles by tapping the avatar in the top navigation bar.
-- Individual libraries, progress, scores, external tracking credentials, theme preferences, and statistics remain completely isolated per profile.
+- Individual libraries, progress, scores, external tracking credentials, theme preferences, automatic backup settings, and statistics remain completely isolated per profile.
 
 ### 📑 Power Library & Batch Management
 - **Card Quick Progress (`+`)**: Every visual theme (including Gate, Beyond, Slime, and Sky) provides a consistent `+` quick-progress action directly on media cards across all categories; `−` decrements are Detail-screen only to prevent accidental card mis-taps.
@@ -307,17 +317,17 @@ Your data belongs to you. You can export or import your collection at any time:
 - **Standard Storage Structure** (`/storage/emulated/0/LXTrackList/`):
   - `input/`: Drop backup files here for instant one-tap scanning and import.
   - `output/`: Full database JSON exports.
-  - `output/autobackup/`: Automatic backups, one file per profile (the newest 7 per profile are kept by default; folder and count can be changed).
+  - `output/autobackup/`: Automatic backups, one file per backed-up profile (the newest 7 per profile are kept by default; each profile can change its folder and count).
   - `data/`: Automated ID resolution audit reports (`ID_Resolution_Report_*.txt/json`).
   - `backup/`: Automatic JSON snapshots of your library taken before each import (the 5 most recent are kept).
-- **Automatic Backups**: Turn on **Settings > Backup & Restore > Automatic Backups** and pick **Daily**, **Every 2 days**, or **Weekly**. When you open the app, or while it stays open, it creates that period's backup if it doesn't exist yet (Daily means one per calendar day). A notification shows the progress, and the page shows when the last automatic backup was made.
+- **Automatic Backups**: Turn on **Settings > Backup & Restore > Automatic Backups** and pick **Daily**, **Every 2 days**, or **Weekly**. The setting belongs to the profile you're using: only profiles that turned it on are backed up, and each has its own frequency, count and folder. When you open the app, or while it stays open, it creates that period's backup for each of those profiles if it doesn't exist yet (Daily means one per calendar day), whichever profile is open. A notification shows the progress, and the page shows when the profile's last automatic backup was made.
 - **Encrypted Backups for Passkey Profiles**: Backups of a profile with a passkey are encrypted with that passkey. This covers automatic backups, **Export to Output Folder**, **Export File…**, and the snapshot taken before each import. Exported and automatic ones end in `_Encrypted.json`. To import one, pick it on its own (Import All skips it) and enter the passkey the profile had when the backup was made.
   - The passkey is a 4-digit PIN. The encryption stops anyone who just opens the file, but it can't stop someone who copies the file and tries all 10,000 PINs. Keep backup files somewhere private.
   - If you change a profile's passkey, older backups still need the old one.
 - **Supported Import Formats**:
   - **MyAnimeList XML** (Supports both uncompressed `.xml` and compressed `.xml.gz` exports for anime and manga).
-  - **Tachiyomi / Mihon Backups** (`.tachibk` / `.proto.gz`).
-  - **Jellyfin Server Backups** (`.zip` from Jellyfin's Backup feature). Pick one Jellyfin user and the libraries to import; watched / in-progress / unwatched become Completed / Watching / Plan to Watch.
+  - **Tachiyomi / Mihon Backups** (`.tachibk` / `.proto.gz`). The status comes from the chapters you've read: none → Plan to Read, some → Reading, all → Completed. A series that is still ongoing stays in Reading even when you're caught up. Tracker statuses and category names don't set the status.
+  - **Jellyfin Server Backups** (`.zip` from Jellyfin's Backup feature). Pick one Jellyfin user and the libraries to import; watched / in-progress / unwatched become Completed / Watching / Plan to Watch. A series is Completed only when every episode is watched and it has ended; caught up on a still-airing series is Watching.
   - **Generic CSV** (Standardized column structure).
   - **JSON** (Native full backup format).
 - **Export Formats**: Full database backup in human-readable JSON. Backups of passkey-protected profiles are encrypted with the profile's passkey (AES-256-GCM, key derived with PBKDF2) and need that passkey to import.

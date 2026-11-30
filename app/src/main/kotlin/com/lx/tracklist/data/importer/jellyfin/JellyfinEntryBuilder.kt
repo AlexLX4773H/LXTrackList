@@ -12,8 +12,11 @@ data class JellyfinImportPayload(val entries: List<MediaEntry>, val subCategorie
 /**
  * Turns a [JellyfinBackup] into LX [MediaEntry] lists for one Jellyfin user.
  *
- * Status rules (selected user only): played -> Completed; started (position > 0, not played) or any
- * episode played -> Watching; otherwise Plan to Watch. Series count regular episodes only (season != 0).
+ * Status rules (selected user only), from what was watched:
+ * - Movies / tracks: played -> Completed; started (position > 0, not played) -> Watching; otherwise Plan to Watch.
+ * - Series: every regular episode played and the series has ended -> Completed; caught up on a still-airing
+ *   ("Continuing") series, or any episode played or started -> Watching; otherwise Plan to Watch.
+ * Series count regular episodes only (season != 0).
  */
 object JellyfinEntryBuilder {
 
@@ -127,10 +130,14 @@ object JellyfinEntryBuilder {
         fun started(e: JellyfinItem) = !played(e) && (userData[e.id]?.playbackPositionTicks ?: 0L) > 0L
 
         val seriesUd = userData[series.id]
-        val completed = (regular.isNotEmpty() && regular.all(::played)) || seriesUd?.played == true
+        val isAiring = series.seriesStatus.equals("Continuing", ignoreCase = true)
+        // The series-level "played" flag only stands in for episodes the backup doesn't have: once episodes are
+        // known, every one of them must be played (new episodes added after marking the series keep it open).
+        val allWatched = if (regular.isNotEmpty()) regular.all(::played) else seriesUd?.played == true
+        val completed = allWatched && !isAiring
         val status = when {
             completed -> MediaStatus.COMPLETED
-            regular.any { played(it) || started(it) } -> MediaStatus.WATCHING
+            allWatched || seriesUd?.played == true || regular.any { played(it) || started(it) } -> MediaStatus.WATCHING
             else -> MediaStatus.PLAN_TO_WATCH
         }
 
@@ -146,7 +153,7 @@ object JellyfinEntryBuilder {
         var entry = base(series, type, status, nowMillis, lastActivity).copy(
             isFavorite = seriesUd?.isFavorite == true,
             totalEpisodes = regular.size,
-            isAiring = series.seriesStatus.equals("Continuing", ignoreCase = true),
+            isAiring = isAiring,
             episodeLengthMinutes = series.runTimeTicks?.let { roundDiv(it, TICKS_PER_MINUTE) }?.takeIf { it > 0 },
             currentTimeMinutes = furthest?.takeIf { started(it) }?.let { positionMinutes(userData[it.id]) },
             startDate = playedDates.minOrNull(),

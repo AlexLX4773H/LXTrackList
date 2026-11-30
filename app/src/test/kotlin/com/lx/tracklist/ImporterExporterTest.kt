@@ -191,7 +191,7 @@ class ImporterExporterTest {
         writeStringField(manga1Out, 7, "Fantasy")
         writeStringField(manga1Out, 7, "Manhwa")
         writeStringField(manga1Out, 7, "Webtoon")
-        writeVarintField(manga1Out, 8, 1L) // Status: Completed
+        writeVarintField(manga1Out, 8, 2L) // Publication status: SManga.COMPLETED (2)
         writeStringField(manga1Out, 9, "https://example.com/covers/solo_leveling.jpg")
         writeVarintField(manga1Out, 13, 1600000000000L) // dateAdded
         writeVarintField(manga1Out, 17, 1L) // category: Manhwa
@@ -230,7 +230,7 @@ class ImporterExporterTest {
         writeStringField(manga2Out, 7, "Dark Fantasy")
         writeStringField(manga2Out, 7, "Seinen")
         writeStringField(manga2Out, 7, "Action")
-        writeVarintField(manga2Out, 8, 2L) // Status: Ongoing
+        writeVarintField(manga2Out, 8, 1L) // Publication status: SManga.ONGOING (1)
         writeStringField(manga2Out, 9, "https://example.com/covers/berserk.jpg")
         writeVarintField(manga2Out, 13, 1650000000000L)
         writeVarintField(manga2Out, 17, 0L) // category: Reading
@@ -280,7 +280,8 @@ class ImporterExporterTest {
         val solo = entries[0]
         assertEquals("Solo Leveling", solo.title)
         assertEquals(MediaType.MANHWA, solo.mediaType)
-        assertEquals(MediaStatus.COMPLETED, solo.status)
+        assertEquals(MediaStatus.COMPLETED, solo.status) // every chapter read and the series has finished
+        assertFalse(solo.isAiring)
         assertEquals(10, solo.score) // 9.5 rounded
         assertEquals(179, solo.currentChapters)
         assertEquals(179, solo.totalChapters)
@@ -296,7 +297,8 @@ class ImporterExporterTest {
         val berserk = entries[1]
         assertEquals("Berserk", berserk.title)
         assertEquals(MediaType.MANGA, berserk.mediaType)
-        assertEquals(MediaStatus.WATCHING, berserk.status) // Watching = Reading
+        assertEquals(MediaStatus.WATCHING, berserk.status) // Watching = Reading (chapter 3 unread)
+        assertTrue(berserk.isAiring)
         assertEquals(10, berserk.score) // 100 / 10 = 10
         assertEquals(375, berserk.currentChapters)
         assertEquals(0, berserk.totalChapters)
@@ -1142,7 +1144,7 @@ class ImporterExporterTest {
     }
 
     @Test
-    fun testTachiyomiImporterPerTrackerStatusesScoresAndPriority() {
+    fun testTachiyomiImporterIgnoresTrackerStatusesButKeepsScoresAndPriority() {
         val rootOut = ByteArrayOutputStream()
 
         fun writeTrackedManga(title: String, trackers: List<Triple<Long, Long, Pair<Long, Float>>>) {
@@ -1161,15 +1163,17 @@ class ImporterExporterTest {
             writeMessageField(rootOut, 1, mOut.toByteArray())
         }
 
-        // 1. AniList status 2 -> COMPLETED, score 85 -> 9
+        // Tracker statuses (Completed / Planned / Rereading / Dropped ...) do not decide the LX status:
+        // none of these has a chapter read, so every one is Plan to Read. Scores and ids are still imported.
+        // 1. AniList status 2 (Completed), score 85 -> 9
         writeTrackedManga("AniList Completed", listOf(Triple(2L, 101L, 2L to 85f)))
-        // 2. AniList status 5 -> PLAN_TO_WATCH
+        // 2. AniList status 5 (Planned)
         writeTrackedManga("AniList Planned", listOf(Triple(2L, 102L, 5L to 0f)))
-        // 3. AniList status 6 -> WATCHING + isRewatching = true
+        // 3. AniList status 6 (Rereading)
         writeTrackedManga("AniList Rereading", listOf(Triple(2L, 103L, 6L to 90f)))
-        // 4. Kitsu status 2 -> COMPLETED, score 18 (2-20 scale) -> 9, canonical source "Kitsu"
+        // 4. Kitsu status 2, score 18 (2-20 scale) -> 9, canonical source "Kitsu"
         writeTrackedManga("Kitsu Completed", listOf(Triple(3L, 201L, 2L to 18f)))
-        // 5. MAL + AniList both present -> MAL wins; MAL status 7 -> WATCHING + isRewatching = true
+        // 5. MAL + AniList both present -> MAL wins for id and score
         writeTrackedManga(
             "MAL Over AniList",
             listOf(
@@ -1177,30 +1181,21 @@ class ImporterExporterTest {
                 Triple(1L, 888L, 7L to 9f)
             )
         )
-        // 6. Bangumi status 1 -> PLAN_TO_WATCH; MangaUpdates status 3 -> DROPPED
+        // 6. Bangumi status 1 (Planned); MangaUpdates status 3 (Dropped)
         writeTrackedManga("Bangumi Planned", listOf(Triple(5L, 301L, 1L to 0f)))
         writeTrackedManga("MangaUpdates Dropped", listOf(Triple(7L, 401L, 3L to 0f)))
 
         val entries = TachiyomiImporter.parse(ByteArrayInputStream(gzipBytes(rootOut.toByteArray())))
         assertEquals(7, entries.size)
+        assertTrue(entries.all { it.status == MediaStatus.PLAN_TO_WATCH && !it.isRewatching })
 
-        // 1. AniList Completed
-        assertEquals(MediaStatus.COMPLETED, entries[0].status)
+        // 1. AniList
         assertEquals(9, entries[0].score)
         assertEquals(ExternalSources.ANILIST, entries[0].externalSource)
         assertEquals("101", entries[0].externalId)
-        assertFalse(entries[0].isRewatching)
-
-        // 2. AniList Plan to Read
-        assertEquals(MediaStatus.PLAN_TO_WATCH, entries[1].status)
         assertEquals(ExternalSources.ANILIST, entries[1].externalSource)
 
-        // 3. AniList Rereading
-        assertEquals(MediaStatus.WATCHING, entries[2].status)
-        assertTrue(entries[2].isRewatching)
-
         // 4. Kitsu score / 2
-        assertEquals(MediaStatus.COMPLETED, entries[3].status)
         assertEquals(9, entries[3].score)
         assertEquals(ExternalSources.KITSU, entries[3].externalSource)
         assertEquals("201", entries[3].externalId)
@@ -1208,13 +1203,8 @@ class ImporterExporterTest {
         // 5. MAL preferred over AniList
         assertEquals(ExternalSources.MAL, entries[4].externalSource)
         assertEquals("888", entries[4].externalId)
-        assertEquals(MediaStatus.WATCHING, entries[4].status)
-        assertTrue(entries[4].isRewatching)
         assertEquals(9, entries[4].score)
 
-        // 6 & 7. Bangumi + MangaUpdates + MediaStatus.fromMalStatus(7)
-        assertEquals(MediaStatus.PLAN_TO_WATCH, entries[5].status)
-        assertEquals(MediaStatus.DROPPED, entries[6].status)
         assertEquals(MediaStatus.WATCHING, MediaStatus.fromMalStatus(7))
     }
 

@@ -5664,6 +5664,9 @@ private fun AutoBackupCard(
 ) {
     val colors = LocalLXColors.current
     val backup = state.autoBackup
+    val run = state.autoBackupRun
+    // Only this profile's run is shown here; other profiles' backups stay out of this page.
+    val isBackingUpThisProfile = run.isRunning && run.runningProfileId == state.activeUser.id
     val controlsAlpha = if (backup.enabled) 1f else 0.45f
     val lastBackupText = remember(backup.lastBackupAt) {
         if (backup.lastBackupAt > 0L) {
@@ -5711,7 +5714,8 @@ private fun AutoBackupCard(
             }
 
             Text(
-                text = "Backs up every profile when the app is opened or running, once per interval. " +
+                text = "Backs up this profile (${state.activeUser.name}) when the app is opened or running, " +
+                    "once per interval. Other profiles have their own setting. " +
                     "Profiles with a passkey are encrypted with their passkey.",
                 style = MaterialTheme.typography.bodySmall,
                 color = LXTextSecondary
@@ -5742,7 +5746,7 @@ private fun AutoBackupCard(
                 ) {
                     Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(
-                            text = "Keep last ${backup.maxBackups} per profile",
+                            text = "Keep last ${backup.maxBackups} backups",
                             style = MaterialTheme.typography.bodyMedium,
                             color = LXTextPrimary
                         )
@@ -5811,9 +5815,9 @@ private fun AutoBackupCard(
 
             InfoRow(label = "Last auto backup", value = lastBackupText)
 
-            if (backup.isRunning) {
-                val fraction = if (backup.progressTotal > 0) {
-                    (backup.progressDone.toFloat() / backup.progressTotal).coerceIn(0f, 1f)
+            if (isBackingUpThisProfile) {
+                val fraction = if (run.progressTotal > 0) {
+                    (run.progressDone.toFloat() / run.progressTotal).coerceIn(0f, 1f)
                 } else 0f
                 LinearProgressIndicator(
                     progress = { fraction },
@@ -5822,8 +5826,8 @@ private fun AutoBackupCard(
                     trackColor = LXBorder
                 )
                 Text(
-                    text = "Backing up ${backup.currentProfileName ?: "profiles"}... " +
-                        "${formatCount(backup.progressDone)} / ${formatCount(backup.progressTotal)} entries",
+                    text = "Backing up ${run.currentProfileName ?: state.activeUser.name}... " +
+                        "${formatCount(run.progressDone)} / ${formatCount(run.progressTotal)} entries",
                     style = MaterialTheme.typography.labelMedium,
                     color = LXTextSecondary
                 )
@@ -5835,7 +5839,7 @@ private fun AutoBackupCard(
                     style = MaterialTheme.typography.labelMedium,
                     color = LXScoreGold
                 )
-            } else if (backup.enabled && !backup.isRunning && !backup.lastError.isNullOrBlank()) {
+            } else if (backup.enabled && !isBackingUpThisProfile && !backup.lastError.isNullOrBlank()) {
                 Text(
                     text = "Last attempt failed: ${backup.lastError}",
                     style = MaterialTheme.typography.labelMedium,

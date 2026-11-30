@@ -13,6 +13,7 @@ import com.lx.tracklist.LXApplication
 import com.lx.tracklist.util.NotificationHelper
 import com.lx.tracklist.data.backup.AutoBackupInterval
 import com.lx.tracklist.data.backup.AutoBackupManager
+import com.lx.tracklist.data.backup.AutoBackupSettings
 import com.lx.tracklist.data.backup.AutoBackupState
 import com.lx.tracklist.data.exporter.EncryptedBackup
 import com.lx.tracklist.data.exporter.EncryptedBackupEnvelope
@@ -53,6 +54,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -317,7 +319,10 @@ data class SettingsUiState(
     val isMergingDuplicates: Boolean = false,
     val refetchEntryCounts: Map<SyncJob, Int> = emptyMap(),
     val encryptedImportPrompt: EncryptedImportPrompt? = null,
-    val autoBackup: AutoBackupState = AutoBackupState(),
+    /** The active profile's automatic backup settings (every profile has its own). */
+    val autoBackup: AutoBackupSettings = AutoBackupSettings(),
+    /** Run progress, for whichever profile is being backed up. */
+    val autoBackupRun: AutoBackupState = AutoBackupState(),
     val autoBackupFolderPath: String = "",
     val defaultAutoBackupFolderPath: String = ""
 )
@@ -539,14 +544,16 @@ class SettingsViewModel(
 
     init {
         viewModelScope.launch {
-            AutoBackupManager.state.collect { backup ->
-                _uiState.update { state ->
-                    state.copy(
-                        autoBackup = backup,
-                        autoBackupFolderPath = autoBackupFolderPath(backup.customFolderPath, state.homeFolderPath)
-                    )
+            combine(AutoBackupManager.state, repository.activeUser) { run, user -> run to run.settingsFor(user.id) }
+                .collect { (run, settings) ->
+                    _uiState.update { state ->
+                        state.copy(
+                            autoBackup = settings,
+                            autoBackupRun = run,
+                            autoBackupFolderPath = autoBackupFolderPath(settings.customFolderPath, state.homeFolderPath)
+                        )
+                    }
                 }
-            }
         }
         viewModelScope.launch {
             repository.customCategories.collect { cats ->
@@ -999,20 +1006,21 @@ class SettingsViewModel(
     private fun autoBackupFolderPath(customPath: String?, homeFolderPath: String): String =
         customPath ?: defaultAutoBackupFolderPath(homeFolderPath)
 
+    // Automatic backup settings belong to the active profile only.
     fun setAutoBackupEnabled(context: Context, enabled: Boolean) {
-        AutoBackupManager.setEnabled(context, enabled)
+        AutoBackupManager.setEnabled(context, repository.activeUser.value.id, enabled)
     }
 
     fun setAutoBackupInterval(context: Context, interval: AutoBackupInterval) {
-        AutoBackupManager.setInterval(context, interval)
+        AutoBackupManager.setInterval(context, repository.activeUser.value.id, interval)
     }
 
     fun setAutoBackupMaxCount(context: Context, maxBackups: Int) {
-        AutoBackupManager.setMaxBackups(context, maxBackups)
+        AutoBackupManager.setMaxBackups(context, repository.activeUser.value.id, maxBackups)
     }
 
     fun setAutoBackupFolder(context: Context, path: String?) {
-        AutoBackupManager.setCustomFolder(context, path)
+        AutoBackupManager.setCustomFolder(context, repository.activeUser.value.id, path)
         _uiState.update {
             it.copy(
                 statusMessage = if (path.isNullOrBlank()) "Auto backup folder reset to default." else "Auto backup folder updated.",

@@ -211,6 +211,7 @@ class MediaRepository(
             context?.let { ctx ->
                 com.lx.tracklist.data.remote.mal.MalTokenStore(ctx).clear(profile.id)
                 com.lx.tracklist.ui.theme.ThemeManager.deleteForProfile(profile.id, ctx)
+                com.lx.tracklist.data.backup.AutoBackupManager.removeProfile(ctx, profile.id)
             }
         } catch (_: Exception) {}
         userProfileDao.delete(profile)

@@ -78,7 +78,35 @@ class JellyfinEntryBuilderTest {
         assertEquals(2, q.totalEpisodes)
         assertNull(q.seasonEpisodesJson)
 
-        assertEquals(MediaStatus.COMPLETED, entry("Old Show").status)
+        // Series flagged played, but its one known episode is unplayed (added after marking): not completed.
+        val old = entry("Old Show")
+        assertEquals(MediaStatus.WATCHING, old.status)
+        assertEquals(0, old.currentEpisodes)
+        assertNull(old.finishDate)
+    }
+
+    @Test
+    fun `caught up on a still airing series is watching, not completed`() {
+        val robo = backup.items.values.first { it.name == "Robo Club" }
+        val airing = backup.copy(items = backup.items + (robo.id to robo.copy(seriesStatus = "Continuing")))
+        val r = JellyfinEntryBuilder.buildEntries(airing, alice).values.flatten().first { it.title == "Robo Club" }
+        assertEquals(MediaStatus.WATCHING, r.status)
+        assertTrue(r.isAiring)
+        assertEquals(2, r.currentEpisodes)
+        assertEquals(2, r.totalEpisodes)
+        assertNull(r.finishDate)
+    }
+
+    @Test
+    fun `series played flag counts as completed only when the backup has no episodes for it`() {
+        val oldEpisodes = backup.items.values.filter { ep ->
+            ep.kind == JellyfinItemKind.EPISODE && backup.items[ep.seriesId]?.name == "Old Show"
+        }.map { it.id }.toSet()
+        assertTrue(oldEpisodes.isNotEmpty())
+        val noEpisodes = backup.copy(items = backup.items - oldEpisodes)
+        val old = JellyfinEntryBuilder.buildEntries(noEpisodes, alice).values.flatten().first { it.title == "Old Show" }
+        assertEquals(MediaStatus.COMPLETED, old.status)
+        assertEquals(millis("2026-01-15T00:00:00Z"), old.finishDate)
     }
 
     @Test

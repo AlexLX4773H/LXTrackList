@@ -584,18 +584,21 @@ object TachiyomiImporter {
         // 2. Determine Progress (Current & Total Chapters/Episodes)
         val trackedTotal = orderedTracking.map { it.totalChapters }.firstOrNull { it > 0 } ?: 0
         val maxChapterFromList = manga.chapters.maxOfOrNull { it.chapterNumber }?.toInt() ?: 0
-        val chapterCount = manga.chapters.size
+        // Copies of one chapter (different scanlators) count once.
+        val chapterGroups = groupChapterCopies(manga.chapters)
+        val chapterCount = chapterGroups.size
+        val readCount = chapterGroups.count { copies -> copies.any { it.read } }
+        val allListedChaptersRead = chapterGroups.isNotEmpty() && readCount == chapterCount
 
         val trackedRead = orderedTracking.map { it.lastChapterRead.toInt() }.firstOrNull { it > 0 } ?: 0
-        val readCount = manga.chapters.count { it.read }
         val maxReadChapter = manga.chapters.filter { it.read }.maxOfOrNull { it.chapterNumber }?.toInt() ?: 0
         val chapterReadProgress = if (maxReadChapter > 0) maxReadChapter else readCount
 
-        val currentChapters = maxOf(trackedRead, chapterReadProgress)
+        var currentChapters = maxOf(trackedRead, chapterReadProgress)
 
         var totalChapters = if (trackedTotal > 0) {
             trackedTotal
-        } else if (manga.status == 1) { // 1 = COMPLETED in Tachiyomi SManga
+        } else if (isPublicationFinished(manga.status)) {
             maxOf(maxChapterFromList, chapterCount)
         } else {
             0
@@ -604,14 +607,25 @@ object TachiyomiImporter {
             totalChapters = currentChapters
         }
 
-        // 3. Determine Status & Rewatching
-        val (status, isRewatching) = determineStatusAndRewatching(
-            orderedTracking = orderedTracking,
-            categoryNames = resolvedCategories,
+        // 3. Determine Status from reading progress only (tracker statuses and category names are ignored)
+        val status = statusFromProgress(
+            publicationStatus = manga.status,
+            hasChapterList = chapterGroups.isNotEmpty(),
+            allListedChaptersRead = allListedChaptersRead,
             currentChapters = currentChapters,
+            trackedTotal = trackedTotal,
             totalChapters = totalChapters
         )
-        val isOngoing = manga.status == 2 || (status != MediaStatus.COMPLETED && manga.status != 1)
+        // Extras such as chapter 10.5 make the list longer than its last chapter number: a series read through
+        // shows as fully read rather than e.g. 60/61.
+        if (status == MediaStatus.COMPLETED && totalChapters > currentChapters) {
+            currentChapters = totalChapters
+        }
+        val isOngoing = when {
+            isPublicationOngoing(manga.status) -> true
+            isPublicationFinished(manga.status) -> false
+            else -> status != MediaStatus.COMPLETED
+        }
         val airedChapters = if (isOngoing && maxChapterFromList > 0) maxChapterFromList else 0
 
         // 4. Score (prefer highest-priority tracker; normalize Kitsu 2..20 and AniList /100 scales)
@@ -676,7 +690,11 @@ object TachiyomiImporter {
 
         // 8. Timestamps
         val startDate = orderedTracking.mapNotNull { normalizeDate(it.startedReadingDate) }.firstOrNull()
-        val finishDate = orderedTracking.mapNotNull { normalizeDate(it.finishedReadingDate) }.firstOrNull()
+        val finishDate = if (status == MediaStatus.COMPLETED) {
+            orderedTracking.mapNotNull { normalizeDate(it.finishedReadingDate) }.firstOrNull()
+        } else {
+            null
+        }
         val createdAt = normalizeDate(manga.dateAdded) ?: System.currentTimeMillis()
         val lastRead = manga.history.mapNotNull { normalizeDate(it.lastRead) }.maxOrNull()
         val updatedAt = lastRead ?: createdAt
@@ -696,7 +714,7 @@ object TachiyomiImporter {
             status = status,
             creator = creator,
             score = score,
-            isRewatching = isRewatching,
+            isRewatching = false,
             startDate = startDate,
             finishDate = finishDate,
             description = desc,
@@ -787,54 +805,20 @@ object TachiyomiImporter {
         else -> 10 + syncId
     }
 
-    internal fun mapTrackerStatus(syncId: Int, status: Int): Pair<MediaStatus, Boolean>? {
-        return when (syncId) {
-            SYNC_ID_MAL -> when (status) {
-                1 -> MediaStatus.WATCHING to false
-                2 -> MediaStatus.COMPLETED to false
-                3 -> MediaStatus.ON_HOLD to false
-                4 -> MediaStatus.DROPPED to false
-                6 -> MediaStatus.PLAN_TO_WATCH to false
-                7 -> MediaStatus.WATCHING to true
-                else -> null
-            }
-            SYNC_ID_ANILIST, SYNC_ID_KITSU, SYNC_ID_SHIKIMORI -> when (status) {
-                1 -> MediaStatus.WATCHING to false
-                2 -> MediaStatus.COMPLETED to false
-                3 -> MediaStatus.ON_HOLD to false
-                4 -> MediaStatus.DROPPED to false
-                5 -> MediaStatus.PLAN_TO_WATCH to false
-                6 -> if (syncId == SYNC_ID_KITSU) null else MediaStatus.WATCHING to true
-                else -> null
-            }
-            SYNC_ID_BANGUMI -> when (status) {
-                1 -> MediaStatus.PLAN_TO_WATCH to false
-                2 -> MediaStatus.COMPLETED to false
-                3 -> MediaStatus.WATCHING to false
-                4 -> MediaStatus.ON_HOLD to false
-                5 -> MediaStatus.DROPPED to false
-                else -> null
-            }
-            SYNC_ID_MANGAUPDATES -> when (status) {
-                0 -> MediaStatus.WATCHING to false
-                1 -> MediaStatus.PLAN_TO_WATCH to false
-                2 -> MediaStatus.COMPLETED to false
-                3 -> MediaStatus.DROPPED to false
-                4 -> MediaStatus.ON_HOLD to false
-                else -> null
-            }
-            else -> if (status > 0) {
-                when (status) {
-                    1 -> MediaStatus.WATCHING to false
-                    2 -> MediaStatus.COMPLETED to false
-                    3 -> MediaStatus.ON_HOLD to false
-                    4 -> MediaStatus.DROPPED to false
-                    5 -> MediaStatus.PLAN_TO_WATCH to false
-                    else -> null
-                }
-            } else null
-        }
-    }
+    // Publication status values of Tachiyomi/Mihon `SManga.status` (tachiyomiorg extensions-lib).
+    internal const val PUB_ONGOING = 1
+    internal const val PUB_COMPLETED = 2
+    internal const val PUB_PUBLISHING_FINISHED = 4
+    internal const val PUB_CANCELLED = 5
+    internal const val PUB_ON_HIATUS = 6
+
+    /** The series has ended, so its chapter list is the full series. */
+    internal fun isPublicationFinished(status: Int): Boolean =
+        status == PUB_COMPLETED || status == PUB_PUBLISHING_FINISHED || status == PUB_CANCELLED
+
+    /** New chapters are still expected. */
+    internal fun isPublicationOngoing(status: Int): Boolean =
+        status == PUB_ONGOING || status == PUB_ON_HIATUS
 
     internal fun normalizeTrackerScore(syncId: Int, rawScore: Float): Int? {
         if (rawScore <= 0f) return null
@@ -858,44 +842,45 @@ object TachiyomiImporter {
         }
     }
 
-    private fun determineStatusAndRewatching(
-        orderedTracking: List<TachiyomiTracking>,
-        categoryNames: List<String>,
+    /**
+     * Status comes only from what was read: nothing read -> Plan to Read; every chapter read and the series has
+     * ended (or its publication status is unknown) -> Completed; anything else -> Reading. Tracker statuses and
+     * category names are ignored, so a series in a "Completed" category or tracked as completed is not Completed
+     * unless it was actually read through. Being caught up on an ongoing series counts as Reading.
+     */
+    private fun statusFromProgress(
+        publicationStatus: Int,
+        hasChapterList: Boolean,
+        allListedChaptersRead: Boolean,
         currentChapters: Int,
+        trackedTotal: Int,
         totalChapters: Int
-    ): Pair<MediaStatus, Boolean> {
-        // 1. Authoritative tracker mapping (ordered MAL -> AniList -> Kitsu -> ...)
-        for (track in orderedTracking) {
-            val hasStatus = (track.syncId == SYNC_ID_MANGAUPDATES && track.status >= 0) || track.status > 0
-            if (hasStatus) {
-                val mapped = mapTrackerStatus(track.syncId, track.status)
-                if (mapped != null) return mapped
-            }
-        }
+    ): MediaStatus {
+        if (currentChapters <= 0) return MediaStatus.PLAN_TO_WATCH
 
-        // 2. Category fallback for untracked entries
-        for (cat in categoryNames) {
-            val lower = cat.lowercase()
-            when {
-                lower.contains("plan to read") || lower.contains("to read") || lower.contains("backlog") || lower.contains("planned") -> return MediaStatus.PLAN_TO_WATCH to false
-                lower.contains("completed") || lower.contains("finished") || lower.contains("done") -> return MediaStatus.COMPLETED to false
-                lower.contains("on hold") || lower.contains("hold") || lower.contains("paused") -> return MediaStatus.ON_HOLD to false
-                lower.contains("dropped") -> return MediaStatus.DROPPED to false
-                lower.contains("reading") || lower.contains("currently reading") -> return MediaStatus.WATCHING to false
-            }
-        }
-
-        // 3. Chapter progress fallback
-        return if (currentChapters > 0) {
-            if (totalChapters > 0 && currentChapters >= totalChapters) {
-                MediaStatus.COMPLETED to false
-            } else {
-                MediaStatus.WATCHING to false
-            }
+        val allRead = if (hasChapterList) {
+            // A tracker that knows more chapters than the source lists (e.g. 60 of 100 available) is not read through.
+            allListedChaptersRead && (trackedTotal <= 0 || currentChapters >= trackedTotal)
         } else {
-            MediaStatus.PLAN_TO_WATCH to false
+            totalChapters > 0 && currentChapters >= totalChapters
+        }
+
+        return if (allRead && !isPublicationOngoing(publicationStatus)) {
+            MediaStatus.COMPLETED
+        } else {
+            MediaStatus.WATCHING
         }
     }
+
+    /**
+     * Groups copies of the same chapter (e.g. from different scanlators) so each chapter counts once; a group is
+     * read when any copy is read. Chapters without a usable number (0 or negative) each form their own group.
+     */
+    private fun groupChapterCopies(chapters: List<TachiyomiChapter>): List<List<TachiyomiChapter>> =
+        chapters.withIndex()
+            .groupBy({ (index, ch) -> if (ch.chapterNumber > 0f) "#${ch.chapterNumber}" else "@$index" }, { it.value })
+            .values
+            .toList()
 
     private fun normalizeDate(timestamp: Long): Long? {
         if (timestamp <= 0L) return null
