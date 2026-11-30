@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.8.4-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-0.8.5-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -17,12 +17,12 @@
 
 ---
 
-## 🚀 What's New in v0.8.4
+## 🚀 What's New in v0.8.5
 
-v0.8.4 makes the status colors on the Stats screen easy to tell apart.
+v0.8.5 brightens the status colors on the Stats screen.
 
-- **🎨 Distinct Status Colors (Stats)**: In Progress and Completed no longer share the same green. The Stats screen now uses a fixed MyAnimeList-style palette: **In Progress** dark green, **Completed** blue, **On Hold** gold, **Dropped** dark red, and **Planned** grey. This applies to Status Overview, each category's status bar and legend, and View Full Breakdown.
-- **🔒 Same Colors in Every Theme**: These status colors no longer change when you switch themes or pick a custom accent color.
+- **🎨 Brighter Status Colors (Stats)**: The status colors added in v0.8.4 looked too dull on the dark background. Each one is now a brighter version of the same color: **In Progress** green, **Completed** blue, **On Hold** gold, **Dropped** red, and **Planned** grey. Completed and Dropped, which were the hardest to see, now stand out clearly against the dark cards.
+- The colors still stay the same in every theme. They apply to Status Overview, each category's status bar and legend, and View Full Breakdown.
 
 ---
 
@@ -275,7 +275,7 @@ Never worry about duplicate entries when restoring backups after names or IDs ch
 
 ### 📊 Deep Statistics & Visual Analytics
 Gain full visibility into your media consumption habits with precision calculations, proportional status distributions, and interactive score histograms:
-- **Comprehensive Status Distribution**: Visual proportional stacked bar charts and breakdown grids across statuses (*Watching/Reading/Playing/Listening*, *Plan to Watch/Read/Play/Listen*, *Completed*, *On Hold*, *Dropped*) in a fixed MyAnimeList-style palette (dark green, grey, blue, gold, dark red) that stays the same in every theme.
+- **Comprehensive Status Distribution**: Visual proportional stacked bar charts and breakdown grids across statuses (*Watching/Reading/Playing/Listening*, *Plan to Watch/Read/Play/Listen*, *Completed*, *On Hold*, *Dropped*) in a fixed, bright palette based on MyAnimeList's status colors (green, grey, blue, gold, red) that stays the same in every theme.
 - **Precision Time Tracking & Dynamic Scaling (`DurationFormatter`)**: Converts total consumed minutes into exact 24-hour days (`Days Spent = Total Minutes / 1440.0`), alongside estimated days remaining to finish your backlog (`To Complete`). When hours become very large, values dynamically format into human intervals (days, weeks, months, years) without UI clipping.
 - **Unskewed Mean Scores & 10-Point Score Distribution**: Interactive 10-bar frequency histograms (Scores 1–10) with peak detection, percentage tooltips, and an arithmetic mean score that strictly excludes unrated entries (`score == 0` or unrated) to prevent skewing.
 - **Multi-Category Metric Breakdown**: Dedicated metrics tailored to each medium (Episodes, Chapters, Volumes, Pages, Track Listening Time, or Playtime Hours).

@@ -36,11 +36,11 @@ class Sta07StatusColorsTest {
 
     @Test
     fun `stats status palette matches MAL reference colors`() {
-        assertEquals(Color(0xFF338543), statsStatusColor(MediaStatus.WATCHING))
-        assertEquals(Color(0xFF2D4276), statsStatusColor(MediaStatus.COMPLETED))
-        assertEquals(Color(0xFFC9A31F), statsStatusColor(MediaStatus.ON_HOLD))
-        assertEquals(Color(0xFF832F30), statsStatusColor(MediaStatus.DROPPED))
-        assertEquals(Color(0xFF747474), statsStatusColor(MediaStatus.PLAN_TO_WATCH))
+        assertEquals(Color(0xFF35B64F), statsStatusColor(MediaStatus.WATCHING))
+        assertEquals(Color(0xFF3F68CF), statsStatusColor(MediaStatus.COMPLETED))
+        assertEquals(Color(0xFFE8BB17), statsStatusColor(MediaStatus.ON_HOLD))
+        assertEquals(Color(0xFFC9393B), statsStatusColor(MediaStatus.DROPPED))
+        assertEquals(Color(0xFF9A9A9A), statsStatusColor(MediaStatus.PLAN_TO_WATCH))
     }
 
     @Test

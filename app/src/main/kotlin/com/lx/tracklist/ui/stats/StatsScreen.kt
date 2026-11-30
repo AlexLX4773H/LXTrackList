@@ -1662,16 +1662,17 @@ internal fun categoryAccentColor(
 }
 
 /**
- * Fixed MAL-style status palette for the Stats section. Unlike the theme-driven
- * [com.lx.tracklist.ui.theme.statusColor], these do not change with the active theme,
- * so In Progress and Completed always stay visually distinct.
+ * Fixed status palette for the Stats section: MAL's status hues, brightened to suit the
+ * app's OLED style. Unlike the theme-driven [com.lx.tracklist.ui.theme.statusColor],
+ * these do not change with the active theme, so In Progress and Completed always stay
+ * visually distinct.
  */
 internal fun statsStatusColor(status: MediaStatus): Color = when (status) {
-    MediaStatus.WATCHING -> Color(0xFF338543)      // In Progress: dark green
-    MediaStatus.COMPLETED -> Color(0xFF2D4276)     // Completed: blue
-    MediaStatus.ON_HOLD -> Color(0xFFC9A31F)       // On Hold: gold
-    MediaStatus.DROPPED -> Color(0xFF832F30)       // Dropped: dark red
-    MediaStatus.PLAN_TO_WATCH -> Color(0xFF747474) // Planned: grey
+    MediaStatus.WATCHING -> Color(0xFF35B64F)      // In Progress: green
+    MediaStatus.COMPLETED -> Color(0xFF3F68CF)     // Completed: blue
+    MediaStatus.ON_HOLD -> Color(0xFFE8BB17)       // On Hold: gold
+    MediaStatus.DROPPED -> Color(0xFFC9393B)       // Dropped: red
+    MediaStatus.PLAN_TO_WATCH -> Color(0xFF9A9A9A) // Planned: grey
 }
 
 internal data class MalUnitRow(
