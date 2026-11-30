@@ -1,6 +1,7 @@
 package com.lx.tracklist.data.exporter
 
 import com.google.gson.GsonBuilder
+import com.google.gson.JsonObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.security.GeneralSecurityException
@@ -16,8 +17,8 @@ import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * On-disk form of a backup encrypted with a profile passkey. Field order matters: `format` is written
- * first so [EncryptedBackup.isEncryptedBackup] can recognise the file from its first few bytes.
+ * On-disk form of a backup encrypted with a profile passkey, as read back. [EncryptedBackup.encrypt] writes
+ * `format` first so [EncryptedBackup.isEncryptedBackup] can recognise the file from its first few bytes.
  */
 data class EncryptedBackupEnvelope(
     val format: String? = null,
@@ -59,7 +60,7 @@ object EncryptedBackup {
     private const val IV_BYTES = 12
     private const val TAG_BITS = 128
     private const val KEY_BITS = 256
-    private const val HEAD_PROBE_BYTES = 256
+    private const val HEAD_PROBE_BYTES = 512
 
     // No HTML escaping, so Base64 padding is written as "=" rather than "=".
     private val gson = GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create()
@@ -82,20 +83,22 @@ object EncryptedBackup {
         val sealed = cipher.doFinal(gzip(plainJson.toByteArray(Charsets.UTF_8)))
 
         val encoder = Base64.getEncoder()
-        val envelope = EncryptedBackupEnvelope(
-            format = FORMAT,
-            formatVersion = FORMAT_VERSION,
-            app = APP_NAME,
-            profileName = profileName,
-            exportedAt = exportedAt,
-            kdf = KDF,
-            kdfIterations = iterations,
-            salt = encoder.encodeToString(salt),
-            cipher = CIPHER_NAME,
-            iv = encoder.encodeToString(iv),
-            compression = COMPRESSION_GZIP,
-            payload = encoder.encodeToString(sealed)
-        )
+        // Built field by field: reflection-based serialization orders fields alphabetically on Android,
+        // and "format" must come first for isEncryptedBackup's head check.
+        val envelope = JsonObject().apply {
+            addProperty("format", FORMAT)
+            addProperty("formatVersion", FORMAT_VERSION)
+            addProperty("app", APP_NAME)
+            profileName?.let { addProperty("profileName", it) }
+            addProperty("exportedAt", exportedAt)
+            addProperty("kdf", KDF)
+            addProperty("kdfIterations", iterations)
+            addProperty("salt", encoder.encodeToString(salt))
+            addProperty("cipher", CIPHER_NAME)
+            addProperty("iv", encoder.encodeToString(iv))
+            addProperty("compression", COMPRESSION_GZIP)
+            addProperty("payload", encoder.encodeToString(sealed))
+        }
         return gson.toJson(envelope)
     }
 

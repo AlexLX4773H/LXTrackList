@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.8.6-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-0.8.7-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -17,17 +17,12 @@
 
 ---
 
-## 🚀 What's New in v0.8.6
+## 🚀 What's New in v0.8.7
 
-v0.8.6 adds automatic backups and protects passkey profiles' backups with their passkey.
+v0.8.7 makes encrypted backups more reliable to import.
 
-- **🗓️ Automatic Backups**: Turn on **Settings > Backup & Restore > Automatic Backups** and pick **Daily**, **Every 2 days**, or **Weekly**. When you open the app (or while it stays open), it checks whether that period's backup exists and creates it if not. Daily means one backup per calendar day.
-  - Every profile is backed up to its own JSON file in `output/autobackup/` inside your Root Storage Folder. You can choose a different folder.
-  - The newest **7** backups of each profile are kept by default. You can change this from 1 to 99.
-  - A notification shows the backup's progress, and the page shows when the last automatic backup was made.
-- **🔒 Encrypted Backups for Passkey Profiles**: Backups of a profile that has a passkey are now encrypted with that passkey. This covers automatic backups, **Export to Output Folder**, **Export File…**, and the snapshot taken before each import. Exported and automatic backups of these profiles end in `_Encrypted.json`. To import one, pick it on its own (Import All skips it) and enter the passkey the profile had when the backup was made.
-  - The passkey is a 4-digit PIN. The encryption stops anyone who just opens the file, but it can't stop someone who copies the file and tries all 10,000 PINs. Keep backup files somewhere private.
-  - If you change a profile's passkey, older backups still need the old one.
+- **🔒 Encrypted Backups Recognized Reliably**: Encrypted backup files (the `_Encrypted.json` files made for passkey-protected profiles) now always start with the marker the app uses to recognize them. Before, on Android this marker could end up further down the file. Encrypted backups made with v0.8.6 still import normally.
+- **✏️ Clearer Export Note**: When you export a passkey-protected profile, the export dialog now says the backup *will be encrypted with the passkey of "Kids"* instead of the awkward *"Kids"'s passkey*.
 
 ---
 
@@ -315,6 +310,10 @@ Your data belongs to you. You can export or import your collection at any time:
   - `output/autobackup/`: Automatic backups, one file per profile (the newest 7 per profile are kept by default; folder and count can be changed).
   - `data/`: Automated ID resolution audit reports (`ID_Resolution_Report_*.txt/json`).
   - `backup/`: Automatic JSON snapshots of your library taken before each import (the 5 most recent are kept).
+- **Automatic Backups**: Turn on **Settings > Backup & Restore > Automatic Backups** and pick **Daily**, **Every 2 days**, or **Weekly**. When you open the app, or while it stays open, it creates that period's backup if it doesn't exist yet (Daily means one per calendar day). A notification shows the progress, and the page shows when the last automatic backup was made.
+- **Encrypted Backups for Passkey Profiles**: Backups of a profile with a passkey are encrypted with that passkey. This covers automatic backups, **Export to Output Folder**, **Export File…**, and the snapshot taken before each import. Exported and automatic ones end in `_Encrypted.json`. To import one, pick it on its own (Import All skips it) and enter the passkey the profile had when the backup was made.
+  - The passkey is a 4-digit PIN. The encryption stops anyone who just opens the file, but it can't stop someone who copies the file and tries all 10,000 PINs. Keep backup files somewhere private.
+  - If you change a profile's passkey, older backups still need the old one.
 - **Supported Import Formats**:
   - **MyAnimeList XML** (Supports both uncompressed `.xml` and compressed `.xml.gz` exports for anime and manga).
   - **Tachiyomi / Mihon Backups** (`.tachibk` / `.proto.gz`).

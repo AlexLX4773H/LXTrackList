@@ -5859,7 +5859,7 @@ private fun EncryptedBackupNote(profileName: String) {
         Icon(Icons.Default.Lock, contentDescription = null, tint = LXPrimaryGreen, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(8.dp))
         Text(
-            text = "This backup will be encrypted with \"$profileName\"'s passkey. You'll need that passkey to import it.",
+            text = "This backup will be encrypted with the passkey of \"$profileName\". You'll need that passkey to import it.",
             style = MaterialTheme.typography.bodySmall,
             color = LXTextPrimary
         )
