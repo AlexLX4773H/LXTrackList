@@ -526,7 +526,7 @@ private fun StatusBreakdownCard(state: StatsUiState, modifier: Modifier = Modifi
                 MediaStatus.entries.forEach { st ->
                     val count = state.statusCounts[st] ?: 0
                     val fraction = if (state.totalEntries > 0) count.toFloat() / state.totalEntries else 0f
-                    val statusColor = com.lx.tracklist.ui.theme.statusColor(st)
+                    val statusColor = statsStatusColor(st)
 
                     Column {
                         Row(
@@ -744,7 +744,7 @@ fun MalCategoryStatsCard(
                             modifier = Modifier
                                 .weight(watchingCount.toFloat())
                                 .fillMaxHeight()
-                                .background(com.lx.tracklist.ui.theme.statusColor(MediaStatus.WATCHING))
+                                .background(statsStatusColor(MediaStatus.WATCHING))
                         )
                     }
                     if (planToCount > 0) {
@@ -752,7 +752,7 @@ fun MalCategoryStatsCard(
                             modifier = Modifier
                                 .weight(planToCount.toFloat())
                                 .fillMaxHeight()
-                                .background(com.lx.tracklist.ui.theme.statusColor(MediaStatus.PLAN_TO_WATCH))
+                                .background(statsStatusColor(MediaStatus.PLAN_TO_WATCH))
                         )
                     }
                     if (completedCount > 0) {
@@ -760,7 +760,7 @@ fun MalCategoryStatsCard(
                             modifier = Modifier
                                 .weight(completedCount.toFloat())
                                 .fillMaxHeight()
-                                .background(com.lx.tracklist.ui.theme.statusColor(MediaStatus.COMPLETED))
+                                .background(statsStatusColor(MediaStatus.COMPLETED))
                         )
                     }
                     if (onHoldCount > 0) {
@@ -768,7 +768,7 @@ fun MalCategoryStatsCard(
                             modifier = Modifier
                                 .weight(onHoldCount.toFloat())
                                 .fillMaxHeight()
-                                .background(com.lx.tracklist.ui.theme.statusColor(MediaStatus.ON_HOLD))
+                                .background(statsStatusColor(MediaStatus.ON_HOLD))
                         )
                     }
                     if (droppedCount > 0) {
@@ -776,7 +776,7 @@ fun MalCategoryStatsCard(
                             modifier = Modifier
                                 .weight(droppedCount.toFloat())
                                 .fillMaxHeight()
-                                .background(com.lx.tracklist.ui.theme.statusColor(MediaStatus.DROPPED))
+                                .background(statsStatusColor(MediaStatus.DROPPED))
                         )
                     }
                 }
@@ -793,27 +793,27 @@ fun MalCategoryStatsCard(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     MalStatusRow(
-                        color = com.lx.tracklist.ui.theme.statusColor(MediaStatus.WATCHING),
+                        color = statsStatusColor(MediaStatus.WATCHING),
                         label = summary.getStatusLabel(MediaStatus.WATCHING),
                         count = watchingCount
                     )
                     MalStatusRow(
-                        color = com.lx.tracklist.ui.theme.statusColor(MediaStatus.PLAN_TO_WATCH),
+                        color = statsStatusColor(MediaStatus.PLAN_TO_WATCH),
                         label = summary.getStatusLabel(MediaStatus.PLAN_TO_WATCH),
                         count = planToCount
                     )
                     MalStatusRow(
-                        color = com.lx.tracklist.ui.theme.statusColor(MediaStatus.COMPLETED),
+                        color = statsStatusColor(MediaStatus.COMPLETED),
                         label = summary.getStatusLabel(MediaStatus.COMPLETED),
                         count = completedCount
                     )
                     MalStatusRow(
-                        color = com.lx.tracklist.ui.theme.statusColor(MediaStatus.ON_HOLD),
+                        color = statsStatusColor(MediaStatus.ON_HOLD),
                         label = summary.getStatusLabel(MediaStatus.ON_HOLD),
                         count = onHoldCount
                     )
                     MalStatusRow(
-                        color = com.lx.tracklist.ui.theme.statusColor(MediaStatus.DROPPED),
+                        color = statsStatusColor(MediaStatus.DROPPED),
                         label = summary.getStatusLabel(MediaStatus.DROPPED),
                         count = droppedCount
                     )
@@ -1013,7 +1013,7 @@ private fun CategoryDistributionSheet(
                         MediaStatus.entries.forEach { status ->
                             val count = activeSummary.statusCounts[status] ?: 0
                             val pct = if (activeSummary.totalEntries > 0) (count * 100f / activeSummary.totalEntries) else 0f
-                            val statusColor = com.lx.tracklist.ui.theme.statusColor(status)
+                            val statusColor = statsStatusColor(status)
                             val label = activeSummary.getStatusLabel(status)
 
                             Column {
@@ -1659,6 +1659,19 @@ internal fun categoryAccentColor(
         "MUSIC" -> Color(0xFFEC4899)
         else -> LXPrimaryGreen
     }
+}
+
+/**
+ * Fixed MAL-style status palette for the Stats section. Unlike the theme-driven
+ * [com.lx.tracklist.ui.theme.statusColor], these do not change with the active theme,
+ * so In Progress and Completed always stay visually distinct.
+ */
+internal fun statsStatusColor(status: MediaStatus): Color = when (status) {
+    MediaStatus.WATCHING -> Color(0xFF338543)      // In Progress: dark green
+    MediaStatus.COMPLETED -> Color(0xFF2D4276)     // Completed: blue
+    MediaStatus.ON_HOLD -> Color(0xFFC9A31F)       // On Hold: gold
+    MediaStatus.DROPPED -> Color(0xFF832F30)       // Dropped: dark red
+    MediaStatus.PLAN_TO_WATCH -> Color(0xFF747474) // Planned: grey
 }
 
 internal data class MalUnitRow(

@@ -40,8 +40,8 @@ android {
     applicationId = "com.lx.tracklist"
     minSdk = 26
     targetSdk = 36
-    versionCode = 803
-    versionName = "0.8.3"
+    versionCode = 804
+    versionName = "0.8.4"
 
     val isPublicRelease = cleanConfigValue(
       prop("PUBLIC_RELEASE") ?: env("PUBLIC_RELEASE") ?: (project.findProperty("PUBLIC_RELEASE") as? String)

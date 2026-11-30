@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.8.3-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-0.8.4-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -17,14 +17,12 @@
 
 ---
 
-## 🚀 What's New in v0.8.3
+## 🚀 What's New in v0.8.4
 
-v0.8.3 makes search and metadata refresh behave the way you'd expect.
+v0.8.4 makes the status colors on the Stats screen easy to tell apart.
 
-- **🔍 Search by Creator (Library & Home)**: Search now finds entries by any credited name, not just the main one: Director, Developer, Author, Artist, Studio, Publisher, and Network. A game also matches on its publisher and second developer, and a manga on both its author and artist. Plot summary text is still ignored, so results stay relevant.
-  - **Home search** now uses the same matching as the Library (credits plus album and movie series names), still also matches sub-category names, and ignores spaces before or after what you type.
-- **📡 Scoped Airing Refresh (Home)**: In the Home refresh dialog, **Airing / Publishing** now refreshes only the airing entries in the tab or sub-category you're viewing. On the **All** tab it still covers the whole category.
-- **🕒 Honest "Recently Updated"**: Refreshing an entry (sync jobs, the Home refresh, or the Detail screen) only moves it up in **Recently Updated** if something actually changed. A Detail refresh that finds nothing new now says **Already up to date** instead of "Metadata refreshed".
+- **🎨 Distinct Status Colors (Stats)**: In Progress and Completed no longer share the same green. The Stats screen now uses a fixed MyAnimeList-style palette: **In Progress** dark green, **Completed** blue, **On Hold** gold, **Dropped** dark red, and **Planned** grey. This applies to Status Overview, each category's status bar and legend, and View Full Breakdown.
+- **🔒 Same Colors in Every Theme**: These status colors no longer change when you switch themes or pick a custom accent color.
 
 ---
 
@@ -277,7 +275,7 @@ Never worry about duplicate entries when restoring backups after names or IDs ch
 
 ### 📊 Deep Statistics & Visual Analytics
 Gain full visibility into your media consumption habits with precision calculations, proportional status distributions, and interactive score histograms:
-- **Comprehensive Status Distribution**: Visual proportional stacked bar charts and breakdown grids across statuses (*Watching/Reading/Playing/Listening*, *Plan to Watch/Read/Play/Listen*, *Completed*, *On Hold*, *Dropped*) styled with authentic MAL/AniList theme tokens.
+- **Comprehensive Status Distribution**: Visual proportional stacked bar charts and breakdown grids across statuses (*Watching/Reading/Playing/Listening*, *Plan to Watch/Read/Play/Listen*, *Completed*, *On Hold*, *Dropped*) in a fixed MyAnimeList-style palette (dark green, grey, blue, gold, dark red) that stays the same in every theme.
 - **Precision Time Tracking & Dynamic Scaling (`DurationFormatter`)**: Converts total consumed minutes into exact 24-hour days (`Days Spent = Total Minutes / 1440.0`), alongside estimated days remaining to finish your backlog (`To Complete`). When hours become very large, values dynamically format into human intervals (days, weeks, months, years) without UI clipping.
 - **Unskewed Mean Scores & 10-Point Score Distribution**: Interactive 10-bar frequency histograms (Scores 1–10) with peak detection, percentage tooltips, and an arithmetic mean score that strictly excludes unrated entries (`score == 0` or unrated) to prevent skewing.
 - **Multi-Category Metric Breakdown**: Dedicated metrics tailored to each medium (Episodes, Chapters, Volumes, Pages, Track Listening Time, or Playtime Hours).
