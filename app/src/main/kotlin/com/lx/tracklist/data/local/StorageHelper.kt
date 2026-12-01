@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.lx.tracklist.data.backup.AutoBackupRules
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -39,8 +40,13 @@ object StorageHelper {
     private const val PREFS_NAME = "lx_storage_prefs"
     private const val KEY_CUSTOM_STORAGE_PATH = "custom_storage_path"
     internal const val MAX_AUTO_SNAPSHOTS = 5
-    internal const val SNAPSHOT_FILE_PREFIX = "LX_AutoSnapshot_"
+    internal const val SNAPSHOT_FILE_PREFIX = "LX_PreImport_"
     private const val AUTO_BACKUP_FOLDER_NAME = "autobackup"
+
+    /** `LX_PreImport_<profile name>_<stamp>[_Encrypted].json`, saved before each import. */
+    private val SNAPSHOT_FILE_PATTERN = Regex("""^LX_PreImport_.+_(\d{8}_\d{6}_\d{3})(?:_Encrypted)?\.json$""")
+    /** Older versions named them `LX_AutoSnapshot_<stamp>.json`, without the profile. */
+    private val LEGACY_SNAPSHOT_FILE_PATTERN = Regex("""^LX_AutoSnapshot_(\d{8}_\d{6}_\d{3})\.json$""")
 
     /** `LX_Track_List_Backup_<stamp>.json`, with `_Encrypted` when the file is passkey-encrypted. */
     fun buildManualExportFileName(stamp: String, encrypted: Boolean): String =
@@ -187,18 +193,20 @@ object StorageHelper {
     }
 
     /**
-     * Writes an automatic JSON snapshot into the `backup/` folder (falling back to
-     * [fallbackBackupDir] if external storage is unavailable) and prunes older snapshots so at
-     * most [MAX_AUTO_SNAPSHOTS] files are retained.
+     * Writes the JSON snapshot taken before an import into the `backup/` folder (falling back to
+     * [fallbackBackupDir] if external storage is unavailable), named after [profileName], and prunes older
+     * snapshots so at most [MAX_AUTO_SNAPSHOTS] files are retained.
      */
     fun createPreImportSnapshot(
         jsonContent: String,
+        profileName: String,
+        encrypted: Boolean,
         fallbackBackupDir: File? = null
     ): File? {
         val primaryDir = runCatching { getBackupFolder() }.getOrNull()
         val targetDirs = listOfNotNull(primaryDir, fallbackBackupDir)
         for (dir in targetDirs) {
-            val saved = runCatching { writeSnapshotAndPrune(dir, jsonContent) }.getOrNull()
+            val saved = runCatching { writeSnapshotAndPrune(dir, jsonContent, profileName, encrypted) }.getOrNull()
             if (saved != null) return saved
         }
         return null
@@ -207,6 +215,8 @@ object StorageHelper {
     internal fun writeSnapshotAndPrune(
         backupDir: File,
         jsonContent: String,
+        profileName: String,
+        encrypted: Boolean,
         timestampMillis: Long = System.currentTimeMillis(),
         maxSnapshots: Int = MAX_AUTO_SNAPSHOTS
     ): File {
@@ -214,15 +224,24 @@ object StorageHelper {
             throw IllegalStateException("Cannot create backup directory: ${backupDir.absolutePath}")
         }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss_SSS", Locale.US).format(Date(timestampMillis))
-        val targetFile = File(backupDir, "$SNAPSHOT_FILE_PREFIX${stamp}.json")
+        val name = AutoBackupRules.fileSafeProfileName(profileName)
+        val suffix = if (encrypted) "_Encrypted" else ""
+        val targetFile = File(backupDir, "$SNAPSHOT_FILE_PREFIX${name}_$stamp$suffix.json")
         FileOutputStream(targetFile).use { fos ->
             fos.write(jsonContent.toByteArray(Charsets.UTF_8))
             fos.flush()
         }
 
-        val existingSnapshots = backupDir.listFiles { file ->
-            file.isFile && file.name.startsWith(SNAPSHOT_FILE_PREFIX) && file.name.endsWith(".json")
-        }?.sortedByDescending { it.name }.orEmpty()
+        // Newest first by the time in the name: the profile name comes first, so the plain name order is not by date.
+        val existingSnapshots = backupDir.listFiles { file -> file.isFile }.orEmpty()
+            .mapNotNull { file ->
+                val match = SNAPSHOT_FILE_PATTERN.matchEntire(file.name)
+                    ?: LEGACY_SNAPSHOT_FILE_PATTERN.matchEntire(file.name)
+                    ?: return@mapNotNull null
+                match.groupValues[1] to file
+            }
+            .sortedWith(compareByDescending<Pair<String, File>> { it.first }.thenByDescending { it.second.lastModified() })
+            .map { it.second }
 
         if (existingSnapshots.size > maxSnapshots) {
             existingSnapshots.drop(maxSnapshots).forEach { obsolete ->
@@ -304,9 +323,12 @@ object StorageHelper {
             }
     }
 
-    fun getDefaultAutoBackupFolder(): File = File(File(getBaseDir(), "output"), AUTO_BACKUP_FOLDER_NAME)
+    fun getDefaultAutoBackupFolder(): File = File(getBaseDir(), AUTO_BACKUP_FOLDER_NAME)
 
-    /** Automatic-backup folder: [customPath] when set, else `<root>/output/autobackup`. Created if missing. */
+    /** Where older versions put automatic backups by default; their files are moved to [getDefaultAutoBackupFolder]. */
+    fun getLegacyAutoBackupFolder(): File = File(File(getBaseDir(), "output"), AUTO_BACKUP_FOLDER_NAME)
+
+    /** Automatic-backup folder: [customPath] when set, else `<root>/autobackup`. Created if missing. */
     fun getAutoBackupFolder(customPath: String?): File {
         val folder = customPath?.trim()?.takeIf { it.isNotBlank() }?.let { File(it) } ?: getDefaultAutoBackupFolder()
         if (!folder.exists()) {

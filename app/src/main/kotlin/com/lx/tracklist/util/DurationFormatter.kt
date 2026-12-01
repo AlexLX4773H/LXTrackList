@@ -3,6 +3,7 @@ package com.lx.tracklist.util
 import com.lx.tracklist.data.model.MediaEntry
 import java.util.Locale
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 object DurationFormatter {
 
@@ -85,6 +86,54 @@ object DurationFormatter {
                 if (compact) "${num}y" else "$num ${unitFor(num, "yr", "yrs")}"
             }
         }
+    }
+
+    private const val SECONDS_PER_MINUTE = 60L
+    private const val SECONDS_PER_HOUR = 60L * SECONDS_PER_MINUTE
+    private const val SECONDS_PER_DAY = 24L * SECONDS_PER_HOUR
+    private const val SECONDS_PER_WEEK = 7L * SECONDS_PER_DAY
+    private const val SECONDS_PER_MONTH = 30L * SECONDS_PER_DAY
+    private const val SECONDS_PER_YEAR = 365L * SECONDS_PER_DAY
+    private const val MAX_MONTHS_PER_YEAR = 11L
+
+    /**
+     * Formats duration in hours as an exact unit breakdown, e.g. "1y 2mo 3w 12h 37m 56s".
+     *
+     * Uses whole-day units (1y = 365d, 1mo = 30d, 1w = 7d) so hours, minutes and seconds stay exact.
+     * Months are capped at 11, so 360–364 days read "11mo 4w Xd", never "12mo". Zero units are
+     * omitted, and the total is rounded to whole seconds (non-positive or non-finite input -> "0m").
+     * Used only by the Stats Full Breakdown sheet and the Total Media Consumed card; everywhere
+     * else uses the compact decimal [formatHours].
+     */
+    fun formatHoursFull(hours: Double): String {
+        if (!hours.isFinite() || hours <= 0.0) return "0m"
+        var remaining = (hours * SECONDS_PER_HOUR).roundToLong()
+        if (remaining <= 0L) return "0m"
+
+        val years = remaining / SECONDS_PER_YEAR
+        remaining -= years * SECONDS_PER_YEAR
+        val months = minOf(remaining / SECONDS_PER_MONTH, MAX_MONTHS_PER_YEAR)
+        remaining -= months * SECONDS_PER_MONTH
+        val weeks = remaining / SECONDS_PER_WEEK
+        remaining -= weeks * SECONDS_PER_WEEK
+        val days = remaining / SECONDS_PER_DAY
+        remaining -= days * SECONDS_PER_DAY
+        val hrs = remaining / SECONDS_PER_HOUR
+        remaining -= hrs * SECONDS_PER_HOUR
+        val mins = remaining / SECONDS_PER_MINUTE
+        val secs = remaining - mins * SECONDS_PER_MINUTE
+
+        return listOf(
+            years to "y",
+            months to "mo",
+            weeks to "w",
+            days to "d",
+            hrs to "h",
+            mins to "m",
+            secs to "s"
+        )
+            .filter { (value, _) -> value > 0L }
+            .joinToString(" ") { (value, unit) -> "$value$unit" }
     }
 
     /**

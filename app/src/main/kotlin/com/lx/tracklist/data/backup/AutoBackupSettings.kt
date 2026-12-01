@@ -8,7 +8,9 @@ data class AutoBackupSettings(
     val customFolderPath: String? = null,
     val lastBackupAt: Long = 0L,
     val lastFailureAt: Long = 0L,
-    val lastError: String? = null
+    val lastError: String? = null,
+    /** Absolute path of the file the last successful backup wrote. */
+    val lastBackupFile: String? = null
 )
 
 /**
@@ -24,9 +26,11 @@ object AutoBackupPrefsCodec {
     const val LAST_BACKUP_AT = "last_backup_at"
     const val LAST_FAILURE_AT = "last_failure_at"
     const val LAST_ERROR = "last_error"
+    const val LAST_FILE = "last_backup_file"
 
-    /** Before per-profile settings, these keys (without a suffix) applied to every profile. */
-    val SETTING_NAMES = listOf(ENABLED, INTERVAL, MAX_BACKUPS, CUSTOM_FOLDER, LAST_BACKUP_AT, LAST_FAILURE_AT, LAST_ERROR)
+    /** Every per-profile setting. Before per-profile settings, these keys (without a suffix) applied to every profile. */
+    val SETTING_NAMES =
+        listOf(ENABLED, INTERVAL, MAX_BACKUPS, CUSTOM_FOLDER, LAST_BACKUP_AT, LAST_FAILURE_AT, LAST_ERROR, LAST_FILE)
 
     private val PROFILE_KEY = Regex("""^(${SETTING_NAMES.joinToString("|")})_p(\d+)$""")
 
@@ -52,6 +56,7 @@ object AutoBackupPrefsCodec {
                 LAST_BACKUP_AT -> current.copy(lastBackupAt = (value as? Number)?.toLong() ?: 0L)
                 LAST_FAILURE_AT -> current.copy(lastFailureAt = (value as? Number)?.toLong() ?: 0L)
                 LAST_ERROR -> current.copy(lastError = value as? String)
+                LAST_FILE -> current.copy(lastBackupFile = (value as? String)?.trim()?.takeIf { it.isNotBlank() })
                 else -> current
             }
         }

@@ -1001,7 +1001,7 @@ class SettingsViewModel(
     }
 
     private fun defaultAutoBackupFolderPath(homeFolderPath: String): String =
-        "${homeFolderPath.ifBlank { "/storage/emulated/0/LXTrackList" }.trimEnd('/')}/output/autobackup"
+        "${homeFolderPath.ifBlank { "/storage/emulated/0/LXTrackList" }.trimEnd('/')}/autobackup"
 
     private fun autoBackupFolderPath(customPath: String?, homeFolderPath: String): String =
         customPath ?: defaultAutoBackupFolderPath(homeFolderPath)
@@ -2106,7 +2106,12 @@ class SettingsViewModel(
             ?: repository.getAllUsersSync().firstOrNull { it.id == activeUserId }
         val snapshot = JsonExporter.exportForProfile(existingEntries, customCats, subCats, profile)
         val fallbackDir = java.io.File(appContext.filesDir, "backup")
-        StorageHelper.createPreImportSnapshot(snapshot.content, fallbackBackupDir = fallbackDir)
+        StorageHelper.createPreImportSnapshot(
+            jsonContent = snapshot.content,
+            profileName = profile?.name.orEmpty(),
+            encrypted = snapshot.isEncrypted,
+            fallbackBackupDir = fallbackDir
+        )
     }
 
     /** Backup body for [entries] of the active profile with only the categories they use; encrypted for passkey profiles. */

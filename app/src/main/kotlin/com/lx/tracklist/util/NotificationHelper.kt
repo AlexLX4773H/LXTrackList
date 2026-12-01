@@ -16,6 +16,7 @@ import androidx.core.content.ContextCompat
 import com.lx.tracklist.MainActivity
 import com.lx.tracklist.R
 import com.lx.tracklist.data.remote.SyncJob
+import java.io.File
 
 object NotificationHelper {
 
@@ -728,34 +729,38 @@ object NotificationHelper {
         } catch (_: Exception) {}
     }
 
+    /** Says where each backup went (folder and file name), and stays until tapped or swiped away. */
     fun showAutoBackupComplete(
         context: Context,
-        profileCount: Int,
         entryCount: Int,
         encryptedCount: Int,
-        folderPath: String
+        savedFiles: List<File>
     ) {
         if (!hasNotificationPermission(context)) return
 
         try {
-            val profiles = plural(profileCount, "profile", "profiles")
+            val profiles = plural(savedFiles.size, "profile", "profiles")
             val entries = plural(entryCount, "entry", "entries")
             val encryptedLine = if (encryptedCount > 0) {
                 "\n• Encrypted with passkey: ${plural(encryptedCount, "profile", "profiles")}"
             } else ""
+            val byFolder = savedFiles.groupBy { it.parent.orEmpty() }
+            val summary = byFolder.keys.singleOrNull()?.let { "Saved to $it" } ?: "Saved ${plural(savedFiles.size, "file", "files")}"
+            val fileLines = byFolder.entries.joinToString("\n") { (folder, files) ->
+                "Saved to $folder:" + files.joinToString("") { "\n• ${it.name}" }
+            }
             val builder = NotificationCompat.Builder(context, CHANNEL_AUTO_BACKUP)
                 .setSmallIcon(R.drawable.ic_notification)
                 .setContentTitle("Automatic backup complete")
-                .setContentText("Backed up $entries from $profiles")
+                .setContentText(summary)
                 .setStyle(
                     NotificationCompat.BigTextStyle().bigText(
-                        "Backed up $entries from $profiles.$encryptedLine\n• Saved to: $folderPath"
+                        "Backed up $entries from $profiles.$encryptedLine\n$fileLines"
                     )
                 )
                 .setProgress(0, 0, false)
                 .setOngoing(false)
                 .setAutoCancel(true)
-                .setTimeoutAfter(10_000L)
                 .setContentIntent(getMainActivityPendingIntent(context))
                 .setPriority(NotificationCompat.PRIORITY_LOW)
 

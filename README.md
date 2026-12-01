@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.8.9-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-0.8.10-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -17,20 +17,24 @@
 
 ---
 
-## 🚀 What's New in v0.8.9
+## 🚀 What's New in v0.8.10
 
-v0.8.9 makes progress bars show how much you've actually read or watched, and lets a re-import fix series that an older version wrongly marked Completed.
+v0.8.10 makes automatic backups easy to find: they have their own folder, each file is named after its profile, and the app tells you where each one was saved. Stats now also show exact times, down to the second.
 
-- **📊 Progress Bars Match Your Progress**: A card's bar now follows the numbers shown on it, whatever the entry's status. Before, any **Completed** entry without a known total got a full bar, so *Ch 4/455 (?)* looked finished.
-  - When the total isn't known yet, the bar measures against the chapters or episodes released so far (the number before the **(?)**). *Ch 4/455 (?)* is about 1%, *Ch 0/170 (?)* is empty, and *Ch 180/200* is 90%.
-  - This covers manga, manhwa, light novels and books (chapters, volumes and pages), and anime and TV shows (episodes). Movies, games and music already showed their real progress.
-  - Only an entry with nothing to measure against, such as a Completed *Ch 12/?*, still uses its status: full when Completed, empty otherwise.
-  - **Sort by Progress** in Home and Library uses the same values.
-- **🔁 Re-Import Fixes Wrongly Completed Series**: Importing with the **Merge** conflict strategy now reopens a **Completed** entry when the backup says it isn't finished and its progress is short of the total. For example, a series marked Completed at *Ch 4/455* goes back to **Reading**, and an unread one to **Plan to Read**.
-  - This repairs series that v0.8.7 or earlier imported from Tachiyomi / Mihon as Completed. Import the same `.tachibk` again with **Merge**.
-  - Links, covers, notes and scores the app has already found are kept. Only the status, and a finish date that no longer applies, change.
-  - The **Scan & Merge Duplicates** tool and MyAnimeList sync work as before.
-- **📚 Fully Read Series Show Their Chapter Count**: A Tachiyomi / Mihon series with every chapter read and an unknown publishing status now imports as *Ch 60/60* instead of *Ch 60/?*.
+- **📁 Automatic Backups Have Their Own Folder**: Automatic backups are now saved to `LXTrackList/autobackup/` instead of `LXTrackList/output/autobackup/`.
+  - When you open the app after updating, your existing automatic backups are moved to the new folder. If you chose `output/autobackup` as a profile's own folder, those files stay where they are.
+  - A profile that uses its own folder keeps using it.
+- **🏷️ Backup Files Are Named After the Profile**: Each automatic backup starts with the profile's full name as you typed it, e.g. `LX_AutoBackup_Main Profile_20261201_001829_P1.json`. A profile's backups sit together in the folder.
+  - Spaces, capitals, other scripts and emoji are kept. Only characters a file name can't contain, such as `/` or `:`, become `-`.
+  - Backups made by older versions are still counted when old backups are cleaned up.
+- **🔔 See Where Each Backup Went**: The "Automatic backup complete" notification now shows the folder without expanding it, and lists each file's name when expanded. It stays until you tap or swipe it away instead of closing after 10 seconds.
+  - **Settings > Backup & Restore > Automatic Backups** shows the file name of the profile's last automatic backup.
+  - The app checks that the file was really saved. If it wasn't, you get a "failed" notification instead of "complete".
+- **🛟 Pre-Import Copies Are Clearly Named**: The copy of your library saved in `LXTrackList/backup/` right before each import is now named `LX_PreImport_<Profile Name>_….json` instead of `LX_AutoSnapshot_….json`, so it can't be mistaken for an automatic backup. Older `LX_AutoSnapshot_` files still count toward the 5 copies that are kept.
+- **⏱️ Exact Times in Stats**: The **Full Breakdown** sheet now shows *Time Spent* and *To Complete* in full, e.g. `1y 2mo 3w 12h 37m 56s` instead of `1.2 yrs`. The **Total Media Consumed** card does the same for *Hours Played* and *Listening Time*.
+  - A year counts as 365 days and a month as 30 days. Units that are zero are left out.
+  - Long times wrap onto extra lines instead of being cut off, even with large font sizes.
+  - The rest of the Stats page keeps the short form, e.g. `1.2 wks`.
 
 ---
 
@@ -285,7 +289,7 @@ Never worry about duplicate entries when restoring backups after names or IDs ch
 ### 📊 Deep Statistics & Visual Analytics
 Gain full visibility into your media consumption habits with precision calculations, proportional status distributions, and interactive score histograms:
 - **Comprehensive Status Distribution**: Visual proportional stacked bar charts and breakdown grids across statuses (*Watching/Reading/Playing/Listening*, *Plan to Watch/Read/Play/Listen*, *Completed*, *On Hold*, *Dropped*) in a fixed, bright palette based on MyAnimeList's status colors (green, grey, blue, gold, red) that stays the same in every theme.
-- **Precision Time Tracking & Dynamic Scaling (`DurationFormatter`)**: Converts total consumed minutes into exact 24-hour days (`Days Spent = Total Minutes / 1440.0`), alongside estimated days remaining to finish your backlog (`To Complete`). When hours become very large, values dynamically format into human intervals (days, weeks, months, years) without UI clipping.
+- **Precision Time Tracking & Dynamic Scaling (`DurationFormatter`)**: Converts total consumed minutes into exact 24-hour days (`Days Spent = Total Minutes / 1440.0`), alongside estimated days remaining to finish your backlog (`To Complete`). When hours become very large, values dynamically format into human intervals (days, weeks, months, years) without UI clipping. The **Full Breakdown** sheet (*Time Spent*, *To Complete*) and the **Total Media Consumed** card (*Hours Played*, *Listening Time*) show the exact length instead, such as `1y 2mo 3w 12h 37m 56s` (1y = 365 days, 1mo = 30 days), wrapping onto extra lines when long; the rest of the Stats page keeps the short decimal form (`1.2 wks`).
 - **Unskewed Mean Scores & 10-Point Score Distribution**: Interactive 10-bar frequency histograms (Scores 1–10) with peak detection, percentage tooltips, and an arithmetic mean score that strictly excludes unrated entries (`score == 0` or unrated) to prevent skewing.
 - **Multi-Category Metric Breakdown**: Dedicated metrics tailored to each medium (Episodes, Chapters, Volumes, Pages, Track Listening Time, or Playtime Hours).
 
@@ -316,11 +320,11 @@ Your data belongs to you. You can export or import your collection at any time:
 - **Standard Storage Structure** (`/storage/emulated/0/LXTrackList/`):
   - `input/`: Drop backup files here for instant one-tap scanning and import.
   - `output/`: Full database JSON exports.
-  - `output/autobackup/`: Automatic backups, one file per backed-up profile (the newest 7 per profile are kept by default; each profile can change its folder and count).
+  - `autobackup/`: Automatic backups, one file per backed-up profile, named after the profile, e.g. `LX_AutoBackup_Main Profile_20261201_001829_P1.json` (the newest 7 per profile are kept by default; each profile can change its folder and count). Older versions saved them to `output/autobackup/`; those files are moved here automatically.
   - `data/`: Automated ID resolution audit reports (`ID_Resolution_Report_*.txt/json`).
-  - `backup/`: Automatic JSON snapshots of your library taken before each import (the 5 most recent are kept).
-- **Automatic Backups**: Turn on **Settings > Backup & Restore > Automatic Backups** and pick **Daily**, **Every 2 days**, or **Weekly**. The setting belongs to the profile you're using: only profiles that turned it on are backed up, and each has its own frequency, count and folder. When you open the app, or while it stays open, it creates that period's backup for each of those profiles if it doesn't exist yet (Daily means one per calendar day), whichever profile is open. A notification shows the progress, and the page shows when the profile's last automatic backup was made.
-- **Encrypted Backups for Passkey Profiles**: Backups of a profile with a passkey are encrypted with that passkey. This covers automatic backups, **Export to Output Folder**, **Export File…**, and the snapshot taken before each import. Exported and automatic ones end in `_Encrypted.json`. To import one, pick it on its own (Import All skips it) and enter the passkey the profile had when the backup was made.
+  - `backup/`: Safety copies of a profile's library taken right before each import, e.g. `LX_PreImport_Main Profile_20261201_001829_081.json` (the 5 most recent are kept). These are not the automatic backups.
+- **Automatic Backups**: Turn on **Settings > Backup & Restore > Automatic Backups** and pick **Daily**, **Every 2 days**, or **Weekly**. The setting belongs to the profile you're using: only profiles that turned it on are backed up, and each has its own frequency, count and folder. When you open the app, or while it stays open, it creates that period's backup for each of those profiles if it doesn't exist yet (Daily means one per calendar day), whichever profile is open. A notification shows the progress, then the folder and file name of each backup. The page shows when the profile's last automatic backup was made and its file name.
+- **Encrypted Backups for Passkey Profiles**: Backups of a profile with a passkey are encrypted with that passkey. This covers automatic backups, **Export to Output Folder**, **Export File…**, and the copy taken before each import. All of these end in `_Encrypted.json`. To import one, pick it on its own (Import All skips it) and enter the passkey the profile had when the backup was made.
   - The passkey is a 4-digit PIN. The encryption stops anyone who just opens the file, but it can't stop someone who copies the file and tries all 10,000 PINs. Keep backup files somewhere private.
   - If you change a profile's passkey, older backups still need the old one.
 - **Supported Import Formats**:

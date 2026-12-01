@@ -60,6 +60,9 @@ object AutoBackupManager {
     @Volatile
     private var initialized = false
 
+    @Volatile
+    private var legacyFolderMoved = false
+
     @Synchronized
     fun init(context: Context) {
         val prefs = prefs(context)
@@ -138,16 +141,41 @@ object AutoBackupManager {
     fun checkAndRun(context: Context) {
         val appContext = context.applicationContext
         ensureInitialized(appContext)
-        val now = System.currentTimeMillis()
-        if (_state.value.profiles.values.none { isDue(it, now) }) return
+        val moveLegacy = !legacyFolderMoved
+        if (!moveLegacy && !anyDue()) return
         if (!running.compareAndSet(false, true)) return
         scope.launch {
             try {
-                runBackup(appContext)
+                if (moveLegacy) moveLegacyBackups(appContext)
+                if (anyDue()) runBackup(appContext)
             } finally {
                 running.set(false)
             }
         }
+    }
+
+    private fun anyDue(): Boolean {
+        val now = System.currentTimeMillis()
+        return _state.value.profiles.values.any { isDue(it, now) }
+    }
+
+    /**
+     * Older versions saved automatic backups to `output/autobackup` by default; moves them once into the current
+     * default folder so they sit with the new ones and keep being pruned. Left alone if a profile chose that
+     * folder itself. Without storage access it is tried again on the next check.
+     */
+    private fun moveLegacyBackups(context: Context) {
+        if (!StorageHelper.hasStoragePermission(context)) return
+        runCatching {
+            val legacy = StorageHelper.getLegacyAutoBackupFolder()
+            if (!legacy.isDirectory) return@runCatching
+            val legacyPath = legacy.absoluteFile.normalize()
+            val chosenByAProfile = _state.value.profiles.values.any { settings ->
+                settings.customFolderPath?.let { File(it).absoluteFile.normalize() == legacyPath } == true
+            }
+            if (!chosenByAProfile) AutoBackupRules.moveBackups(legacy, StorageHelper.getDefaultAutoBackupFolder())
+        }
+        legacyFolderMoved = true
     }
 
     private fun isDue(settings: AutoBackupSettings, now: Long): Boolean =
@@ -188,9 +216,8 @@ object AutoBackupManager {
 
             var doneBefore = 0
             var encryptedCount = 0
-            var backedUpProfiles = 0
             var backedUpEntries = 0
-            val folders = LinkedHashSet<String>()
+            val savedFiles = mutableListOf<File>()
             val failures = mutableListOf<String>()
             var lastProgressUpdate = 0L
             backups.forEachIndexed { index, backup ->
@@ -221,14 +248,13 @@ object AutoBackupManager {
                     }
 
                     val fileName = AutoBackupRules.buildBackupFileName(startedAt, profile.id, profile.name, exported.isEncrypted)
-                    writeAtomically(folder, fileName, exported.content)
+                    val saved = writeAtomically(folder, fileName, exported.content)
                     AutoBackupRules.pruneProfileBackups(folder, profile.id, backup.settings.maxBackups)
-                    recordSuccess(context, profile.id, startedAt)
+                    recordSuccess(context, profile.id, startedAt, saved.absolutePath)
 
                     if (exported.isEncrypted) encryptedCount++
-                    backedUpProfiles++
                     backedUpEntries += backup.entries.size
-                    folders += folder.absolutePath
+                    savedFiles += saved
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -243,14 +269,8 @@ object AutoBackupManager {
             _state.update { it.copy(progressDone = total, currentProfileName = null, runningProfileId = null) }
             if (failures.isNotEmpty()) {
                 NotificationHelper.showAutoBackupFailed(context, failures.joinToString("\n"))
-            } else if (backedUpProfiles > 0) {
-                NotificationHelper.showAutoBackupComplete(
-                    context,
-                    backedUpProfiles,
-                    backedUpEntries,
-                    encryptedCount,
-                    folders.joinToString(", ")
-                )
+            } else if (savedFiles.isNotEmpty()) {
+                NotificationHelper.showAutoBackupComplete(context, backedUpEntries, encryptedCount, savedFiles)
             }
         } catch (e: CancellationException) {
             NotificationHelper.cancelAutoBackupNotification(context)
@@ -274,8 +294,11 @@ object AutoBackupManager {
         NotificationHelper.showAutoBackupProgress(context, profile.name, index, profileCount, done, total)
     }
 
-    /** Writes to a `.tmp` file first so an interrupted run never leaves a half-written backup. */
-    private fun writeAtomically(folder: File, fileName: String, content: String) {
+    /**
+     * Writes to a `.tmp` file first so an interrupted run never leaves a half-written backup. Returns the saved
+     * file, and fails unless it is really there, so a run is never reported as done without its file.
+     */
+    private fun writeAtomically(folder: File, fileName: String, content: String): File {
         val temp = File(folder, "$fileName.tmp")
         val target = File(folder, fileName)
         try {
@@ -286,15 +309,20 @@ object AutoBackupManager {
         } finally {
             if (temp.exists()) temp.delete()
         }
+        if (!target.isFile || target.length() == 0L) {
+            throw IOException("Backup file was not saved: ${target.absolutePath}")
+        }
+        return target
     }
 
-    private fun recordSuccess(context: Context, profileId: Long, at: Long) {
+    private fun recordSuccess(context: Context, profileId: Long, at: Long, filePath: String) {
         prefs(context).edit()
             .putLong(AutoBackupPrefsCodec.key(AutoBackupPrefsCodec.LAST_BACKUP_AT, profileId), at)
             .putLong(AutoBackupPrefsCodec.key(AutoBackupPrefsCodec.LAST_FAILURE_AT, profileId), 0L)
             .remove(AutoBackupPrefsCodec.key(AutoBackupPrefsCodec.LAST_ERROR, profileId))
+            .putString(AutoBackupPrefsCodec.key(AutoBackupPrefsCodec.LAST_FILE, profileId), filePath)
             .apply()
-        updateSettings(profileId) { it.copy(lastBackupAt = at, lastFailureAt = 0L, lastError = null) }
+        updateSettings(profileId) { it.copy(lastBackupAt = at, lastFailureAt = 0L, lastError = null, lastBackupFile = filePath) }
     }
 
     private fun recordError(context: Context, profileId: Long, message: String, isFailure: Boolean) {

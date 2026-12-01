@@ -5634,7 +5634,7 @@ private fun AboutContent(
 
                 StorageLocationItem(
                     label = "Auto Backup Folder",
-                    path = state.autoBackupFolderPath.ifBlank { "/storage/emulated/0/LXTrackList/output/autobackup" }
+                    path = state.autoBackupFolderPath.ifBlank { "/storage/emulated/0/LXTrackList/autobackup" }
                 )
 
                 HorizontalDivider(color = LXBorder, thickness = 1.dp)
@@ -5814,6 +5814,16 @@ private fun AutoBackupCard(
             }
 
             InfoRow(label = "Last auto backup", value = lastBackupText)
+
+            backup.lastBackupFile?.let { path ->
+                Text(
+                    text = "File: ${java.io.File(path).name}",
+                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Monospace),
+                    color = LXTextSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
 
             if (isBackingUpThisProfile) {
                 val fraction = if (run.progressTotal > 0) {

@@ -43,6 +43,47 @@ class DurationFormatterTest {
         assertEquals("30m", DurationFormatter.formatHours(0.5, compact = true))
     }
 
+    private fun hoursOf(days: Long = 0, hours: Long = 0, minutes: Long = 0, seconds: Long = 0): Double =
+        (((days * 24 + hours) * 60 + minutes) * 60 + seconds) / 3600.0
+
+    @Test
+    fun `formatHoursFull handles zero, invalid input, sub-day values and float noise`() {
+        assertEquals("0m", DurationFormatter.formatHoursFull(0.0))
+        assertEquals("0m", DurationFormatter.formatHoursFull(-5.0))
+        assertEquals("0m", DurationFormatter.formatHoursFull(Double.NaN))
+        assertEquals("0m", DurationFormatter.formatHoursFull(Double.POSITIVE_INFINITY))
+        assertEquals("30m", DurationFormatter.formatHoursFull(0.5))
+        assertEquals("1h", DurationFormatter.formatHoursFull(1.0))
+        assertEquals("2h", DurationFormatter.formatHoursFull(1.9999999))
+        assertEquals("3m 12s", DurationFormatter.formatHoursFull(hoursOf(minutes = 3, seconds = 12)))
+        assertEquals("1d 1h", DurationFormatter.formatHoursFull(25.0))
+    }
+
+    @Test
+    fun `formatHoursFull uses whole-day weeks, months and years and never shows 12mo`() {
+        assertEquals("1w", DurationFormatter.formatHoursFull(hoursOf(days = 7)))
+        assertEquals("4w 1d", DurationFormatter.formatHoursFull(hoursOf(days = 29)))
+        assertEquals("1mo", DurationFormatter.formatHoursFull(hoursOf(days = 30)))
+        assertEquals("1mo 1d", DurationFormatter.formatHoursFull(hoursOf(days = 31)))
+        assertEquals("11mo 4w 2d", DurationFormatter.formatHoursFull(hoursOf(days = 360)))
+        assertEquals("11mo 4w 6d", DurationFormatter.formatHoursFull(hoursOf(days = 364)))
+        assertEquals("1y", DurationFormatter.formatHoursFull(hoursOf(days = 365)))
+        assertEquals("1y 1mo", DurationFormatter.formatHoursFull(hoursOf(days = 395)))
+        assertEquals("100y", DurationFormatter.formatHoursFull(hoursOf(days = 36_500)))
+    }
+
+    @Test
+    fun `formatHoursFull spells out every non-zero unit`() {
+        assertEquals(
+            "1y 2mo 3w 12h 37m 56s",
+            DurationFormatter.formatHoursFull(hoursOf(days = 365 + 60 + 21, hours = 12, minutes = 37, seconds = 56))
+        )
+        assertEquals(
+            "1y 11mo 4w 6d 23h 59m 59s",
+            DurationFormatter.formatHoursFull(hoursOf(days = 365 + 330 + 28 + 6, hours = 23, minutes = 59, seconds = 59))
+        )
+    }
+
     @Test
     fun `DateFormats parses and formats calendar dates in UTC regardless of device timezone`() {
         val originalTz = TimeZone.getDefault()

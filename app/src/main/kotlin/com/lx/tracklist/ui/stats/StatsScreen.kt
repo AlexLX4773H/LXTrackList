@@ -74,8 +74,16 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.LineBreak
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -274,10 +282,10 @@ fun StatsScreen(
                                 MetricColumn(label = "Movies Watched", value = formatCount(state.totalMoviesWatched))
                             }
                             if (state.totalHoursPlayed > 0.0) {
-                                MetricColumn(label = "Hours Played", value = DurationFormatter.formatHours(state.totalHoursPlayed))
+                                MetricColumn(label = "Hours Played", value = DurationFormatter.formatHoursFull(state.totalHoursPlayed))
                             }
                             if (state.totalListeningHours > 0.0) {
-                                MetricColumn(label = "Listening Time", value = DurationFormatter.formatHours(state.totalListeningHours))
+                                MetricColumn(label = "Listening Time", value = DurationFormatter.formatHoursFull(state.totalListeningHours))
                             }
                         }
                     }
@@ -629,8 +637,15 @@ private fun StatCard(
 fun MalCategoryStatsCard(
     summary: CategoryStatSummary,
     modifier: Modifier = Modifier,
-    onDetailsClick: (() -> Unit)? = null
+    onDetailsClick: (() -> Unit)? = null,
+    /** Full Breakdown sheet only: Time Spent / To Complete as "1y 2mo 3w 12h 37m 56s" instead of "1.2 yrs". */
+    fullDurations: Boolean = false
 ) {
+    val formatDuration: (Double) -> String = if (fullDurations) {
+        DurationFormatter::formatHoursFull
+    } else {
+        { hours -> DurationFormatter.formatHours(hours) }
+    }
     Card(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = LXSurfaceBlack),
@@ -687,18 +702,16 @@ fun MalCategoryStatsCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "Time Spent: ",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = LXTextSecondary
-                    )
-                    Text(
-                        text = DurationFormatter.formatHours(summary.daysSpent * 24.0),
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                        color = LXTextPrimary
-                    )
-                }
+                // One Text so a long full-format value wraps between units onto the next line
+                Text(
+                    text = buildAnnotatedString {
+                        withStyle(SpanStyle(color = LXTextSecondary)) { append("Time Spent: ") }
+                        withStyle(SpanStyle(color = LXTextPrimary, fontWeight = FontWeight.Bold)) {
+                            append(formatDuration(summary.daysSpent * 24.0))
+                        }
+                    },
+                    style = MaterialTheme.typography.bodyMedium
+                )
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
@@ -846,11 +859,11 @@ fun MalCategoryStatsCard(
                         )
                     }
                     if (summary.daysRemaining > 0) {
-                        val toCompleteValue = DurationFormatter.formatHours(summary.daysRemaining * 24.0)
                         MalMetricRow(
                             label = "To Complete",
-                            value = toCompleteValue,
-                            valueColor = LXPrimaryGreen
+                            value = formatDuration(summary.daysRemaining * 24.0),
+                            valueColor = LXPrimaryGreen,
+                            wrapValue = fullDurations
                         )
                     }
                 }
@@ -898,8 +911,14 @@ private fun MalStatusRow(color: Color, label: String, count: Int) {
 private fun MalMetricRow(
     label: String,
     value: String,
-    valueColor: Color = LXTextPrimary
+    valueColor: Color = LXTextPrimary,
+    /** Let a long value (full-format duration) wrap onto balanced, right-aligned lines. */
+    wrapValue: Boolean = false
 ) {
+    if (wrapValue) {
+        WrappingMalMetricRow(label = label, value = value, valueColor = valueColor)
+        return
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -920,6 +939,57 @@ private fun MalMetricRow(
             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
             maxLines = 1
         )
+    }
+}
+
+/**
+ * [MalMetricRow] for a long full-format duration: the value sits beside the label, right-aligned,
+ * while it fits in at most 2 balanced lines ("1y 11mo 4w 6d" / "23h 59m 59s"). If it would need
+ * more (large font scales), it moves under the label and uses the whole column width instead of
+ * becoming a narrow, ragged stack.
+ */
+@Composable
+private fun WrappingMalMetricRow(label: String, value: String, valueColor: Color) {
+    val labelStyle = MaterialTheme.typography.bodySmall
+    val valueStyle = MaterialTheme.typography.bodySmall.copy(
+        fontWeight = FontWeight.Bold,
+        lineBreak = LineBreak.Heading
+    )
+    val measurer = rememberTextMeasurer()
+    val gapPx = with(LocalDensity.current) { 6.dp.roundToPx() }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val maxWidthPx = constraints.maxWidth
+        val stacked = remember(measurer, label, value, labelStyle, valueStyle, maxWidthPx, gapPx) {
+            val labelWidth = measurer.measure(label, labelStyle, maxLines = 1).size.width
+            val besideWidth = (maxWidthPx - labelWidth - gapPx).coerceAtLeast(1)
+            measurer.measure(value, valueStyle, constraints = Constraints(maxWidth = besideWidth)).lineCount > 2
+        }
+
+        if (stacked) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(text = label, color = LXTextSecondary, style = labelStyle)
+                Text(
+                    text = value,
+                    color = valueColor,
+                    style = valueStyle,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        } else {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+                Text(text = label, color = LXTextSecondary, style = labelStyle, maxLines = 1)
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = value,
+                    color = valueColor,
+                    style = valueStyle,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
     }
 }
 
@@ -989,7 +1059,7 @@ private fun CategoryDistributionSheet(
             }
 
             // MAL Card for active selection
-            MalCategoryStatsCard(summary = activeSummary)
+            MalCategoryStatsCard(summary = activeSummary, fullDurations = true)
 
             // Additional breakdown metrics
             if (activeSummary.totalEntries > 0) {
@@ -1153,7 +1223,7 @@ private fun CategoryDistributionSheet(
                     )
 
                     individualSummaries.forEach { subSummary ->
-                        MalCategoryStatsCard(summary = subSummary)
+                        MalCategoryStatsCard(summary = subSummary, fullDurations = true)
                     }
                 }
             }
@@ -1592,16 +1662,23 @@ private fun ScoreDistributionSheet(
 
 @Composable
 private fun MetricColumn(label: String, value: String) {
+    // Centered, balanced wrapping: a long full-format duration takes its own FlowRow line and,
+    // if still too wide, splits into even lines ("1y 11mo 4w 6d" / "23h 59m 59s") instead of clipping.
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = value,
             color = LXPrimaryGreen,
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold)
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontWeight = FontWeight.Bold,
+                lineBreak = LineBreak.Heading
+            ),
+            textAlign = TextAlign.Center
         )
         Text(
             text = label,
             color = LXTextSecondary,
-            style = MaterialTheme.typography.bodySmall
+            style = MaterialTheme.typography.bodySmall,
+            textAlign = TextAlign.Center
         )
     }
 }

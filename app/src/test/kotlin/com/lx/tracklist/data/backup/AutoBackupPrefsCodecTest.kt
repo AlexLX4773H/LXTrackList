@@ -6,6 +6,7 @@ import com.lx.tracklist.data.backup.AutoBackupPrefsCodec.INTERVAL
 import com.lx.tracklist.data.backup.AutoBackupPrefsCodec.LAST_BACKUP_AT
 import com.lx.tracklist.data.backup.AutoBackupPrefsCodec.LAST_ERROR
 import com.lx.tracklist.data.backup.AutoBackupPrefsCodec.LAST_FAILURE_AT
+import com.lx.tracklist.data.backup.AutoBackupPrefsCodec.LAST_FILE
 import com.lx.tracklist.data.backup.AutoBackupPrefsCodec.MAX_BACKUPS
 import com.lx.tracklist.data.backup.AutoBackupPrefsCodec.key
 import org.junit.Assert.assertEquals
@@ -46,6 +47,22 @@ class AutoBackupPrefsCodecTest {
         assertEquals(500L, second.lastFailureAt)
         assertEquals("disk full", second.lastError)
         assertEquals(AutoBackupInterval.DAILY, second.interval)
+    }
+
+    @Test
+    fun `the last backup file is remembered per profile`() {
+        val decoded = AutoBackupPrefsCodec.decodeAll(
+            mapOf(
+                key(LAST_FILE, 1L) to "/storage/emulated/0/LXTrackList/autobackup/LX_AutoBackup_Main_20261201_001829_P1.json",
+                key(LAST_FILE, 2L) to "  "
+            )
+        )
+        assertEquals(
+            "/storage/emulated/0/LXTrackList/autobackup/LX_AutoBackup_Main_20261201_001829_P1.json",
+            decoded.getValue(1L).lastBackupFile
+        )
+        assertNull(decoded.getValue(2L).lastBackupFile)
+        assertTrue(AutoBackupPrefsCodec.keysFor(1L).contains(key(LAST_FILE, 1L)))
     }
 
     @Test
