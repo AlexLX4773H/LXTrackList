@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.8.10-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-0.8.11-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -17,24 +17,13 @@
 
 ---
 
-## 🚀 What's New in v0.8.10
+## 🚀 What's New in v0.8.11
 
-v0.8.10 makes automatic backups easy to find: they have their own folder, each file is named after its profile, and the app tells you where each one was saved. Stats now also show exact times, down to the second.
+v0.8.11 fixes the confirmation bar in Web Cover Search, which was unreadable on narrower phones.
 
-- **📁 Automatic Backups Have Their Own Folder**: Automatic backups are now saved to `LXTrackList/autobackup/` instead of `LXTrackList/output/autobackup/`.
-  - When you open the app after updating, your existing automatic backups are moved to the new folder. If you chose `output/autobackup` as a profile's own folder, those files stay where they are.
-  - A profile that uses its own folder keeps using it.
-- **🏷️ Backup Files Are Named After the Profile**: Each automatic backup starts with the profile's full name as you typed it, e.g. `LX_AutoBackup_Main Profile_20261201_001829_P1.json`. A profile's backups sit together in the folder.
-  - Spaces, capitals, other scripts and emoji are kept. Only characters a file name can't contain, such as `/` or `:`, become `-`.
-  - Backups made by older versions are still counted when old backups are cleaned up.
-- **🔔 See Where Each Backup Went**: The "Automatic backup complete" notification now shows the folder without expanding it, and lists each file's name when expanded. It stays until you tap or swipe it away instead of closing after 10 seconds.
-  - **Settings > Backup & Restore > Automatic Backups** shows the file name of the profile's last automatic backup.
-  - The app checks that the file was really saved. If it wasn't, you get a "failed" notification instead of "complete".
-- **🛟 Pre-Import Copies Are Clearly Named**: The copy of your library saved in `LXTrackList/backup/` right before each import is now named `LX_PreImport_<Profile Name>_….json` instead of `LX_AutoSnapshot_….json`, so it can't be mistaken for an automatic backup. Older `LX_AutoSnapshot_` files still count toward the 5 copies that are kept.
-- **⏱️ Exact Times in Stats**: The **Full Breakdown** sheet now shows *Time Spent* and *To Complete* in full, e.g. `1y 2mo 3w 12h 37m 56s` instead of `1.2 yrs`. The **Total Media Consumed** card does the same for *Hours Played* and *Listening Time*.
-  - A year counts as 365 days and a month as 30 days. Units that are zero are left out.
-  - Long times wrap onto extra lines instead of being cut off, even with large font sizes.
-  - The rest of the Stats page keeps the short form, e.g. `1.2 wks`.
+- **🖼️ Readable Cover Confirmation Bar**: When you tap an image in **Edit Entry > Search Web**, the bar at the bottom now shows *Selected Image* and the image's link on one line each, next to the preview. Before, on narrower phones, *Selected Image* ran down the bar one letter per line and the link didn't show.
+  - **Clear Selection** and **Use as Cover** now sit on their own row underneath.
+  - With very large font sizes, **Use as Cover** moves to a second line instead of crowding the text.
 
 ---
 

@@ -12,6 +12,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -96,6 +98,7 @@ class ImagePickerBridge(private val onImageSelected: (String) -> Unit) {
 }
 
 @SuppressLint("SetJavaScriptEnabled")
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CoverImageSearchDialog(
     initialQuery: String,
@@ -319,22 +322,22 @@ fun CoverImageSearchDialog(
                     )
                 }
 
-                // Candidate Image Selection Bar
+                // Candidate Image Selection Bar: image info on top, actions below, so the
+                // buttons never squeeze the title on narrow screens or large font sizes.
                 if (candidateImageUrl != null) {
                     val barShape = RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp)
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(barShape)
                             .background(LXSurfaceElevated)
                             .border(width = 1.dp, color = LXPrimaryGreen, shape = barShape)
                             .padding(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Box(
                                 modifier = Modifier
@@ -354,11 +357,13 @@ fun CoverImageSearchDialog(
 
                             Spacer(modifier = Modifier.width(10.dp))
 
-                            Column {
+                            Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Selected Image",
                                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                                    color = LXPrimaryGreen
+                                    color = LXPrimaryGreen,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = candidateImageUrl ?: "",
@@ -370,12 +375,14 @@ fun CoverImageSearchDialog(
                             }
                         }
 
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
                             TextButton(onClick = { candidateImageUrl = null }) {
                                 Text("Clear Selection", color = LXTextSecondary)
                             }
-
-                            Spacer(modifier = Modifier.width(6.dp))
 
                             Button(
                                 onClick = {
