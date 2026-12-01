@@ -134,4 +134,85 @@ class Imp07MergeRulesTest {
         assertEquals(5, mergedMusic.movieSeriesNumber)
         assertEquals("mb-album-1", mergedMusic.musicAlbumId)
     }
+
+    // ---- Import merge repairs entries an older import wrongly marked Completed ----
+
+    /** An old import marked it Completed at Ch 4 with 455 aired; ID resolution later bumped updatedAt. */
+    private val staleCompleted = MediaEntry(
+        id = 7L,
+        title = "Wife is School Goddess",
+        mediaType = MediaType.MANHWA,
+        status = MediaStatus.COMPLETED,
+        currentChapters = 4,
+        totalChapters = 0,
+        airedChapters = 455,
+        isAiring = true,
+        finishDate = 1_500L,
+        coverImageUri = "https://covers.example/resolved.jpg",
+        externalSource = ExternalSources.MAL,
+        externalId = "12345",
+        updatedAt = 9_000L
+    )
+
+    /** The same series from a fixed re-import: 4 of 455 read, so Reading. */
+    private val reimported = MediaEntry(
+        title = "Wife is School Goddess",
+        mediaType = MediaType.MANHWA,
+        status = MediaStatus.WATCHING,
+        currentChapters = 4,
+        totalChapters = 455,
+        updatedAt = 1_000L
+    )
+
+    @Test
+    fun `import merge reopens a completed entry whose progress is short of its total`() {
+        val merged = createDummyRepository().mergeEntries(staleCompleted, reimported, reopenUnfinishedCompleted = true)
+        assertEquals(MediaStatus.WATCHING, merged.status)
+        assertEquals(null, merged.finishDate)
+        // Everything else still merges as usual.
+        assertEquals(4, merged.currentChapters)
+        assertEquals(455, merged.totalChapters)
+        assertEquals("https://covers.example/resolved.jpg", merged.coverImageUri)
+        assertEquals(ExternalSources.MAL, merged.externalSource)
+        assertEquals("12345", merged.externalId)
+
+        val unread = createDummyRepository().mergeEntries(
+            staleCompleted.copy(currentChapters = 0),
+            reimported.copy(status = MediaStatus.PLAN_TO_WATCH, currentChapters = 0),
+            reopenUnfinishedCompleted = true
+        )
+        assertEquals(MediaStatus.PLAN_TO_WATCH, unread.status)
+    }
+
+    @Test
+    fun `completed is kept when not an import, the import is completed, or progress is full or unmeasurable`() {
+        val repo = createDummyRepository()
+        // Duplicates tool / default callers: no reopening.
+        assertEquals(MediaStatus.COMPLETED, repo.mergeEntries(staleCompleted, reimported).status)
+        // The import also says Completed.
+        assertEquals(
+            MediaStatus.COMPLETED,
+            repo.mergeEntries(staleCompleted, reimported.copy(status = MediaStatus.COMPLETED), reopenUnfinishedCompleted = true).status
+        )
+        // Merged progress reaches the total.
+        assertEquals(
+            MediaStatus.COMPLETED,
+            repo.mergeEntries(staleCompleted.copy(currentChapters = 455), reimported, reopenUnfinishedCompleted = true).status
+        )
+        // Nothing to measure against (no total, no aired count).
+        assertEquals(
+            MediaStatus.COMPLETED,
+            repo.mergeEntries(
+                staleCompleted.copy(airedChapters = 0),
+                reimported.copy(totalChapters = 0),
+                reopenUnfinishedCompleted = true
+            ).status
+        )
+        // An authoritative MAL pull keeps its own status rules.
+        assertEquals(
+            MediaStatus.WATCHING,
+            repo.mergeEntries(staleCompleted, reimported.copy(externalSource = ExternalSources.MAL, externalId = "12345"),
+                authoritativeUserFields = true, reopenUnfinishedCompleted = true).status
+        )
+    }
 }

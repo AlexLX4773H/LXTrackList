@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.8.8-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-0.8.9-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -17,22 +17,20 @@
 
 ---
 
-## 🚀 What's New in v0.8.8
+## 🚀 What's New in v0.8.9
 
-v0.8.8 gives each profile its own automatic backups and imports Tachiyomi / Mihon and Jellyfin statuses from what you've actually read or watched.
+v0.8.9 makes progress bars show how much you've actually read or watched, and lets a re-import fix series that an older version wrongly marked Completed.
 
-- **👥 Automatic Backups per Profile**: Turning on **Settings > Backup & Restore > Automatic Backups** now affects only the profile you're using. Each profile turns it on for itself and has its own frequency, number of backups to keep, and folder. Profiles that leave it off are never backed up. A profile that has it on is backed up on schedule even while you're using another profile.
-  - When you update, the automatic backup setting moves to the profile that's open at the time. Other profiles start with it off.
-  - If one profile's backup fails, the others are still backed up. The error shows only on that profile's settings page.
-- **📚 Tachiyomi / Mihon Import Uses Your Reading Progress**: The status of each imported series (manga, manhwa, light novels, anything in the `.tachibk`) now comes only from the chapters you've read:
-  - No chapters read → **Plan to Read**. Some read → **Reading**. All read → **Completed**.
-  - Before, a tracker status or a category named "Completed" could put a series you hadn't started into Completed.
-  - If you're caught up on a series that's still ongoing, it stays in **Reading**, because more chapters are coming.
-  - Tracker statuses and category names no longer set the status. Categories still become sub-categories and tags, and tracker scores and IDs are still imported.
-- **🏷️ Correct Publishing Status from Tachiyomi / Mihon**: Finished series were imported as still **Publishing**, and ongoing ones as finished. They are now imported the right way round, and the total chapter count is filled in for finished series.
-- **📺 Jellyfin Series Status**: A series is **Completed** only when every episode has been watched and the series has ended. Before, a series marked as played on Jellyfin counted as Completed even when some episodes were unwatched. If you're caught up on a series that's still airing, it's **Watching**.
-
-> **Already imported?** Entries imported with an older version keep their old status. To fix them, import the backup again with the **Overwrite** conflict strategy, or delete those entries and import again. **Merge** keeps the status you already have.
+- **📊 Progress Bars Match Your Progress**: A card's bar now follows the numbers shown on it, whatever the entry's status. Before, any **Completed** entry without a known total got a full bar, so *Ch 4/455 (?)* looked finished.
+  - When the total isn't known yet, the bar measures against the chapters or episodes released so far (the number before the **(?)**). *Ch 4/455 (?)* is about 1%, *Ch 0/170 (?)* is empty, and *Ch 180/200* is 90%.
+  - This covers manga, manhwa, light novels and books (chapters, volumes and pages), and anime and TV shows (episodes). Movies, games and music already showed their real progress.
+  - Only an entry with nothing to measure against, such as a Completed *Ch 12/?*, still uses its status: full when Completed, empty otherwise.
+  - **Sort by Progress** in Home and Library uses the same values.
+- **🔁 Re-Import Fixes Wrongly Completed Series**: Importing with the **Merge** conflict strategy now reopens a **Completed** entry when the backup says it isn't finished and its progress is short of the total. For example, a series marked Completed at *Ch 4/455* goes back to **Reading**, and an unread one to **Plan to Read**.
+  - This repairs series that v0.8.7 or earlier imported from Tachiyomi / Mihon as Completed. Import the same `.tachibk` again with **Merge**.
+  - Links, covers, notes and scores the app has already found are kept. Only the status, and a finish date that no longer applies, change.
+  - The **Scan & Merge Duplicates** tool and MyAnimeList sync work as before.
+- **📚 Fully Read Series Show Their Chapter Count**: A Tachiyomi / Mihon series with every chapter read and an unknown publishing status now imports as *Ch 60/60* instead of *Ch 60/?*.
 
 ---
 
@@ -254,6 +252,7 @@ Never worry about duplicate entries when restoring backups after names or IDs ch
   3. Alternate titles and synonyms (e.g. `"Wife is School Goddess"` $\leftrightarrow$ `"Picking up a School Beauty to Be My Wife"`).
   4. Normalized space- and punctuation-agnostic titles.
 - **Intelligent Field Merging**: Automatically preserves higher reading/watching progress, keeps linked external IDs, merges alternate names, and retains custom notes.
+- **Completed Only When Finished**: When you import with **Merge**, an entry marked **Completed** goes back to the imported status (e.g. **Reading**) if the backup says it isn't finished and its progress is still short of the total.
 - **Scan & Merge Duplicates Tool**: A dedicated tool in **Settings $\rightarrow$ Conflict Resolution** that scans your library for duplicate entries and merges them safely.
 
 ### 👥 Multi-User Profiles with Full Isolation
@@ -339,7 +338,7 @@ Your data belongs to you. You can export or import your collection at any time:
 LX Track List features a modern, distraction-free user interface optimized for OLED screens:
 - **True Black Background (`#000000`)**: Maximizes battery efficiency and contrast.
 - **Electric Neon Accent (`#A7EF60`)**: Vibrant visual feedback for active tabs, progress bars, and action buttons (customizable to any color).
-- **Compact Card Layout**: Cover-height cards with compact text: the title aligned to the top of the cover, the progress bar to its bottom with the **+1** quick action beside it, and status badges in a tight, scannable row.
+- **Compact Card Layout**: Cover-height cards with compact text: the title aligned to the top of the cover, the progress bar to its bottom with the **+1** quick action beside it, and status badges in a tight, scannable row. The bar shows how far you are against the total, or against the chapters or episodes released so far when the total isn't known.
 - **Edge-to-Edge Experience**: Full immersive Android edge-to-edge support with dynamic navigation bars.
 
 ---

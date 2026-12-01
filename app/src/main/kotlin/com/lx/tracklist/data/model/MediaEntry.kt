@@ -686,49 +686,61 @@ data class MediaEntry(
 
     fun formatMusicDuration(seconds: Int? = durationMinutes): String = Companion.formatMusicDuration(seconds)
 
+    /**
+     * How far along this entry is (0..1), drawn by the progress bars and used by "sort by progress". It follows the
+     * counts the card shows (e.g. "Ch 4/455" is about 1%) whatever the status; only when there is nothing to measure
+     * against (no total, aired count, duration...) does it fall back to the status: Completed = full, otherwise empty.
+     */
     val progressFraction: Float
-        get() = when (mediaType) {
-            MediaType.ANIME, MediaType.SHOW -> {
-                val overallTotal = getEffectiveTotalEpisodes()
-                if (overallTotal > 0) {
-                    val epLen = episodeLengthMinutes ?: defaultEpisodeMinutes()
-                    val intraEp = if (currentTimeMinutes != null && currentTimeMinutes > 0 && epLen > 0) {
-                        (currentTimeMinutes.toFloat() / epLen).coerceIn(0f, 0.99f)
-                    } else 0f
-                    val watched = getTotalWatchedEpisodes()
-                    ((watched.toFloat() + intraEp) / overallTotal).coerceIn(0f, 1f)
-                } else if (status == MediaStatus.COMPLETED) 1f else 0f
-            }
-            MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> {
-                when (effectivePrimaryReadingUnit()) {
-                    TrackingUnit.VOLUMES -> if (totalVolumes > 0) (currentVolumes.toFloat() / totalVolumes).coerceIn(0f, 1f) else 0f
-                    TrackingUnit.PAGES -> if (totalPages > 0) (currentPages.toFloat() / totalPages).coerceIn(0f, 1f) else 0f
-                    else -> {
-                        if (totalChapters > 0) (currentChapters.toFloat() / totalChapters).coerceIn(0f, 1f)
-                        else if (trackingUnit == TrackingUnit.COMBINED && totalVolumes > 0) (currentVolumes.toFloat() / totalVolumes).coerceIn(0f, 1f)
-                        else if (status == MediaStatus.COMPLETED) 1f else 0f
-                    }
-                }
-            }
-            MediaType.MOVIE -> {
-                if (status == MediaStatus.COMPLETED) 1f
-                else if (durationMinutes != null && durationMinutes > 0 && currentTimeMinutes != null && currentTimeMinutes > 0) {
-                    (currentTimeMinutes.toFloat() / durationMinutes.toFloat()).coerceIn(0f, 1f)
+        get() = knownProgressFraction() ?: if (status == MediaStatus.COMPLETED) 1f else 0f
+
+    /**
+     * Progress measured from the entry's own counts, or `null` when there is no known denominator to measure
+     * against. Uses the total when known, else the aired / released count (the "x/aired (?)" on cards).
+     */
+    fun knownProgressFraction(): Float? = when (mediaType) {
+        MediaType.ANIME, MediaType.SHOW -> {
+            val overallTotal = getEffectiveTotalEpisodes()
+            val denominator = if (overallTotal > 0) overallTotal else airedEpisodes
+            if (denominator > 0) {
+                val epLen = episodeLengthMinutes ?: defaultEpisodeMinutes()
+                val intraEp = if (currentTimeMinutes != null && currentTimeMinutes > 0 && epLen > 0) {
+                    (currentTimeMinutes.toFloat() / epLen).coerceIn(0f, 0.99f)
                 } else 0f
-            }
-            MediaType.GAME -> {
-                if (trackingUnit == TrackingUnit.PERCENTAGE) {
-                    (gameProgressPercent / 100f).coerceIn(0f, 1f)
-                } else {
-                    val effTotal = getEffectiveCustomUnitTotal()
-                    if (effTotal > 0.0) (customUnitCurrent / effTotal).toFloat().coerceIn(0f, 1f)
-                    else if (status == MediaStatus.COMPLETED) 1f else 0f
+                val watched = getTotalWatchedEpisodes()
+                ((watched.toFloat() + intraEp) / denominator).coerceIn(0f, 1f)
+            } else null
+        }
+        MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> {
+            when (effectivePrimaryReadingUnit()) {
+                TrackingUnit.VOLUMES -> ratioOrNull(currentVolumes, totalVolumes)
+                TrackingUnit.PAGES -> ratioOrNull(currentPages, totalPages)
+                else -> {
+                    val chapterDenominator = if (totalChapters > 0) totalChapters else airedChapters
+                    ratioOrNull(currentChapters, chapterDenominator)
+                        ?: if (trackingUnit == TrackingUnit.COMBINED) ratioOrNull(currentVolumes, totalVolumes) else null
                 }
-            }
-            MediaType.MUSIC -> {
-                if (status == MediaStatus.COMPLETED) 1f else 0f
             }
         }
+        MediaType.MOVIE -> {
+            if (status == MediaStatus.COMPLETED) 1f
+            else if (durationMinutes != null && durationMinutes > 0 && currentTimeMinutes != null && currentTimeMinutes > 0) {
+                (currentTimeMinutes.toFloat() / durationMinutes.toFloat()).coerceIn(0f, 1f)
+            } else null
+        }
+        MediaType.GAME -> {
+            if (trackingUnit == TrackingUnit.PERCENTAGE) {
+                (gameProgressPercent / 100f).coerceIn(0f, 1f)
+            } else {
+                val effTotal = getEffectiveCustomUnitTotal()
+                if (effTotal > 0.0) (customUnitCurrent / effTotal).toFloat().coerceIn(0f, 1f) else null
+            }
+        }
+        MediaType.MUSIC -> null
+    }
+
+    private fun ratioOrNull(current: Int, denominator: Int): Float? =
+        if (denominator > 0) (current.toFloat() / denominator).coerceIn(0f, 1f) else null
 
     /** Returns true when "+" should ask whether to move a planned entry into active tracking. */
     fun shouldPromptStatusOnIncrement(): Boolean =

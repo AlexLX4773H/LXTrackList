@@ -765,7 +765,8 @@ class MediaRepository(
                         val merged = mergeEntries(
                             existing = existing,
                             imported = entry,
-                            authoritativeUserFields = isAuthoritativePull
+                            authoritativeUserFields = isAuthoritativePull,
+                            reopenUnfinishedCompleted = true
                         ).copy(id = existing.id, userId = targetUserId)
                         dao.update(merged)
                         userEntries.removeAll { it.id == existing.id }
@@ -960,10 +961,15 @@ class MediaRepository(
         return dao.getAllEntriesSync()
     }
 
+    /**
+     * @param reopenUnfinishedCompleted set by imports: a Completed entry whose merged progress is short of its known
+     * total takes the imported status when the import is not Completed either.
+     */
     fun mergeEntries(
         existing: MediaEntry,
         imported: MediaEntry,
-        authoritativeUserFields: Boolean = false
+        authoritativeUserFields: Boolean = false,
+        reopenUnfinishedCompleted: Boolean = false
     ): MediaEntry {
         val isAuthoritativeMal = authoritativeUserFields &&
             (ExternalSources.canonical(imported.externalSource, imported.externalId) == ExternalSources.MAL)
@@ -1135,7 +1141,17 @@ class MediaRepository(
             broadcastTime = existing.broadcastTime?.takeIf { it.isNotBlank() } ?: imported.broadcastTime?.takeIf { it.isNotBlank() },
             nextAiringEpoch = existing.nextAiringEpoch ?: imported.nextAiringEpoch,
             updatedAt = System.currentTimeMillis()
-        )
+        ).let { merged ->
+            // A Completed entry whose progress is still short of its known total (e.g. Ch 4/455), re-imported from a
+            // source that also says it is not finished, takes the imported status. This repairs entries an older
+            // import marked Completed: their updatedAt was bumped by ID resolution, so the newer-wins rule keeps it.
+            val reopen = reopenUnfinishedCompleted &&
+                !isAuthoritativeMal &&
+                merged.status == MediaStatus.COMPLETED &&
+                imported.status != MediaStatus.COMPLETED &&
+                (merged.knownProgressFraction() ?: 1f) < 1f
+            if (reopen) merged.copy(status = imported.status, finishDate = imported.finishDate) else merged
+        }
     }
 
     suspend fun findDuplicatePairs(targetUserId: Long = _activeUser.value.id): List<DuplicateMergePair> {

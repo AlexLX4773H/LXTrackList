@@ -616,10 +616,17 @@ object TachiyomiImporter {
             trackedTotal = trackedTotal,
             totalChapters = totalChapters
         )
-        // Extras such as chapter 10.5 make the list longer than its last chapter number: a series read through
-        // shows as fully read rather than e.g. 60/61.
-        if (status == MediaStatus.COMPLETED && totalChapters > currentChapters) {
-            currentChapters = totalChapters
+        if (status == MediaStatus.COMPLETED) {
+            // Read through with an unknown publication status: the listed chapters are the whole series as far as
+            // anyone knows, so show e.g. "Ch 60/60" rather than "Ch 60/?".
+            if (totalChapters == 0) {
+                totalChapters = maxOf(maxChapterFromList, chapterCount, currentChapters)
+            }
+            // Extras such as chapter 10.5 make the list longer than its last chapter number: a series read through
+            // shows as fully read rather than e.g. 60/61.
+            if (totalChapters > currentChapters) {
+                currentChapters = totalChapters
+            }
         }
         val isOngoing = when {
             isPublicationOngoing(manga.status) -> true

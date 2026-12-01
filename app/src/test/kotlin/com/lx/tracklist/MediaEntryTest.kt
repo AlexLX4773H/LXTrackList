@@ -1245,4 +1245,88 @@ class MediaEntryTest {
         assertEquals(180.0, volumeMangaWithChapters.calculateSpentTimeMinutes(), 0.001)
         assertEquals(420.0, volumeMangaWithChapters.calculateRemainingTimeMinutes(), 0.001)
     }
+
+    // ---- Progress bars follow the counts shown, not the status ----
+
+    @Test
+    fun `completed manhwa with unknown total uses the aired chapter count`() {
+        val entry = MediaEntry(
+            title = "Wife is School Goddess",
+            mediaType = MediaType.MANHWA,
+            status = MediaStatus.COMPLETED,
+            currentChapters = 4,
+            totalChapters = 0,
+            airedChapters = 455,
+            isAiring = true
+        )
+        assertEquals("Ch 4/455 (?)", entry.displayProgress)
+        assertEquals(4f / 455f, entry.progressFraction, 0.001f)
+        assertEquals(0f, entry.copy(currentChapters = 0).progressFraction, 0.001f)
+    }
+
+    @Test
+    fun `reading entries without any total or aired count have an empty bar and completed ones a full bar`() {
+        val manga = MediaEntry(title = "No Total", mediaType = MediaType.MANGA, status = MediaStatus.WATCHING, currentChapters = 12)
+        assertEquals(null, manga.knownProgressFraction())
+        assertEquals(0f, manga.progressFraction, 0.001f)
+        assertEquals(1f, manga.copy(status = MediaStatus.COMPLETED).progressFraction, 0.001f)
+    }
+
+    @Test
+    fun `completed volumes and pages without a total show a full bar`() {
+        val volumes = MediaEntry(
+            title = "Volumes",
+            mediaType = MediaType.MANGA,
+            status = MediaStatus.COMPLETED,
+            trackingUnit = TrackingUnit.VOLUMES,
+            currentVolumes = 3
+        )
+        assertEquals(1f, volumes.progressFraction, 0.001f)
+        assertEquals(0.3f, volumes.copy(totalVolumes = 10).progressFraction, 0.001f)
+
+        val pages = MediaEntry(
+            title = "Pages",
+            mediaType = MediaType.BOOK,
+            status = MediaStatus.COMPLETED,
+            trackingUnit = TrackingUnit.PAGES,
+            currentPages = 50
+        )
+        assertEquals(1f, pages.progressFraction, 0.001f)
+        assertEquals(0.25f, pages.copy(totalPages = 200).progressFraction, 0.001f)
+    }
+
+    @Test
+    fun `anime with unknown total uses the aired episode count`() {
+        val anime = MediaEntry(
+            title = "Airing",
+            mediaType = MediaType.ANIME,
+            status = MediaStatus.COMPLETED,
+            currentEpisodes = 3,
+            totalEpisodes = 0,
+            airedEpisodes = 12,
+            isAiring = true
+        )
+        assertEquals("Ep 3/12 (?)", anime.displayProgress)
+        assertEquals(0.25f, anime.progressFraction, 0.001f)
+    }
+
+    @Test
+    fun `movies games and music keep their existing bars`() {
+        val movie = MediaEntry(title = "Film", mediaType = MediaType.MOVIE, status = MediaStatus.COMPLETED)
+        assertEquals(1f, movie.progressFraction, 0.001f)
+        assertEquals(0f, movie.copy(status = MediaStatus.PLAN_TO_WATCH).progressFraction, 0.001f)
+
+        val game = MediaEntry(
+            title = "Game",
+            mediaType = MediaType.GAME,
+            status = MediaStatus.COMPLETED,
+            trackingUnit = TrackingUnit.PERCENTAGE,
+            gameProgressPercent = 40
+        )
+        assertEquals(0.4f, game.progressFraction, 0.001f)
+
+        val track = MediaEntry(title = "Song", mediaType = MediaType.MUSIC, status = MediaStatus.COMPLETED)
+        assertEquals(1f, track.progressFraction, 0.001f)
+        assertEquals(0f, track.copy(status = MediaStatus.PLAN_TO_WATCH).progressFraction, 0.001f)
+    }
 }

@@ -128,6 +128,23 @@ class TachibkProgressStatusTest {
         val e = importBackup(emptyList(), Manga("Unknown", publication = unknown, chapters = chapters(1..3, readUpTo = 3))).single()
         assertEquals(MediaStatus.COMPLETED, e.status)
         assertFalse(e.isAiring)
+        // The listed chapters stand in for the unknown total: "Ch 3/3", not "Ch 3/?".
+        assertEquals(3, e.totalChapters)
+        assertEquals(3, e.currentChapters)
+        assertEquals(1f, e.progressFraction, 0.001f)
+    }
+
+    @Test
+    fun `imported bars follow chapters read, not the status`() {
+        val entries = importBackup(
+            emptyList(),
+            Manga("Ongoing Partial", publication = ongoing, chapters = chapters(1..455, readUpTo = 4)),
+            Manga("Ongoing Unread", publication = ongoing, chapters = chapters(1..170, readUpTo = 0)),
+            Manga("Finished Partial", publication = completed, chapters = chapters(1..200, readUpTo = 180))
+        )
+        assertEquals(4f / 455f, entries[0].progressFraction, 0.001f)
+        assertEquals(0f, entries[1].progressFraction, 0.001f)
+        assertEquals(0.9f, entries[2].progressFraction, 0.001f)
     }
 
     @Test
