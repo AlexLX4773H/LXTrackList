@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.8.11-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-0.9.0-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -17,13 +17,18 @@
 
 ---
 
-## 🚀 What's New in v0.8.11
+## 🚀 What's New in v0.9.0
 
-v0.8.11 fixes the confirmation bar in Web Cover Search, which was unreadable on narrower phones.
+v0.9.0 redraws the media card frames in the *Beyond*, *Slime*, *Gate* and *Sky* theme packs so they fit around each card instead of being hidden behind it.
 
-- **🖼️ Readable Cover Confirmation Bar**: When you tap an image in **Edit Entry > Search Web**, the bar at the bottom now shows *Selected Image* and the image's link on one line each, next to the preview. Before, on narrower phones, *Selected Image* ran down the bar one letter per line and the link didn't show.
-  - **Clear Selection** and **Use as Cover** now sit on their own row underneath.
-  - With very large font sizes, **Use as Cover** moves to a second line instead of crowding the text.
+- **🖼️ Card Frames That Fit**: The decoration now sits in the space around each card's content. Before, most of it was covered by the card, and only cut-off pieces showed at the edges.
+  - **Beyond**: The rose-gold double border has smaller lattice corners that fit around the card's rounded corners.
+  - **Slime**: The blue frame shows all the way round, with gold scrolls and water splashes at the corners.
+  - **Gate**: The steel frame runs right up to the card, with the bronze bolted brackets on the corners.
+  - **Sky**: The glowing cyan bars sit above and below the card instead of behind it.
+  - Frames fit cards with or without the **Related** row, and with larger font sizes. When you tap **View** to expand the Related list, the card gets much taller and the corner decoration stretches with it.
+- **📊 Centered Progress Bars**: In *Beyond* and *Slime*, the progress fill now sits in the middle of its track instead of slightly below it.
+- **🎴 Cover Borders That Fit**: In *Beyond*, the border around the cover art now reaches the cover's right edge; before, a strip of the cover showed outside it. In *Slime*, the cover border is no longer stretched taller than it is wide.
 
 ---
 
