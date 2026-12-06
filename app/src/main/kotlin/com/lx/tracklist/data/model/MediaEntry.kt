@@ -30,6 +30,7 @@ fun Int?.isValidScore(): Boolean = this != null && this in 1..10
         Index("customCategory"),
         Index("subCategory"),
         Index("creator"),
+        Index("isAdult"),
         Index(value = ["externalId", "externalSource"])
     ]
 )
@@ -148,7 +149,10 @@ data class MediaEntry(
     val musicAlbumId: String? = null,
 
     // Epoch millis of the last metadata sync attempt (used by Fetch Missing)
-    val lastMetadataSyncAt: Long? = null
+    val lastMetadataSyncAt: Long? = null,
+
+    // Whether this entity represents 18+ / adult content (aligned with Discovery 18+ rules)
+    val isAdult: Boolean = false
 ) {
     // Backward compatibility reference for legacy callers
     @get:Ignore
@@ -225,6 +229,12 @@ data class MediaEntry(
     /** Singular category label for a single entry, resolving Light Novel when applicable (WRD-05). */
     fun singleItemCategoryLabel(): String =
         if (isLightNovel()) "Light Novel" else mediaType.singularName
+
+    /**
+     * Returns true when this entry represents 18+ content, either via the persisted [isAdult] flag
+     * or via legacy/imported adult tags ([hasAdultTag]).
+     */
+    fun isAdultContent(): Boolean = isAdult || hasAdultTag(tags, mediaType)
     fun getRelatedMediaItems(): List<RelatedMediaItem> {
         if (relatedEntriesJson.isNullOrBlank()) return emptyList()
         return try {
@@ -1366,6 +1376,31 @@ data class MediaEntry(
                 value.toLong().toString()
             } else {
                 String.format(Locale.US, "%.2f", value).trimEnd('0').trimEnd('.')
+            }
+        }
+
+        private val ADULT_MARKER_TOKENS = setOf(
+            "hentai",
+            "nsfw",
+            "pornographic",
+            "adults only",
+            "adult only",
+            "r18",
+            "rx",
+            "18+"
+        )
+
+        /**
+         * Fallback 18+ detection from comma-separated [tags] when [MediaEntry.isAdult] has not been
+         * synced yet. Matches explicit adult markers (`Hentai`, `NSFW`, `Pornographic`, `Adults Only`,
+         * `R18`, `18+`) and IGDB's `Erotic` theme for [MediaType.GAME].
+         */
+        internal fun hasAdultTag(tags: String?, mediaType: MediaType): Boolean {
+            if (tags.isNullOrBlank()) return false
+            return tags.split(',').any { raw ->
+                val clean = raw.trim().lowercase(Locale.ROOT)
+                clean in ADULT_MARKER_TOKENS ||
+                    (mediaType == MediaType.GAME && clean == "erotic")
             }
         }
     }

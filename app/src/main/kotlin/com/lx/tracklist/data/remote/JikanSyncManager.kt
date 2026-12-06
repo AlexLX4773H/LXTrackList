@@ -973,6 +973,9 @@ object JikanSyncManager {
             details.authors
         } else latest.creator
 
+        val newIsAdult = latest.isAdult || (details.isAdult == true) || MediaEntry.hasAdultTag(newTags, latest.mediaType)
+        if (newIsAdult != latest.isAdult) hasChanges = true
+
         val updatedEntry = latest.copy(
             creator = newCreator,
             coverImageUri = finalCoverUri ?: latest.coverImageUri,
@@ -989,6 +992,7 @@ object JikanSyncManager {
             airedEndDate = newAiredEndDate,
             alternateTitle = newAlternateTitle,
             tags = newTags,
+            isAdult = newIsAdult,
             description = newDescription,
             isAiring = newIsAiring,
             externalScore = newExternalScore,

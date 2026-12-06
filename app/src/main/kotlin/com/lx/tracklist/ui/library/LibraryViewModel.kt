@@ -282,6 +282,7 @@ data class LibraryUiState(
     val airingFilter: AiringFilterOption = AiringFilterOption.ALL,
     val externalTrackingFilter: InclusionFilterOption = InclusionFilterOption.ALL,
     val validExternalIdFilter: InclusionFilterOption = InclusionFilterOption.ALL,
+    val adultContentFilter: InclusionFilterOption = InclusionFilterOption.ALL,
     val coverImageFilter: CoverImageFilterOption = CoverImageFilterOption.ALL,
     val selectedSort: LibrarySortOption = LibrarySortOption.RECENTLY_UPDATED,
     val totalCount: Int = 0,
@@ -325,6 +326,7 @@ internal data class LibraryFilterState(
     val airingFilter: AiringFilterOption = AiringFilterOption.ALL,
     val externalTrackingFilter: InclusionFilterOption = InclusionFilterOption.ALL,
     val validExternalIdFilter: InclusionFilterOption = InclusionFilterOption.ALL,
+    val adultContentFilter: InclusionFilterOption = InclusionFilterOption.ALL,
     val coverImageFilter: CoverImageFilterOption = CoverImageFilterOption.ALL,
     val sortOption: LibrarySortOption = LibrarySortOption.RECENTLY_UPDATED,
     val selectedIds: Set<Long> = emptySet(),
@@ -348,6 +350,7 @@ internal data class LibraryFilterState(
             if (airingFilter != AiringFilterOption.ALL) count++
             if (externalTrackingFilter != InclusionFilterOption.ALL) count++
             if (validExternalIdFilter != InclusionFilterOption.ALL) count++
+            if (adultContentFilter != InclusionFilterOption.ALL) count++
             if (coverImageFilter != CoverImageFilterOption.ALL) count++
             return count
         }
@@ -437,6 +440,12 @@ internal fun filterLibraryEntries(
         InclusionFilterOption.ALL -> { /* no-op */ }
         InclusionFilterOption.INCLUDE_ONLY -> list = list.filter { JikanSyncManager.hasValidExternalId(it) }
         InclusionFilterOption.EXCLUDE -> list = list.filter { !JikanSyncManager.hasValidExternalId(it) }
+    }
+
+    when (filter.adultContentFilter) {
+        InclusionFilterOption.ALL -> { /* no-op */ }
+        InclusionFilterOption.INCLUDE_ONLY -> list = list.filter { it.isAdultContent() }
+        InclusionFilterOption.EXCLUDE -> list = list.filter { !it.isAdultContent() }
     }
 
     when (filter.coverImageFilter) {
@@ -601,6 +610,12 @@ internal fun resolveValidExternalIdBadgeSpec(option: InclusionFilterOption): Fil
     InclusionFilterOption.EXCLUDE -> FilterBadgeSpec("-Valid ID", FilterBadgeTone.EXCLUDE)
 }
 
+internal fun resolveAdultContentBadgeSpec(option: InclusionFilterOption): FilterBadgeSpec? = when (option) {
+    InclusionFilterOption.ALL -> null
+    InclusionFilterOption.INCLUDE_ONLY -> FilterBadgeSpec("+18+", FilterBadgeTone.INCLUDE)
+    InclusionFilterOption.EXCLUDE -> FilterBadgeSpec("-18+", FilterBadgeTone.EXCLUDE)
+}
+
 internal fun resolveCoverImageBadgeSpec(option: CoverImageFilterOption): FilterBadgeSpec? = when (option) {
     CoverImageFilterOption.ALL -> null
     CoverImageFilterOption.HAS_COVER -> FilterBadgeSpec("+Has Cover", FilterBadgeTone.INCLUDE)
@@ -627,6 +642,7 @@ internal fun LibraryFilterState.resetAll(): LibraryFilterState = copy(
     airingFilter = AiringFilterOption.ALL,
     externalTrackingFilter = InclusionFilterOption.ALL,
     validExternalIdFilter = InclusionFilterOption.ALL,
+    adultContentFilter = InclusionFilterOption.ALL,
     coverImageFilter = CoverImageFilterOption.ALL
 )
 
@@ -735,6 +751,7 @@ class LibraryViewModel(private val repository: MediaRepository) : ViewModel() {
             airingFilter = filter.airingFilter,
             externalTrackingFilter = filter.externalTrackingFilter,
             validExternalIdFilter = filter.validExternalIdFilter,
+            adultContentFilter = filter.adultContentFilter,
             coverImageFilter = filter.coverImageFilter,
             selectedSort = filter.sortOption,
             totalCount = sortedList.size,
@@ -917,6 +934,10 @@ class LibraryViewModel(private val repository: MediaRepository) : ViewModel() {
         _filterState.update { it.copy(validExternalIdFilter = it.validExternalIdFilter.next()) }
     }
 
+    fun cycleAdultContentFilter() {
+        _filterState.update { it.copy(adultContentFilter = it.adultContentFilter.next()) }
+    }
+
     fun setFavoritesFilter(option: InclusionFilterOption) {
         _filterState.update { it.copy(favoritesFilter = option) }
     }
@@ -935,6 +956,10 @@ class LibraryViewModel(private val repository: MediaRepository) : ViewModel() {
 
     fun setValidExternalIdFilter(option: InclusionFilterOption) {
         _filterState.update { it.copy(validExternalIdFilter = option) }
+    }
+
+    fun setAdultContentFilter(option: InclusionFilterOption) {
+        _filterState.update { it.copy(adultContentFilter = option) }
     }
 
     fun cycleCoverImageFilter() {

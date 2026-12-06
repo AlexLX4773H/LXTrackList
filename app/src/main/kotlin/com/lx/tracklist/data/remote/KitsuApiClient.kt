@@ -252,9 +252,11 @@ object KitsuApiClient {
         val airedStartDate = JikanApiClient.parseIsoOrSimpleDate(startDateStr)
         val airedEndDate = JikanApiClient.parseIsoOrSimpleDate(endDateStr)
 
-        // Status
+        // Status & NSFW rating
         val statusStr = attributes.get("status")?.takeIf { !it.isJsonNull }?.asString
         val isAiring = statusStr?.equals("current", ignoreCase = true)
+        val isNsfwFlag = attributes.get("nsfw")?.takeIf { !it.isJsonNull }?.asBoolean == true
+        val ageRating = attributes.get("ageRating")?.takeIf { !it.isJsonNull }?.asString?.trim()
 
         // Score (Kitsu averageRating is 0-100, e.g. "84.21" -> 8.4)
         val ratingStr = attributes.get("averageRating")?.takeIf { !it.isJsonNull }?.asString
@@ -275,6 +277,9 @@ object KitsuApiClient {
                 }
             }
         val tags = categoryTags.joinToString(", ").takeIf { it.isNotBlank() }
+        val isAdult = isNsfwFlag ||
+            ageRating.equals("R18", ignoreCase = true) ||
+            categoryTags.any { it.equals("Hentai", ignoreCase = true) }
 
         return JikanMediaDetails(
             malId = null,
@@ -295,6 +300,7 @@ object KitsuApiClient {
             externalScoreSource = if (score != null) com.lx.tracklist.data.model.ExternalSources.KITSU else null,
             type = subtype,
             sourceProvider = com.lx.tracklist.data.model.ExternalSources.KITSU,
+            isAdult = isAdult,
             kitsuId = id,
             url = if (slug?.isNotBlank() == true) {
                 if (isAnime) "https://kitsu.app/anime/$slug" else "https://kitsu.app/manga/$slug"

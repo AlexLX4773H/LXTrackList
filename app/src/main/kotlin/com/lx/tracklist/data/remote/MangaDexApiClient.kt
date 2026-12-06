@@ -231,9 +231,10 @@ object MangaDexApiClient {
             ?: descObj?.entrySet()?.firstOrNull()?.value?.takeIf { !it.isJsonNull }?.asString?.trim()
         val synopsis = JikanApiClient.cleanSynopsis(rawDesc)
 
-        // Status
+        // Status & 18+ content rating
         val statusStr = attributes.get("status")?.takeIf { !it.isJsonNull }?.asString
         val isAiring = statusStr?.equals("ongoing", ignoreCase = true)
+        val contentRating = attributes.get("contentRating")?.takeIf { !it.isJsonNull }?.asString?.trim()
 
         // Chapters & Volumes
         val lastChapterStr = attributes.get("lastChapter")?.takeIf { !it.isJsonNull }?.asString
@@ -312,6 +313,8 @@ object MangaDexApiClient {
 
         // Web URL
         val webUrl = "https://mangadex.org/title/$id"
+        val isAdult = contentRating.equals("pornographic", ignoreCase = true) ||
+            tagList.any { it.equals("Hentai", ignoreCase = true) }
 
         return JikanMediaDetails(
             malId = null,
@@ -334,6 +337,7 @@ object MangaDexApiClient {
             type = inferredType,
             sourceProvider = "MangaDex",
             url = webUrl,
+            isAdult = isAdult,
             originalLanguage = originalLanguage,
             authors = authorsStr
         )

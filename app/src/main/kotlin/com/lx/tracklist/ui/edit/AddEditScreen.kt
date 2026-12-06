@@ -50,6 +50,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Explicit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Image
@@ -2293,6 +2294,41 @@ fun AddEditScreen(
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 Text("Mark as Favorite", color = LXTextPrimary, style = MaterialTheme.typography.bodyMedium)
+            }
+
+            // 18+ Content Toggle
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { viewModel.updateIsAdult(!state.isAdult) }
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Explicit,
+                        contentDescription = "18+ Content",
+                        tint = if (state.isAdult) com.lx.tracklist.ui.theme.LXErrorRed else LXTextSecondary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("18+ Content", color = LXTextPrimary, style = MaterialTheme.typography.bodyMedium)
+                }
+                Switch(
+                    checked = state.isAdult,
+                    onCheckedChange = { viewModel.updateIsAdult(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = LXBackgroundBlack,
+                        checkedTrackColor = com.lx.tracklist.ui.theme.LXErrorRed,
+                        uncheckedThumbColor = LXTextSecondary,
+                        uncheckedTrackColor = LXSurfaceElevated
+                    )
+                )
             }
 
             // External Tracking Toggle (matches Detail gating via MalSyncManager)

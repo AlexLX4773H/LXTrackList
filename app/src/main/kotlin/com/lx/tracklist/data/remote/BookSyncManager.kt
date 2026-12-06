@@ -813,6 +813,9 @@ object BookSyncManager {
             latest.originalLanguage
         }
 
+        val newIsAdult = latest.isAdult || bookDetails.isAdult || MediaEntry.hasAdultTag(newTags, latest.mediaType)
+        if (newIsAdult != latest.isAdult) hasChanges = true
+
         val updatedEntry = latest.copy(
             coverImageUri = finalCoverUri,
             creator = newCreator,
@@ -820,6 +823,7 @@ object BookSyncManager {
             externalSource = finalExternalSource,
             alternateTitle = newAltTitle,
             tags = newTags,
+            isAdult = newIsAdult,
             description = newDescription,
             externalScore = newScore,
             externalScoreSource = newScoreSource,

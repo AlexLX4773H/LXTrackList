@@ -729,6 +729,7 @@ object TachiyomiImporter {
             coverImageUri = coverImageUri,
             priority = Priority.MEDIUM,
             isFavorite = isFavorite,
+            isAdult = MediaEntry.hasAdultTag(tags, mediaType),
             externalId = externalId,
             externalSource = externalSource,
             createdAt = createdAt,

@@ -22,7 +22,8 @@ data class GameSearchResult(
     val collectionId: Long? = null,
     val collectionName: String? = null,
     val completionTimeMinutes: Int? = null,
-    val siteUrl: String? = null
+    val siteUrl: String? = null,
+    val isAdult: Boolean = false
 ) {
     val webUrl: String
         get() = ExternalLinkHelper.buildGamePrimaryUrl(
@@ -93,7 +94,8 @@ data class GameDetails(
     val steamAppId: String? = null,
     val completionTimeMinutes: Int? = null,
     val normalTimeMinutes: Int? = null,
-    val siteUrl: String? = null
+    val siteUrl: String? = null,
+    val isAdult: Boolean = false
 ) {
     val developerString: String
         get() = developers.joinToString(", ")

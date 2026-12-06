@@ -26,7 +26,8 @@ data class BookDetails(
     val sourceProvider: String = "Google Books",
     val language: String? = null,
     val infoUrl: String? = null,
-    val scoreSource: String? = null
+    val scoreSource: String? = null,
+    val isAdult: Boolean = false
 ) {
     fun preferredExternalRef(): Pair<String, String>? {
         val cleanId = id.trim().takeIf { it.isNotBlank() } ?: return null
@@ -95,6 +96,7 @@ data class BookDetails(
             totalPages = pageCount?.takeIf { it > 0 },
             isbn = primaryIsbn,
             authors = authorString.takeIf { it.isNotBlank() },
+            isAdult = isAdult,
             originalLanguage = OriginalLanguageRegistry.normalizeToIso6391(language)
         )
     }
@@ -137,7 +139,8 @@ data class BookDetails(
             airedStartDate = publishEpoch,
             airedEndDate = publishEpoch,
             originalLanguage = OriginalLanguageRegistry.normalizeToIso6391(language),
-            isAiring = false
+            isAiring = false,
+            isAdult = isAdult
         )
     }
 

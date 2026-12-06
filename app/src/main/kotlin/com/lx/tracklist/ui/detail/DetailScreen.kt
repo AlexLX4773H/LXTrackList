@@ -4093,6 +4093,9 @@ private fun DetailMetadataChipsRow(
             val badgeColor = if (entry.isNotYetAiredOrPublished) com.lx.tracklist.ui.theme.LXWarningAmber else LXAiringBlue
             MetaChip(label = releaseBadge, color = badgeColor)
         }
+        if (entry.isAdultContent()) {
+            MetaChip(label = "18+", color = com.lx.tracklist.ui.theme.LXErrorRed)
+        }
     }
 }
 

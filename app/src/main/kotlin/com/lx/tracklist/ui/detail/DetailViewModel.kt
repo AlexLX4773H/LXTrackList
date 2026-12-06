@@ -809,6 +809,10 @@ class DetailViewModel(
                             externalScore = pairedGameScore,
                             externalScoreSource = pairedGameScoreSrc,
                             tags = if (details.genres.isNotEmpty()) details.genres.joinToString(", ") else latest.tags,
+                            isAdult = latest.isAdult || details.isAdult || MediaEntry.hasAdultTag(
+                                if (details.genres.isNotEmpty()) details.genres.joinToString(", ") else latest.tags,
+                                latest.mediaType
+                            ),
                             description = details.buildDescriptionWithMetadata().takeIf { it.isNotBlank() } ?: latest.description,
                             durationMinutes = details.completionTimeMinutes ?: latest.durationMinutes,
                             gamePlatforms = mergedPlatforms,
@@ -871,7 +875,8 @@ class DetailViewModel(
                                 averageScore = lnItem.externalScore,
                                 sourceProvider = ref?.first ?: (ExternalSources.canonical(lnItem.sourceProvider) ?: ExternalSources.ANILIST),
                                 language = lnItem.originalLanguage,
-                                scoreSource = lnItem.externalScoreSource ?: ExternalSources.ANILIST
+                                scoreSource = lnItem.externalScoreSource ?: ExternalSources.ANILIST,
+                                isAdult = lnItem.isAdult == true
                             )
                         }
                     }
@@ -949,6 +954,10 @@ class DetailViewModel(
                             externalScore = pairedBookScore,
                             externalScoreSource = pairedBookScoreSrc,
                             tags = bookDetails.buildTagsString().takeIf { it.isNotBlank() } ?: latest.tags,
+                            isAdult = latest.isAdult || bookDetails.isAdult || MediaEntry.hasAdultTag(
+                                bookDetails.buildTagsString().takeIf { it.isNotBlank() } ?: latest.tags,
+                                latest.mediaType
+                            ),
                             description = (bookDetails.buildDescriptionWithMetadata()).takeIf { it.isNotBlank() } ?: (latest.description ?: latest.notes),
                             userComments = latest.userComments,
                             originalLanguage = com.lx.tracklist.ui.search.OriginalLanguageRegistry.resolveFillIfBlank(latest.originalLanguage, bookDetails.language),
@@ -1109,6 +1118,10 @@ class DetailViewModel(
                                 externalScore = pairedTmdbScore,
                                 externalScoreSource = pairedTmdbScoreSrc,
                                 tags = if (!details.tags.isNullOrBlank()) details.tags else latest.tags,
+                                isAdult = latest.isAdult || details.isAdult || MediaEntry.hasAdultTag(
+                                    if (!details.tags.isNullOrBlank()) details.tags else latest.tags,
+                                    latest.mediaType
+                                ),
                                 description = details.buildDescriptionWithMetadata().takeIf { it.isNotBlank() } ?: (latest.description ?: latest.notes),
                                 userComments = latest.userComments,
                                 isAiring = details.isAiring ?: latest.isAiring,
@@ -1238,6 +1251,10 @@ class DetailViewModel(
                                 externalScore = pairedJikanScore,
                                 externalScoreSource = pairedJikanScoreSrc,
                                 tags = if (!details.tags.isNullOrBlank()) details.tags else latest.tags,
+                                isAdult = latest.isAdult || (details.isAdult == true) || MediaEntry.hasAdultTag(
+                                    if (!details.tags.isNullOrBlank()) details.tags else latest.tags,
+                                    latest.mediaType
+                                ),
                                 description = if (!details.synopsis.isNullOrBlank()) details.synopsis else (latest.description ?: latest.notes),
                                 userComments = latest.userComments,
                                 isAiring = details.isAiring ?: latest.isAiring,

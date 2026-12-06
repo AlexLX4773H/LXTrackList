@@ -608,6 +608,7 @@ object MalSyncManager {
             rewatchCount = listStatus?.numTimesRewatched ?: 0,
             description = node.synopsis,
             tags = allTags.joinToString(", ").takeIf { it.isNotBlank() },
+            isAdult = MediaEntry.hasAdultTag(allTags.joinToString(", "), MediaType.ANIME),
             airedStartDate = parseMalDateToMillis(node.startDate),
             airedEndDate = parseMalDateToMillis(node.endDate)
         )
@@ -659,6 +660,7 @@ object MalSyncManager {
             rewatchCount = listStatus?.numTimesReread ?: 0,
             description = node.synopsis,
             tags = node.genres?.joinToString(", ") { it.name },
+            isAdult = MediaEntry.hasAdultTag(node.genres?.joinToString(", ") { it.name }, targetMediaType),
             airedStartDate = parseMalDateToMillis(node.startDate),
             airedEndDate = parseMalDateToMillis(node.endDate)
         )

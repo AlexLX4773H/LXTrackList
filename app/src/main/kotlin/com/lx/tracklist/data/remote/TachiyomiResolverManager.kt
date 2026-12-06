@@ -1410,6 +1410,10 @@ object TachiyomiResolverManager {
                 externalScoreSource = pairedBookScoreSrc,
                 description = if (entry.description.isNullOrBlank() && !book.description.isNullOrBlank()) book.description else entry.description,
                 tags = if (entry.tags.isNullOrBlank() && book.categories.isNotEmpty()) book.categories.joinToString(", ") else entry.tags,
+                isAdult = entry.isAdult || book.isAdult || MediaEntry.hasAdultTag(
+                    if (entry.tags.isNullOrBlank() && book.categories.isNotEmpty()) book.categories.joinToString(", ") else entry.tags,
+                    entry.mediaType
+                ),
                 originalLanguage = com.lx.tracklist.ui.search.OriginalLanguageRegistry.resolveFillIfBlank(entry.originalLanguage, book.language),
                 updatedAt = System.currentTimeMillis()
             )
@@ -1607,6 +1611,10 @@ object TachiyomiResolverManager {
                 externalScoreSource = pairedGameScoreSrc,
                 description = if (entry.description.isNullOrBlank() && !game.summary.isNullOrBlank()) game.buildDescriptionWithMetadata() else entry.description,
                 tags = if (entry.tags.isNullOrBlank() && game.genres.isNotEmpty()) game.genres.joinToString(", ") else entry.tags,
+                isAdult = entry.isAdult || game.isAdult || MediaEntry.hasAdultTag(
+                    if (entry.tags.isNullOrBlank() && game.genres.isNotEmpty()) game.genres.joinToString(", ") else entry.tags,
+                    entry.mediaType
+                ),
                 updatedAt = System.currentTimeMillis()
             )
 
@@ -1729,6 +1737,10 @@ object TachiyomiResolverManager {
             externalScore = pairedMangaScore,
             externalScoreSource = pairedMangaScoreSrc,
             tags = if (entry.tags.isNullOrBlank() && !matchDetails.tags.isNullOrBlank()) matchDetails.tags else entry.tags,
+            isAdult = entry.isAdult || (matchDetails.isAdult == true) || MediaEntry.hasAdultTag(
+                if (entry.tags.isNullOrBlank() && !matchDetails.tags.isNullOrBlank()) matchDetails.tags else entry.tags,
+                entry.mediaType
+            ),
             description = finalDesc,
             isAiring = matchDetails.isAiring ?: entry.isAiring,
             originalLanguage = com.lx.tracklist.ui.search.OriginalLanguageRegistry.resolveFillIfBlank(entry.originalLanguage, matchDetails.originalLanguage),
@@ -2051,6 +2063,10 @@ object TachiyomiResolverManager {
             externalScore = pairedTmdbScore,
             externalScoreSource = pairedTmdbScoreSrc,
             tags = if (entry.tags.isNullOrBlank() && !matchDetails.tags.isNullOrBlank()) matchDetails.tags else entry.tags,
+            isAdult = entry.isAdult || matchDetails.isAdult || MediaEntry.hasAdultTag(
+                if (entry.tags.isNullOrBlank() && !matchDetails.tags.isNullOrBlank()) matchDetails.tags else entry.tags,
+                entry.mediaType
+            ),
             description = if (entry.description.isNullOrBlank() && !matchDetails.synopsis.isNullOrBlank()) matchDetails.buildDescriptionWithMetadata() else entry.description,
             isAiring = matchDetails.isAiring ?: entry.isAiring,
             movieSeriesName = if (isMovie && !matchDetails.movieSeriesName.isNullOrBlank() && entry.movieSeriesName.isNullOrBlank()) matchDetails.movieSeriesName else entry.movieSeriesName,
@@ -2251,6 +2267,10 @@ object TachiyomiResolverManager {
             externalScore = pairedAnimeScore,
             externalScoreSource = pairedAnimeScoreSrc,
             tags = if (entry.tags.isNullOrBlank() && !matchDetails.tags.isNullOrBlank()) matchDetails.tags else entry.tags,
+            isAdult = entry.isAdult || (matchDetails.isAdult == true) || MediaEntry.hasAdultTag(
+                if (entry.tags.isNullOrBlank() && !matchDetails.tags.isNullOrBlank()) matchDetails.tags else entry.tags,
+                entry.mediaType
+            ),
             description = if (entry.description.isNullOrBlank() && !matchDetails.synopsis.isNullOrBlank()) matchDetails.synopsis else entry.description,
             isAiring = matchDetails.isAiring ?: entry.isAiring,
             originalLanguage = com.lx.tracklist.ui.search.OriginalLanguageRegistry.resolveFillIfBlank(entry.originalLanguage, matchDetails.originalLanguage),

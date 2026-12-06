@@ -91,6 +91,7 @@ data class AddEditUiState(
     val priority: Priority = Priority.MEDIUM,
     val coverImageUri: String = "",
     val isFavorite: Boolean = false,
+    val isAdult: Boolean = false,
     val isExternallyTracked: Boolean = false,
     val rewatchCount: Int = 0,
     val isRewatching: Boolean = false,
@@ -242,6 +243,7 @@ class AddEditViewModel(
                             priority = entry.priority,
                             coverImageUri = entry.coverImageUri ?: "",
                             isFavorite = entry.isFavorite,
+                            isAdult = entry.isAdultContent(),
                             isExternallyTracked = entry.isExternallyTracked,
                             rewatchCount = entry.rewatchCount,
                             isRewatching = entry.isRewatching,
@@ -386,6 +388,7 @@ class AddEditViewModel(
     fun updatePriority(value: Priority) = _uiState.update { it.copy(priority = value) }
     fun updateCoverUri(value: String) = _uiState.update { it.copy(coverImageUri = value) }
     fun updateIsFavorite(value: Boolean) = _uiState.update { it.copy(isFavorite = value) }
+    fun updateIsAdult(value: Boolean) = _uiState.update { it.copy(isAdult = value) }
     fun updateIsExternallyTracked(value: Boolean) = _uiState.update { state ->
         if (!value || com.lx.tracklist.data.remote.mal.MalSyncManager.canBeExternallyTracked(
                 state.mediaType,
@@ -861,6 +864,10 @@ class AddEditViewModel(
                 externalScoreSource = scoreSrc,
                 description = finalDesc,
                 tags = (if (current.tags.isBlank() && !item.tags.isNullOrBlank()) item.tags else current.tags) ?: "",
+                isAdult = current.isAdult || (item.isAdult == true) || MediaEntry.hasAdultTag(
+                    if (current.tags.isBlank() && !item.tags.isNullOrBlank()) item.tags else current.tags,
+                    targetMediaType
+                ),
                 airedStartDate = resolvedStartDate,
                 airedEndDate = resolvedEndDate,
                 isAiring = if (isBookSource) false else (item.isAiring ?: current.isAiring),
@@ -981,6 +988,10 @@ class AddEditViewModel(
                             val g = fullDetails?.genres ?: item.genres
                             if (g.isNotEmpty()) g.joinToString(", ") else current.tags
                         } else current.tags) ?: "",
+                        isAdult = current.isAdult || (fullDetails?.isAdult == true) || item.isAdult || MediaEntry.hasAdultTag(
+                            if (current.tags.isBlank()) (fullDetails?.genres ?: item.genres).joinToString(", ") else current.tags,
+                            MediaType.GAME
+                        ),
                         airedStartDate = releaseDate,
                         durationMinutes = fullDetails?.completionTimeMinutes ?: item.completionTimeMinutes ?: current.durationMinutes,
                         gamePlatforms = mergedPlatforms,
@@ -1479,6 +1490,7 @@ fun applyEdits(
         priority = s.priority,
         coverImageUri = coverUri,
         isFavorite = s.isFavorite,
+        isAdult = s.isAdult,
         isExternallyTracked = s.isExternallyTracked,
         rewatchCount = s.rewatchCount,
         isRewatching = s.isRewatching,
@@ -1536,6 +1548,7 @@ fun applyEdits(
         priority = s.priority,
         coverImageUri = coverUri,
         isFavorite = s.isFavorite,
+        isAdult = s.isAdult,
         isExternallyTracked = s.isExternallyTracked,
         rewatchCount = s.rewatchCount,
         isRewatching = s.isRewatching,
@@ -1653,6 +1666,10 @@ internal fun applyTmdbSelection(
         externalScoreSource = pairedTmdbScoreSrc ?: "",
         description = baseDesc,
         tags = (if (current.tags.isBlank() && !fullDetails?.tags.isNullOrBlank()) fullDetails?.tags else current.tags) ?: "",
+        isAdult = current.isAdult || (fullDetails?.isAdult == true) || item.isAdult || MediaEntry.hasAdultTag(
+            if (current.tags.isBlank() && !fullDetails?.tags.isNullOrBlank()) fullDetails?.tags else current.tags,
+            targetMediaType
+        ),
         airedStartDate = fullDetails?.airedStartDate ?: item.releaseDate ?: current.airedStartDate,
         airedEndDate = if (targetMediaType == MediaType.MOVIE) null else (fullDetails?.airedEndDate ?: current.airedEndDate),
         isAiring = if (targetMediaType == MediaType.MOVIE) false else (fullDetails?.isAiring ?: current.isAiring),

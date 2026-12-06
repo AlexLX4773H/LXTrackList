@@ -147,6 +147,9 @@ object RawgApiClient {
                     GamePlatformRegistry.isExcluded(excludedPlatforms, item.platforms)
                 }
             }
+            if (adultMode == AdultMode.ONLY) {
+                list = list.map { if (it.isAdult) it else it.copy(isAdult = true) }
+            }
             Result.success(list)
         } catch (e: Exception) {
             Log.e(TAG, "Error searching RAWG games", e)
@@ -267,6 +270,9 @@ object RawgApiClient {
                     GamePlatformRegistry.isExcluded(excludedPlatforms, item.platforms)
                 }
             }
+            if (adultMode == AdultMode.ONLY) {
+                list = list.map { if (it.isAdult) it else it.copy(isAdult = true) }
+            }
             Result.success(list)
         } catch (e: Exception) {
             Log.e(TAG, "Error discovering RAWG games", e)
@@ -337,6 +343,9 @@ object RawgApiClient {
 
             val platforms = parsePlatforms(obj.getAsJsonArray("platforms"))
             val genres = parseStringArray(obj.getAsJsonArray("genres"), "name")
+            val tags = parseStringArray(obj.getAsJsonArray("tags"), "name")
+            val esrbSlug = obj.getAsJsonObject("esrb_rating")?.get("slug")?.takeIf { !it.isJsonNull }?.asString
+            val isAdult = isRawgAdult(tags, esrbSlug)
             val developers = parseStringArray(obj.getAsJsonArray("developers"), "name")
             val publishers = parseStringArray(obj.getAsJsonArray("publishers"), "name")
             val playtimeHours = obj.get("playtime")?.takeIf { !it.isJsonNull }?.asInt
@@ -355,7 +364,8 @@ object RawgApiClient {
                     publishers = publishers,
                     score = score,
                     externalSource = "RAWG",
-                    completionTimeMinutes = completionMinutes
+                    completionTimeMinutes = completionMinutes,
+                    isAdult = isAdult
                 )
             )
         }
@@ -394,6 +404,8 @@ object RawgApiClient {
         val platforms = parsePlatforms(obj.getAsJsonArray("platforms"))
         val genres = parseStringArray(obj.getAsJsonArray("genres"), "name")
         val themes = parseStringArray(obj.getAsJsonArray("tags"), "name")
+        val esrbSlug = obj.getAsJsonObject("esrb_rating")?.get("slug")?.takeIf { !it.isJsonNull }?.asString
+        val isAdult = isRawgAdult(themes, esrbSlug)
         val developers = parseStringArray(obj.getAsJsonArray("developers"), "name")
         val publishers = parseStringArray(obj.getAsJsonArray("publishers"), "name")
 
@@ -486,8 +498,17 @@ object RawgApiClient {
             ratingSource = "RAWG",
             relatedItems = related,
             completionTimeMinutes = completionMinutes,
-            normalTimeMinutes = completionMinutes
+            normalTimeMinutes = completionMinutes,
+            isAdult = isAdult
         )
+    }
+
+    private fun isRawgAdult(tags: List<String>, esrbSlug: String?): Boolean {
+        if (esrbSlug.equals("adults-only", ignoreCase = true)) return true
+        return tags.any { tag ->
+            val lower = tag.trim().lowercase(Locale.ROOT)
+            lower == "nsfw" || lower == "hentai" || lower == "erotic" || lower == "erotica"
+        }
     }
 
     private fun parsePlatforms(array: JsonArray?): List<String> {

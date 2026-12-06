@@ -67,6 +67,10 @@ class Wrd11FilterActionsAndCountsTest {
         assertEquals("Favorites: Only", formatTriStateFilterSubtitle("Favorites", InclusionFilterOption.INCLUDE_ONLY))
         assertEquals("Favorites: Exclude", formatTriStateFilterSubtitle("Favorites", InclusionFilterOption.EXCLUDE))
 
+        assertEquals("Tap: Any → Only → Exclude", formatTriStateFilterSubtitle("18+ Content", InclusionFilterOption.ALL))
+        assertEquals("18+ Content: Only", formatTriStateFilterSubtitle("18+ Content", InclusionFilterOption.INCLUDE_ONLY))
+        assertEquals("18+ Content: Exclude", formatTriStateFilterSubtitle("18+ Content", InclusionFilterOption.EXCLUDE))
+
         assertEquals("Showing only entries with a cover image", formatCoverImageFilterSubtitle(CoverImageFilterOption.HAS_COVER))
         assertEquals("Showing only entries with broken cover URLs", formatCoverImageFilterSubtitle(CoverImageFilterOption.BROKEN_COVER))
         assertEquals("Showing only entries without a cover image", formatCoverImageFilterSubtitle(CoverImageFilterOption.NO_COVER))

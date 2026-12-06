@@ -220,7 +220,7 @@ object GoogleBooksApiClient {
         }
     }
 
-    private fun parseVolumeItem(itemObj: JsonObject, defaultLanguage: String? = null): BookDetails? {
+    internal fun parseVolumeItem(itemObj: JsonObject, defaultLanguage: String? = null): BookDetails? {
         val id = itemObj.get("id")?.takeIf { !it.isJsonNull }?.asString ?: return null
         val volumeInfo = itemObj.getAsJsonObject("volumeInfo") ?: return null
 
@@ -282,6 +282,8 @@ object GoogleBooksApiClient {
 
         val language = volumeInfo.get("language")?.takeIf { !it.isJsonNull }?.asString ?: defaultLanguage
         val infoUrl = volumeInfo.get("infoLink")?.takeIf { !it.isJsonNull }?.asString
+        val maturityRating = volumeInfo.get("maturityRating")?.takeIf { !it.isJsonNull }?.asString
+        val isAdult = maturityRating.equals("MATURE", ignoreCase = true)
 
         return BookDetails(
             id = id,
@@ -299,7 +301,8 @@ object GoogleBooksApiClient {
             averageScore = scaledScore,
             sourceProvider = "Google Books",
             language = language,
-            infoUrl = infoUrl
+            infoUrl = infoUrl,
+            isAdult = isAdult
         )
     }
 

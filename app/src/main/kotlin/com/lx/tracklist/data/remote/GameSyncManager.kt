@@ -243,6 +243,9 @@ object GameSyncManager {
             else -> entry.alternateTitle
         }
 
+        val newTags = if ((entry.tags.isNullOrBlank() || forceRefresh) && details.genres.isNotEmpty()) details.genres.joinToString(", ") else entry.tags
+        val newIsAdult = entry.isAdult || details.isAdult || MediaEntry.hasAdultTag(newTags, entry.mediaType)
+
         return entry.copy(
             externalId = resolvedExtId,
             externalSource = resolvedExtSource,
@@ -260,7 +263,8 @@ object GameSyncManager {
             description = if (entry.description.isNullOrBlank() || forceRefresh) {
                 details.buildDescriptionWithMetadata().takeIf { it.isNotBlank() } ?: entry.description
             } else entry.description,
-            tags = if ((entry.tags.isNullOrBlank() || forceRefresh) && details.genres.isNotEmpty()) details.genres.joinToString(", ") else entry.tags,
+            tags = newTags,
+            isAdult = newIsAdult,
             lastMetadataSyncAt = now,
             updatedAt = now
         )

@@ -249,7 +249,8 @@ data class SearchResultItem(
     val directMalId: Long? = null,
     val directAniListId: Long? = null,
     val directSiteUrl: String? = null,
-    val isLightNovel: Boolean = false
+    val isLightNovel: Boolean = false,
+    val isAdult: Boolean = false
 ) {
     /**
      * Canonical Light Novel detection rule for search and discovery results, matching
@@ -699,6 +700,7 @@ internal fun buildJikanOrBookLibraryEntry(
         durationMinutes = details?.durationMinutes,
         episodeLengthMinutes = details?.durationMinutes,
         tags = details?.tags,
+        isAdult = (details?.isAdult == true) || (item.rawBookDetails?.isAdult == true) || item.isAdult || MediaEntry.hasAdultTag(details?.tags, item.mediaType),
         description = details?.synopsis ?: item.synopsis,
         airedStartDate = startEpoch,
         airedEndDate = endEpoch,
@@ -1935,7 +1937,8 @@ class SearchViewModel(
             gamePlatforms = game.platforms,
             gameGenres = game.genres,
             gameDevelopers = game.developers,
-            gamePublishers = game.publishers
+            gamePublishers = game.publishers,
+            isAdult = game.isAdult
         )
     }
 
@@ -2013,7 +2016,8 @@ class SearchViewModel(
             directMalId = details.malId?.takeIf { it > 0 },
             directAniListId = details.aniListId?.takeIf { it > 0 },
             directSiteUrl = details.url ?: details.webUrl,
-            isLightNovel = (mediaType == MediaType.BOOK)
+            isLightNovel = (mediaType == MediaType.BOOK),
+            isAdult = details.isAdult == true
         )
     }
 
@@ -2046,7 +2050,8 @@ class SearchViewModel(
             directMalId = details.malId?.takeIf { it > 0 },
             directAniListId = details.aniListId?.takeIf { it > 0 },
             directSiteUrl = details.url ?: details.webUrl,
-            isLightNovel = true
+            isLightNovel = true,
+            isAdult = details.isAdult == true
         )
     }
 
@@ -2074,7 +2079,8 @@ class SearchViewModel(
             publisher = book.publisher,
             isbn = book.primaryIsbn,
             rawBookDetails = book,
-            rawJikanDetails = jikanDetails
+            rawJikanDetails = jikanDetails,
+            isAdult = book.isAdult
         )
     }
 
@@ -2094,7 +2100,8 @@ class SearchViewModel(
             scoreSource = ExternalSources.TMDB,
             statusText = if (isNya) targetType.unreleasedBadge() else targetType.singularName,
             synopsis = tmdb.overview,
-            rawTmdbResult = tmdb
+            rawTmdbResult = tmdb,
+            isAdult = tmdb.isAdult
         )
     }
 
@@ -2696,6 +2703,7 @@ class SearchViewModel(
                         externalScoreSource = gameScoreSrc,
                         coverImageUri = fullDetails?.coverUrl ?: item.posterUrl,
                         tags = gameGenres.joinToString(", ").takeIf { it.isNotBlank() },
+                        isAdult = (fullDetails?.isAdult == true) || item.isAdult || (item.rawGameResult?.isAdult == true) || MediaEntry.hasAdultTag(gameGenres.joinToString(", "), MediaType.GAME),
                         description = fullDetails?.buildDescriptionWithMetadata()
                             ?: buildGameDescriptionWithMetadata(gameSummary, gameDevs, gamePubs),
                         airedStartDate = fullDetails?.releaseDateMillis,
@@ -2729,6 +2737,7 @@ class SearchViewModel(
                             coverImageUri = fullDetails?.posterUrl ?: item.posterUrl,
                             durationMinutes = fullDetails?.durationMinutes ?: item.durationMinutes,
                             tags = fullDetails?.tags,
+                            isAdult = (fullDetails?.isAdult == true) || item.isAdult || MediaEntry.hasAdultTag(fullDetails?.tags, MediaType.MOVIE),
                             description = fullDetails?.buildDescriptionWithMetadata() ?: item.synopsis,
                             airedStartDate = movieAiredStartDate,
                             airedEndDate = movieAiredEndDate,
@@ -2761,6 +2770,7 @@ class SearchViewModel(
                             seasonEpisodesJson = fullDetails?.seasonEpisodes?.let { MediaEntry.formatSeasonEpisodes(it) },
                             episodeLengthMinutes = fullDetails?.durationMinutes,
                             tags = fullDetails?.tags,
+                            isAdult = (fullDetails?.isAdult == true) || item.isAdult || MediaEntry.hasAdultTag(fullDetails?.tags, MediaType.SHOW),
                             description = fullDetails?.buildDescriptionWithMetadata() ?: item.synopsis,
                             airedStartDate = tvAiredStartDate,
                             airedEndDate = tvAiredEndDate,

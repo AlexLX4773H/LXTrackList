@@ -42,6 +42,16 @@ class Wrd12LibraryBadgesTest {
             FilterBadgeSpec("-Valid ID", FilterBadgeTone.EXCLUDE),
             resolveValidExternalIdBadgeSpec(InclusionFilterOption.EXCLUDE)
         )
+
+        assertNull(resolveAdultContentBadgeSpec(InclusionFilterOption.ALL))
+        assertEquals(
+            FilterBadgeSpec("+18+", FilterBadgeTone.INCLUDE),
+            resolveAdultContentBadgeSpec(InclusionFilterOption.INCLUDE_ONLY)
+        )
+        assertEquals(
+            FilterBadgeSpec("-18+", FilterBadgeTone.EXCLUDE),
+            resolveAdultContentBadgeSpec(InclusionFilterOption.EXCLUDE)
+        )
     }
 
     @Test

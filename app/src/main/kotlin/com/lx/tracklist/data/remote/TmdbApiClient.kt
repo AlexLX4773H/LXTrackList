@@ -56,7 +56,8 @@ data class TmdbMediaDetails(
     val airedEpisodes: Int? = null,
     val nextAiringEpoch: Long? = null,
     val directors: List<String> = emptyList(),
-    val creators: List<String> = emptyList()
+    val creators: List<String> = emptyList(),
+    val isAdult: Boolean = false
 ) {
     val studioString: String
         get() = studios.joinToString(", ")
@@ -1167,6 +1168,7 @@ object TmdbApiClient {
 
         val releaseDateStr = obj.get("release_date")?.takeIf { !it.isJsonNull }?.asString
         val airedStartDate = parseDateString(releaseDateStr)
+        val isAdult = obj.get("adult")?.takeIf { !it.isJsonNull }?.asBoolean ?: false
 
         val voteAvg = obj.get("vote_average")?.takeIf { !it.isJsonNull }?.asFloat
         val externalScore = voteAvg?.takeIf { it > 0f }
@@ -1369,7 +1371,8 @@ object TmdbApiClient {
             movieSeriesName = movieSeriesName,
             movieSeriesNumber = movieSeriesNumber,
             studios = studioList,
-            directors = directorList
+            directors = directorList,
+            isAdult = isAdult
         )
     }
 
@@ -1449,6 +1452,7 @@ object TmdbApiClient {
         val totalSeasons = maxSeasonNum.takeIf { it > 0 } ?: rawTotalSeasons
 
         val statusStr = obj.get("status")?.takeIf { !it.isJsonNull }?.asString
+        val isAdult = obj.get("adult")?.takeIf { !it.isJsonNull }?.asBoolean ?: false
         val isAiring = statusStr != null && (
                 statusStr.equals("Returning Series", ignoreCase = true) ||
                         statusStr.equals("In Production", ignoreCase = true) ||
@@ -1626,7 +1630,8 @@ object TmdbApiClient {
             publishers = networkList,
             airedEpisodes = cumulativeAiredEpisodes,
             nextAiringEpoch = nextAiringEpoch,
-            creators = creatorList
+            creators = creatorList,
+            isAdult = isAdult
         )
     }
 

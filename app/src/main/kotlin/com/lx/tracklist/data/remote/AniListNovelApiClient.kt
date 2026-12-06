@@ -67,6 +67,7 @@ object AniListNovelApiClient {
                     large
                   }
                   bannerImage
+                  isAdult
                   genres
                   tags {
                     name
@@ -235,6 +236,9 @@ object AniListNovelApiClient {
             OriginalLanguageRegistry.findByCode(it)?.code ?: OriginalLanguageRegistry.normalizeToIso6391(it)
         }
 
+        val isAdult = mediaObj.get("isAdult")?.takeIf { !it.isJsonNull }?.asBoolean
+            ?: tagList.any { it.equals("Hentai", ignoreCase = true) }
+
         return JikanMediaDetails(
             malId = idMal,
             aniListId = aniId,
@@ -260,6 +264,7 @@ object AniListNovelApiClient {
             totalPages = null,
             isbn = null,
             authors = authors.joinToString(", ").takeIf { it.isNotBlank() },
+            isAdult = isAdult,
             originalLanguage = resolvedLang
         )
     }

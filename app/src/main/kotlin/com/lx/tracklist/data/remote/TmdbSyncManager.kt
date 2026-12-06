@@ -836,6 +836,9 @@ object TmdbSyncManager {
             latest.nextAiringEpoch
         }
 
+        val newIsAdult = latest.isAdult || details.isAdult || MediaEntry.hasAdultTag(newTags, latest.mediaType)
+        if (newIsAdult != latest.isAdult) hasChanges = true
+
         val updatedEntry = latest.copy(
             coverImageUri = finalCoverUri ?: latest.coverImageUri,
             creator = newCreator,
@@ -850,6 +853,7 @@ object TmdbSyncManager {
             airedEndDate = newAiredEndDate,
             alternateTitle = newAlternateTitle,
             tags = newTags,
+            isAdult = newIsAdult,
             description = newDescription,
             isAiring = newIsAiring,
             externalScore = newExternalScore,

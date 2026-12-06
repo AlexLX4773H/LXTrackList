@@ -172,6 +172,7 @@ object CsvImporter {
         val finishDateIdx = findHeaderIndex(normalizedHeaders, "finishdate", "enddate", "completeddate", "myfinishdate")
         val releaseDateIdx = findHeaderIndex(normalizedHeaders, "releasedate", "airedstartdate", "releaseyear")
         val isFavoriteIdx = findHeaderIndex(normalizedHeaders, "isfavorite", "favorite", "favourite")
+        val isAdultIdx = findHeaderIndex(normalizedHeaders, "isadult", "adult", "is18plus", "nsfw")
         val alternateTitleIdx = findHeaderIndex(normalizedHeaders, "alternatetitle", "alternatetitles", "alttitle")
         val coverUrlIdx = findHeaderIndex(normalizedHeaders, "coverurl", "coverimageuri", "cover", "posterurl")
         val descIdx = findHeaderIndex(normalizedHeaders, "description", "desc", "synopsis", "overview")
@@ -292,6 +293,8 @@ object CsvImporter {
             val rewatchCount = if (rewatchCountIdx in cols.indices) cols[rewatchCountIdx].toIntOrNull() ?: 0 else 0
             val isRewatching = if (isRewatchingIdx in cols.indices) parseBooleanFlag(cols[isRewatchingIdx]) else false
             val isFavorite = if (isFavoriteIdx in cols.indices) parseBooleanFlag(cols[isFavoriteIdx]) else false
+            val isAdult = (if (isAdultIdx in cols.indices) parseBooleanFlag(cols[isAdultIdx]) else false) ||
+                MediaEntry.hasAdultTag(tags, mediaType)
 
             val rawDuration = if (episodeLengthIdx in cols.indices) cols[episodeLengthIdx].trim().takeIf { it.isNotBlank() } else null
             val rawHours = if (hoursIdx in cols.indices) cols[hoursIdx].trim().takeIf { it.isNotBlank() } else null
@@ -356,6 +359,7 @@ object CsvImporter {
                     tags = tags,
                     priority = priority,
                     isFavorite = isFavorite,
+                    isAdult = isAdult,
                     originalLanguage = originalLanguage,
                     coverImageUri = coverUrl,
                     startDate = startDate,

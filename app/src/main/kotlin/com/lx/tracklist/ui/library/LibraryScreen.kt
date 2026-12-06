@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Explicit
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Image as ImageFill
@@ -1515,6 +1516,16 @@ fun LibraryScreen(
                         }
                     }
 
+                    resolveAdultContentBadgeSpec(state.adultContentFilter)?.let { spec ->
+                        item {
+                            RemovableFilterBadge(
+                                label = spec.label,
+                                badgeColor = spec.tone.toColor(),
+                                onRemove = { viewModel.setAdultContentFilter(InclusionFilterOption.ALL) }
+                            )
+                        }
+                    }
+
                     resolveCoverImageBadgeSpec(state.coverImageFilter)?.let { spec ->
                         item {
                             RemovableFilterBadge(
@@ -2916,6 +2927,15 @@ private fun AdvancedFilterSheet(
                         icon = Icons.Default.Bookmarks,
                         state = state.validExternalIdFilter,
                         onClick = { viewModel.cycleValidExternalIdFilter() }
+                    )
+
+                    // 18+ Content Filter (Any / Only / Exclude)
+                    TriStateFilterRow(
+                        title = "18+ Content",
+                        subtitle = formatTriStateFilterSubtitle("18+ Content", state.adultContentFilter),
+                        icon = Icons.Default.Explicit,
+                        state = state.adultContentFilter,
+                        onClick = { viewModel.cycleAdultContentFilter() }
                     )
 
                     // Cover Image Filter (All / Has Cover / Broken URL / No Cover)

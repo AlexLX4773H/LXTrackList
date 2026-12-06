@@ -502,6 +502,7 @@ object JikanApiClient {
                 description(asHtml: false)
                 startDate { year month day }
                 endDate { year month day }
+                isAdult
                 genres
                 countryOfOrigin
                 tags { name }
@@ -980,6 +981,7 @@ object JikanApiClient {
                   description(asHtml: false)
                   startDate { year month day }
                   endDate { year month day }
+                  isAdult
                   genres
                   tags { name }
                   studios(isMain: true) { nodes { name } }
@@ -1012,6 +1014,7 @@ object JikanApiClient {
                   description(asHtml: false)
                   startDate { year month day }
                   endDate { year month day }
+                  isAdult
                   genres
                   tags { name }
                   studios(isMain: true) { nodes { name } }
@@ -1185,6 +1188,7 @@ object JikanApiClient {
                 description(asHtml: false)
                 startDate { year month day }
                 endDate { year month day }
+                isAdult
                 genres
                 countryOfOrigin
                 tags { name }
@@ -1231,6 +1235,7 @@ object JikanApiClient {
                 description(asHtml: false)
                 startDate { year month day }
                 endDate { year month day }
+                isAdult
                 genres
                 countryOfOrigin
                 tags { name }
@@ -1604,6 +1609,7 @@ object JikanApiClient {
         }
 
         val isAdult = mediaObj.get("isAdult")?.takeIf { !it.isJsonNull }?.asBoolean
+            ?: tagList.any { it.equals("Hentai", ignoreCase = true) }
         val relations = parseAniListRelations(mediaObj)
 
         val aniCreators = mutableListOf<String>()
@@ -2400,6 +2406,7 @@ object JikanApiClient {
                   description(asHtml: false)
                   startDate { year month day }
                   endDate { year month day }
+                  isAdult
                   genres
                   tags { name }
                   countryOfOrigin
@@ -2944,6 +2951,7 @@ object JikanApiClient {
                   description(asHtml: false)
                   startDate { year month day }
                   endDate { year month day }
+                  isAdult
                   genres
                   tags { name }
                   countryOfOrigin

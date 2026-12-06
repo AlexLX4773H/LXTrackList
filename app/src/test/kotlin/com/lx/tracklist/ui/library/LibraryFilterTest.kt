@@ -167,4 +167,73 @@ class LibraryFilterTest {
             filterLibraryEntries(entries, LibraryFilterState(minScore = 1)).map { it.id }
         )
     }
+
+    @Test
+    fun `adultContentFilter cycles Any Only Exclude across flagged and tag-inferred entries without false positives`() {
+        val explicitAdult = MediaEntry(
+            id = 1L,
+            title = "Explicit Entry",
+            mediaType = MediaType.ANIME,
+            status = MediaStatus.WATCHING,
+            isAdult = true,
+            tags = "Drama"
+        )
+        val legacyTagAdult = MediaEntry(
+            id = 2L,
+            title = "Legacy Hentai Entry",
+            mediaType = MediaType.ANIME,
+            status = MediaStatus.COMPLETED,
+            isAdult = false,
+            tags = "Fantasy, Hentai"
+        )
+        val eroticGame = MediaEntry(
+            id = 3L,
+            title = "Adult Game",
+            mediaType = MediaType.GAME,
+            status = MediaStatus.PLAN_TO_WATCH,
+            isAdult = false,
+            tags = "Visual Novel, Erotic"
+        )
+        val ecchiNormal = MediaEntry(
+            id = 4L,
+            title = "Ecchi Comedy",
+            mediaType = MediaType.ANIME,
+            status = MediaStatus.WATCHING,
+            isAdult = false,
+            tags = "Comedy, Ecchi, Adult Cast"
+        )
+        val normalShow = MediaEntry(
+            id = 5L,
+            title = "Frieren",
+            mediaType = MediaType.ANIME,
+            status = MediaStatus.COMPLETED,
+            isAdult = false,
+            tags = "Adventure, Fantasy"
+        )
+        val entries = listOf(explicitAdult, legacyTagAdult, eroticGame, ecchiNormal, normalShow)
+
+        // Default ALL keeps every entry
+        assertEquals(InclusionFilterOption.ALL, LibraryFilterState().adultContentFilter)
+        assertEquals(0, LibraryFilterState().activeFilterCount)
+        assertEquals(
+            listOf(1L, 2L, 3L, 4L, 5L),
+            filterLibraryEntries(entries, LibraryFilterState(adultContentFilter = InclusionFilterOption.ALL)).map { it.id }
+        )
+
+        // INCLUDE_ONLY keeps explicit + tag-inferred 18+ entries and skips Ecchi/Adult Cast
+        val onlyFilter = LibraryFilterState(adultContentFilter = InclusionFilterOption.ALL.next())
+        assertEquals(InclusionFilterOption.INCLUDE_ONLY, onlyFilter.adultContentFilter)
+        assertEquals(1, onlyFilter.activeFilterCount)
+        assertEquals(listOf(1L, 2L, 3L), filterLibraryEntries(entries, onlyFilter).map { it.id })
+
+        // EXCLUDE hides all 18+ entries
+        val excludeFilter = LibraryFilterState(adultContentFilter = onlyFilter.adultContentFilter.next())
+        assertEquals(InclusionFilterOption.EXCLUDE, excludeFilter.adultContentFilter)
+        assertEquals(1, excludeFilter.activeFilterCount)
+        assertEquals(listOf(4L, 5L), filterLibraryEntries(entries, excludeFilter).map { it.id })
+
+        // Third tap returns to Any (ALL) and resetAll clears active filter
+        assertEquals(InclusionFilterOption.ALL, excludeFilter.adultContentFilter.next())
+        assertEquals(InclusionFilterOption.ALL, excludeFilter.resetAll().adultContentFilter)
+    }
 }

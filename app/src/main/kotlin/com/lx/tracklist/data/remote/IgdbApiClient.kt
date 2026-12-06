@@ -213,7 +213,7 @@ object IgdbApiClient {
         val offsetClause = if (offset > 0) "offset $offset;\n" else ""
         return """
             $searchClause
-            fields name, slug, url, alternative_names.name, first_release_date, cover.image_id, artworks.image_id, platforms.name, platforms.abbreviation, total_rating, summary, genres.name, involved_companies.company.name, involved_companies.developer, involved_companies.publisher, collections.id, collections.name, franchises.id, franchises.name, game_type;
+            fields name, slug, url, alternative_names.name, first_release_date, cover.image_id, artworks.image_id, platforms.name, platforms.abbreviation, total_rating, summary, genres.name, themes.name, involved_companies.company.name, involved_companies.developer, involved_companies.publisher, collections.id, collections.name, franchises.id, franchises.name, game_type;
             $whereClause
             limit $limit;
             $offsetClause
@@ -277,6 +277,9 @@ object IgdbApiClient {
                 list = list.filterNot { item ->
                     GamePlatformRegistry.isExcluded(excludedPlatforms, item.platforms)
                 }
+            }
+            if (adultMode == AdultMode.ONLY) {
+                list = list.map { if (it.isAdult) it else it.copy(isAdult = true) }
             }
             list
         }
@@ -365,7 +368,7 @@ object IgdbApiClient {
         val offset = ((page - 1) * limit).coerceAtLeast(0)
         val offsetClause = if (offset > 0) "offset $offset;\n" else ""
         return """
-            fields name, slug, url, alternative_names.name, first_release_date, cover.image_id, artworks.image_id, platforms.name, platforms.abbreviation, total_rating, summary, genres.name, involved_companies.company.name, involved_companies.developer, involved_companies.publisher, collections.id, collections.name, franchises.id, franchises.name, game_type;
+            fields name, slug, url, alternative_names.name, first_release_date, cover.image_id, artworks.image_id, platforms.name, platforms.abbreviation, total_rating, summary, genres.name, themes.name, involved_companies.company.name, involved_companies.developer, involved_companies.publisher, collections.id, collections.name, franchises.id, franchises.name, game_type;
             $whereClause
             sort $sort;
             limit $limit;
@@ -430,6 +433,9 @@ object IgdbApiClient {
                 list = list.filterNot { item ->
                     GamePlatformRegistry.isExcluded(excludedPlatforms, item.platforms)
                 }
+            }
+            if (adultMode == AdultMode.ONLY) {
+                list = list.map { if (it.isAdult) it else it.copy(isAdult = true) }
             }
             list
         }
@@ -514,6 +520,7 @@ object IgdbApiClient {
 
             val platforms = parsePlatforms(obj.getAsJsonArray("platforms"))
             val genres = parseStringArray(obj.getAsJsonArray("genres"), "name")
+            val isAdult = hasEroticTheme(obj.getAsJsonArray("themes"))
             val (developers, publishers) = parseInvolvedCompanies(obj.getAsJsonArray("involved_companies"))
 
             val score = obj.get("total_rating")?.asFloat?.let { it / 10f } // Normalize 0..100 to 0..10
@@ -543,11 +550,30 @@ object IgdbApiClient {
                     isCollectionFranchise = colId != null,
                     collectionId = colId,
                     collectionName = colName,
-                    siteUrl = siteUrl
+                    siteUrl = siteUrl,
+                    isAdult = isAdult
                 )
             )
         }
         return list
+    }
+
+    private fun hasEroticTheme(themesArray: JsonArray?): Boolean {
+        if (themesArray == null) return false
+        for (elem in themesArray) {
+            if (elem.isJsonPrimitive && elem.asJsonPrimitive.isNumber && elem.asInt == 42) {
+                return true
+            }
+            if (elem.isJsonObject) {
+                val obj = elem.asJsonObject
+                val id = obj.get("id")?.takeIf { !it.isJsonNull }?.asInt
+                val name = obj.get("name")?.takeIf { !it.isJsonNull }?.asString?.trim()
+                if (id == 42 || name.equals("Erotic", ignoreCase = true)) {
+                    return true
+                }
+            }
+        }
+        return false
     }
 
     private fun resolveIgdbSiteUrl(obj: JsonObject): String? {
@@ -581,6 +607,7 @@ object IgdbApiClient {
         val platforms = parsePlatforms(obj.getAsJsonArray("platforms"))
         val genres = parseStringArray(obj.getAsJsonArray("genres"), "name")
         val themes = parseStringArray(obj.getAsJsonArray("themes"), "name")
+        val isAdult = hasEroticTheme(obj.getAsJsonArray("themes"))
         val (developers, publishers) = parseInvolvedCompanies(obj.getAsJsonArray("involved_companies"))
 
         val rating = obj.get("total_rating")?.asFloat?.let { it / 10f }
@@ -671,7 +698,8 @@ object IgdbApiClient {
             steamAppId = steamAppId,
             completionTimeMinutes = timeToBeat?.averageCompletionMinutes,
             normalTimeMinutes = timeToBeat?.normalMinutes,
-            siteUrl = siteUrl
+            siteUrl = siteUrl,
+            isAdult = isAdult
         )
     }
 
