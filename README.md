@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.9.0-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-0.9.1-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -17,18 +17,17 @@
 
 ---
 
-## 🚀 What's New in v0.9.0
+## 🚀 What's New in v0.9.1
 
-v0.9.0 redraws the media card frames in the *Beyond*, *Slime*, *Gate* and *Sky* theme packs so they fit around each card instead of being hidden behind it.
+v0.9.1 adds an **18+ Content** filter to the Library's Advanced Filters and fixes inflated aired-episode projections for ongoing unscheduled OVAs.
 
-- **🖼️ Card Frames That Fit**: The decoration now sits in the space around each card's content. Before, most of it was covered by the card, and only cut-off pieces showed at the edges.
-  - **Beyond**: The rose-gold double border has smaller lattice corners that fit around the card's rounded corners.
-  - **Slime**: The blue frame shows all the way round, with gold scrolls and water splashes at the corners.
-  - **Gate**: The steel frame runs right up to the card, with the bronze bolted brackets on the corners.
-  - **Sky**: The glowing cyan bars sit above and below the card instead of behind it.
-  - Frames fit cards with or without the **Related** row, and with larger font sizes. When you tap **View** to expand the Related list, the card gets much taller and the corner decoration stretches with it.
-- **📊 Centered Progress Bars**: In *Beyond* and *Slime*, the progress fill now sits in the middle of its track instead of slightly below it.
-- **🎴 Cover Borders That Fit**: In *Beyond*, the border around the cover art now reaches the cover's right edge; before, a strip of the cover showed outside it. In *Slime*, the cover border is no longer stretched taller than it is wide.
+- **🔞 Library 18+ Content Filter (`Any → Only → Exclude`)**:
+  - Added a tri-state **18+ Content** toggle under **Library → Advanced Filters → Extra Options** cycling through **Any**, **Only** (`+18+` badge), and **Exclude** (`-18+` badge), matching Discovery's 18+ classification across Anime, Manga, Manhwa, Light Novels, Books, Movies, TV Shows, and Video Games.
+  - Persists `isAdult` on `MediaEntry` with Room database migration (`v22 → v23`) and automatic SQL tag backfill (`Hentai`, `NSFW`, `Pornographic`, `Adults Only`, `Adult Only`, `R18`, `Rx`, `18+`, plus `Erotic` for Games) while avoiding false positives on `Ecchi` and `Adult Cast`.
+  - Propagates `isAdult` across remote API parsers, batch sync jobs, ID resolution, Search & Discover, importers/exporters (`JSON`, `CSV`, `MAL XML`, `Tachiyomi`), adds an **18+** chip in **Media Details**, and adds an **18+ Content** switch in **Add/Edit**.
+- **📺 Accurate Aired Counts for Ongoing Unscheduled OVAs**:
+  - Ongoing entries without a known episode count or weekly broadcast schedule (such as irregular OVAs) no longer project bogus weekly aired counts or fake weekday countdown banners from elapsed weeks since premiere.
+  - Manual edits to **Aired Episodes** are now preserved across metadata sync and refresh jobs, and legacy over-projected counts self-heal on refresh.
 
 ---
 
@@ -266,7 +265,7 @@ Never worry about duplicate entries when restoring backups after names or IDs ch
   - **Delete**: Bulk removal with confirmation.
 - **Search Everything You Know About an Entry**: The Library and Home search boxes match titles, alternate titles, tags, album / movie series names, and every credited name (Director, Developer, Author, Artist, Studio, Publisher, Network). Home also matches sub-category names.
 - **10 Dynamic Sort Options**: Recently Updated (moves only when an entry actually changes, not on a refresh that returns the same data), Title (A–Z / Z–A), Highest / Lowest Score, Highest / Lowest Progress, **Most Rewatched / Reread / Replayed / Relistened**, **Most Time Watched / Read / Played / Listened**, and **Most Time to Watch / Read / Play / Listen**. Labels adapt to the selected category; with no category selected they read *Most Repeated*, *Most Time Spent*, and *Most Time Remaining*.
-- **Granular Advanced Filters**: Combine Status, Score / Rating, Tags, **Game Platforms** (multi-select include/exclude for Games), and **Original Language** (native scripts and flag emojis) with the **Extra Options** toggles: release state (Airing / Publishing / Unreleased), Favorites, Rewatching / Rereading / Replaying / Relistening, External Tracking, and Valid External ID. Category chips above the list pick the media type or custom category.
+- **Granular Advanced Filters**: Combine Status, Score / Rating, Tags, **Game Platforms** (multi-select include/exclude for Games), and **Original Language** (native scripts and flag emojis) with the **Extra Options** toggles: release state (Airing / Publishing / Unreleased), Favorites, Repeating (Rewatching / Rereading / Replaying / Relistening), External Tracking, Valid External ID, **18+ Content** (Any / Only / Exclude), and Cover Image (Has Cover / Broken URL / No Cover). Category chips above the list pick the media type or custom category.
 
 ### ✏️ Context-Aware External DB Sync Dialog
 - When manually editing an entry, the **Sync from External DB** dialog automatically adapts its source chips to the item's media type:
@@ -519,7 +518,7 @@ title,mediaType,status,score,currentEpisodes,totalEpisodes,currentChapters,total
 > **Supported CSV Columns**:
 > - `title` / `name` *(Required)*, `alternateTitle`
 > - `mediaType` / `category` (`ANIME`, `MANGA`, `MANHWA`, `MOVIE`, `SHOW`, `BOOK`, `GAME`, `MUSIC`), `customCategory`, `subCategory`
-> - `status` (`WATCHING`, `COMPLETED`, `PLAN_TO_WATCH`, `ON_HOLD`, `DROPPED`; category verbs such as `READING`, `PLAYING`, `LISTENING`, `PLAN_TO_READ` are accepted as aliases), `priority` (`LOW`, `MEDIUM`, `HIGH`), `isFavorite`
+> - `status` (`WATCHING`, `COMPLETED`, `PLAN_TO_WATCH`, `ON_HOLD`, `DROPPED`; category verbs such as `READING`, `PLAYING`, `LISTENING`, `PLAN_TO_READ` are accepted as aliases), `priority` (`LOW`, `MEDIUM`, `HIGH`), `isFavorite`, `isAdult`
 > - `score` / `rating` (0–10), `externalScore`, `externalScoreSource`
 > - `progress` (routes by type: episodes / chapters / pages / game %)
 > - `currentEpisodes`, `totalEpisodes`, `totalSeasons`
