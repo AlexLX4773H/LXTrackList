@@ -1188,20 +1188,20 @@ class DetailViewModel(
                                 candidateSource = preferredRef?.first ?: ExternalSources.canonical(details.sourceProvider),
                                 forceReLink = forceReLink
                             )
-                            val newAiredEpisodes = if (details.airedEpisodes != null && details.airedEpisodes > 0) {
-                                details.airedEpisodes
-                            } else if (latest.mediaType == MediaType.ANIME && (details.isAiring ?: latest.isAiring)) {
-                                val effective = latest.copy(
-                                    airedStartDate = details.airedStartDate ?: latest.airedStartDate,
-                                    totalEpisodes = if (details.totalEpisodes != null && details.totalEpisodes > 0) details.totalEpisodes else latest.totalEpisodes,
-                                    isAiring = details.isAiring ?: latest.isAiring
-                                ).getEffectiveAiredEpisodes()
-                                if (effective > 0) effective else latest.airedEpisodes
-                            } else {
-                                latest.airedEpisodes
-                            }
-                            val newBroadcastTime = if (!details.broadcastTime.isNullOrBlank()) details.broadcastTime else latest.broadcastTime
-                            val newNextAiringEpoch = details.nextAiringEpoch ?: latest.nextAiringEpoch
+                            val resolvedTotalEpisodes = if (details.totalEpisodes != null && details.totalEpisodes > 0) details.totalEpisodes else latest.totalEpisodes
+                            val resolvedStartDate = details.airedStartDate ?: latest.airedStartDate
+                            val resolvedIsAiring = details.isAiring ?: latest.isAiring
+                            val resolvedAiring = JikanSyncManager.resolveAiringMetadata(
+                                latest = latest,
+                                details = details,
+                                resolvedTotalEpisodes = resolvedTotalEpisodes,
+                                resolvedStartDate = resolvedStartDate,
+                                resolvedIsAiring = resolvedIsAiring,
+                                now = now
+                            )
+                            val newAiredEpisodes = resolvedAiring.airedEpisodes
+                            val newBroadcastTime = resolvedAiring.broadcastTime
+                            val newNextAiringEpoch = resolvedAiring.nextAiringEpoch
 
                             val filteredAnimeRelated = details.relatedMedia?.let { filterSelfRelated(latest, it) }
                             val skipAnimeAfterRefresh = shouldSkipRelatedFetchAfterRefresh(latest, filteredAnimeRelated)

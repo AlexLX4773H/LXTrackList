@@ -744,8 +744,9 @@ object TmdbSyncManager {
                 val effective = latest.copy(
                     airedStartDate = newAiredStartDate,
                     totalEpisodes = newTotalEpisodes,
-                    isAiring = newIsAiring
-                ).getEffectiveAiredEpisodes()
+                    isAiring = newIsAiring,
+                    nextAiringEpoch = details.nextAiringEpoch ?: latest.nextAiringEpoch
+                ).getEffectiveAiredEpisodes(now = now)
                 if (effective > 0 && effective != latest.airedEpisodes) {
                     hasChanges = true
                     effective

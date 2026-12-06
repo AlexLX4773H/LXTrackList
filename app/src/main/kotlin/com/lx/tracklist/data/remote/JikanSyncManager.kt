@@ -945,30 +945,22 @@ object JikanSyncManager {
             latest.relatedEntriesJson
         }
 
-        val newAiredEpisodes = if (details.airedEpisodes != null && details.airedEpisodes > 0) {
-            if (details.airedEpisodes != latest.airedEpisodes) hasChanges = true
-            details.airedEpisodes
-        } else if (latest.mediaType == MediaType.ANIME && (details.isAiring ?: latest.isAiring)) {
-            val effective = latest.copy(
-                airedStartDate = newAiredStartDate,
-                totalEpisodes = newTotalEpisodes,
-                isAiring = newIsAiring
-            ).getEffectiveAiredEpisodes()
-            if (effective > 0 && effective != latest.airedEpisodes) {
-                hasChanges = true
-                effective
-            } else latest.airedEpisodes
-        } else latest.airedEpisodes
+        val resolvedAiring = resolveAiringMetadata(
+            latest = latest,
+            details = details,
+            resolvedTotalEpisodes = newTotalEpisodes,
+            resolvedStartDate = newAiredStartDate,
+            resolvedIsAiring = newIsAiring,
+            now = now
+        )
+        val newAiredEpisodes = resolvedAiring.airedEpisodes
+        if (newAiredEpisodes != latest.airedEpisodes) hasChanges = true
 
-        val newBroadcastTime = if (!details.broadcastTime.isNullOrBlank()) {
-            if (details.broadcastTime != latest.broadcastTime) hasChanges = true
-            details.broadcastTime
-        } else latest.broadcastTime
+        val newBroadcastTime = resolvedAiring.broadcastTime
+        if (newBroadcastTime != latest.broadcastTime) hasChanges = true
 
-        val newNextAiringEpoch = if (details.nextAiringEpoch != null) {
-            if (details.nextAiringEpoch != latest.nextAiringEpoch) hasChanges = true
-            details.nextAiringEpoch
-        } else latest.nextAiringEpoch
+        val newNextAiringEpoch = resolvedAiring.nextAiringEpoch
+        if (newNextAiringEpoch != latest.nextAiringEpoch) hasChanges = true
 
         val normalizedLang = com.lx.tracklist.ui.search.OriginalLanguageRegistry.normalizeToIso6391(details.originalLanguage)
         val newOriginalLanguage = if (latest.originalLanguage.isNullOrBlank() && !normalizedLang.isNullOrBlank()) {
@@ -1009,6 +1001,88 @@ object JikanSyncManager {
             updatedAt = now
         )
         return updatedEntry to hasChanges
+    }
+
+    internal data class ResolvedAiringMetadata(
+        val airedEpisodes: Int,
+        val broadcastTime: String?,
+        val nextAiringEpoch: Long?
+    )
+
+    /**
+     * Detects stored `airedEpisodes` values that match the legacy uncapped weekly projection
+     * `(now - airedStartDate) / 7d + 1` on unknown-total entries (26+ weeks), distinguishing
+     * them from smaller manual user edits (e.g. 8).
+     */
+    internal fun isLikelyUncappedWeeklyEstimateBug(
+        storedAiredEpisodes: Int,
+        airedStartDate: Long?,
+        totalEpisodes: Int,
+        now: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (storedAiredEpisodes <= 0 || totalEpisodes > 0) return false
+        if (airedStartDate == null || airedStartDate <= 0L || now < airedStartDate) return false
+        val weeks = ((now - airedStartDate) / MediaEntry.WEEKLY_INTERVAL_MS).toInt() + 1
+        if (weeks < 26) return false
+        val minMatch = (weeks - 8).coerceAtLeast(26)
+        return storedAiredEpisodes in minMatch..(weeks + 1)
+    }
+
+    internal fun resolveAiringMetadata(
+        latest: MediaEntry,
+        details: JikanMediaDetails,
+        resolvedTotalEpisodes: Int,
+        resolvedStartDate: Long?,
+        resolvedIsAiring: Boolean,
+        now: Long = System.currentTimeMillis()
+    ): ResolvedAiringMetadata {
+        val newBroadcastTime = if (!details.broadcastTime.isNullOrBlank()) {
+            details.broadcastTime
+        } else if (!resolvedIsAiring) {
+            null
+        } else {
+            latest.broadcastTime
+        }
+
+        val newNextAiringEpoch = when {
+            !resolvedIsAiring -> null
+            details.nextAiringEpoch != null -> details.nextAiringEpoch
+            details.isAiring == true && details.broadcastTime.isNullOrBlank() && latest.broadcastTime.isNullOrBlank() -> null
+            else -> latest.nextAiringEpoch
+        }
+
+        val clearLegacyUncappedEstimate = details.isAiring == true &&
+            details.airedEpisodes == null &&
+            details.nextAiringEpoch == null &&
+            details.broadcastTime.isNullOrBlank() &&
+            isLikelyUncappedWeeklyEstimateBug(
+                storedAiredEpisodes = latest.airedEpisodes,
+                airedStartDate = resolvedStartDate,
+                totalEpisodes = resolvedTotalEpisodes,
+                now = now
+            )
+
+        val newAiredEpisodes = when {
+            details.airedEpisodes != null && details.airedEpisodes > 0 -> details.airedEpisodes
+            clearLegacyUncappedEstimate -> 0
+            latest.mediaType == MediaType.ANIME && resolvedIsAiring -> {
+                val effective = latest.copy(
+                    airedStartDate = resolvedStartDate,
+                    totalEpisodes = resolvedTotalEpisodes,
+                    isAiring = resolvedIsAiring,
+                    broadcastTime = newBroadcastTime,
+                    nextAiringEpoch = newNextAiringEpoch
+                ).getEffectiveAiredEpisodes(now = now)
+                if (effective > 0) effective else latest.airedEpisodes
+            }
+            else -> latest.airedEpisodes
+        }
+
+        return ResolvedAiringMetadata(
+            airedEpisodes = newAiredEpisodes,
+            broadcastTime = newBroadcastTime,
+            nextAiringEpoch = newNextAiringEpoch
+        )
     }
 
     fun cancelSync(context: Context? = null) {

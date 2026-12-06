@@ -1320,29 +1320,22 @@ object JikanApiClient {
         }
     }
 
-    fun calculateNextAiringEpochFromBroadcast(broadcastStr: String?, startDate: Long?): Long? {
-        val now = System.currentTimeMillis()
-        if (!broadcastStr.isNullOrBlank()) {
-            val parsed = MediaEntry.parseBroadcastToNextEpoch(broadcastStr, now)
-            if (parsed != null) return parsed
-        }
-        if (startDate != null && startDate > 0L) {
-            var epoch = startDate
-            while (epoch <= now) {
-                epoch += 7L * 24 * 60 * 60 * 1000L
-            }
-            return epoch
-        }
-        return null
+    private val NON_WEEKLY_ANIME_FORMATS = setOf("OVA", "MOVIE", "SPECIAL", "MUSIC", "PV", "CM")
+
+    fun calculateNextAiringEpochFromBroadcast(broadcastStr: String?, startDate: Long? = null): Long? {
+        if (broadcastStr.isNullOrBlank()) return null
+        return MediaEntry.parseBroadcastToNextEpoch(broadcastStr, System.currentTimeMillis())
     }
 
-    fun calculateAiredEpisodes(startDate: Long?, totalEpisodes: Int?): Int? {
-        if (startDate == null || startDate <= 0L) return null
-        val now = System.currentTimeMillis()
-        if (now < startDate) return 0
-        val weeks = ((now - startDate) / (7L * 24 * 60 * 60 * 1000L)).toInt() + 1
-        return if (totalEpisodes != null && totalEpisodes > 0) minOf(weeks, totalEpisodes) else weeks
-    }
+    fun calculateAiredEpisodes(
+        startDate: Long?,
+        totalEpisodes: Int?,
+        hasSchedule: Boolean = false
+    ): Int? = MediaEntry.projectWeeklyAiredEpisodes(
+        startDate = startDate,
+        totalEpisodes = totalEpisodes,
+        hasSchedule = hasSchedule
+    )
 
     fun parseJikanData(dataObj: JsonObject, fallbackMalId: Long?): JikanMediaDetails {
         val malId = dataObj.get("mal_id")?.takeIf { !it.isJsonNull }?.asLong ?: fallbackMalId
@@ -1450,12 +1443,17 @@ object JikanApiClient {
                 mediaTypeStr?.equals("special", ignoreCase = true) == true ||
                 (totalEpisodes != null && totalEpisodes > 0)
 
-        val nextAiringEpoch = if (isAiring && isAnimeMedia) {
-            calculateNextAiringEpochFromBroadcast(broadcastTime, airedStartDate)
+        val upperType = mediaTypeStr?.trim()?.uppercase(Locale.ROOT)
+        val hasBroadcastSchedule = !broadcastTime.isNullOrBlank()
+        val isNonWeeklyFormat = upperType in NON_WEEKLY_ANIME_FORMATS ||
+            (upperType == "ONA" && !hasBroadcastSchedule)
+
+        val nextAiringEpoch = if (isAiring && isAnimeMedia && hasBroadcastSchedule) {
+            calculateNextAiringEpochFromBroadcast(broadcastTime)
         } else null
 
-        val airedEpisodes = if (isAiring && isAnimeMedia) {
-            calculateAiredEpisodes(airedStartDate, totalEpisodes)
+        val airedEpisodes = if (isAiring && isAnimeMedia && !isNonWeeklyFormat) {
+            calculateAiredEpisodes(airedStartDate, totalEpisodes, hasSchedule = hasBroadcastSchedule)
         } else null
 
         val ratingStr = dataObj.get("rating")?.takeIf { !it.isJsonNull }?.asString
@@ -1587,8 +1585,12 @@ object JikanApiClient {
         val isAnimeMedia = format?.equals("MANGA", ignoreCase = true) != true &&
                 format?.equals("NOVEL", ignoreCase = true) != true &&
                 format?.equals("ONE_SHOT", ignoreCase = true) != true
+        val isWeeklyBroadcastFormat = format.equals("TV", ignoreCase = true) ||
+            format.equals("TV_SHORT", ignoreCase = true)
         val airedEpisodes = nextEpisode?.let { (it - 1).coerceAtLeast(0) }
-            ?: if (isAiring == true && isAnimeMedia) calculateAiredEpisodes(airedStartDate, totalEpisodes) else null
+            ?: if (isAiring == true && isAnimeMedia && isWeeklyBroadcastFormat) {
+                calculateAiredEpisodes(airedStartDate, totalEpisodes, hasSchedule = false)
+            } else null
 
         val broadcastTime = nextAiringEpoch?.let { epoch ->
             try {

@@ -1048,12 +1048,17 @@ data class MediaEntry(
         return if (finishStr.isNotBlank()) "$startStr - $finishStr" else startStr
     }
 
-    fun getEffectiveAiredEpisodes(): Int {
-        if (isAiring && (mediaType == MediaType.ANIME || mediaType == MediaType.SHOW) && airedStartDate != null && airedStartDate > 0L) {
-            val now = System.currentTimeMillis()
-            if (now >= airedStartDate) {
-                val weeks = ((now - airedStartDate) / (7L * 24 * 60 * 60 * 1000L)).toInt() + 1
-                val calculated = if (totalEpisodes > 0) minOf(weeks, totalEpisodes) else weeks
+    @JvmOverloads
+    fun getEffectiveAiredEpisodes(now: Long = System.currentTimeMillis()): Int {
+        if (isAiring && (mediaType == MediaType.ANIME || mediaType == MediaType.SHOW)) {
+            val hasSchedule = (nextAiringEpoch != null && nextAiringEpoch > 0L) || !broadcastTime.isNullOrBlank()
+            val calculated = projectWeeklyAiredEpisodes(
+                startDate = airedStartDate,
+                totalEpisodes = totalEpisodes,
+                hasSchedule = hasSchedule,
+                now = now
+            )
+            if (calculated != null) {
                 return maxOf(airedEpisodes, calculated)
             }
         }
@@ -1076,7 +1081,7 @@ data class MediaEntry(
             if (nextAiringEpoch != null && nextAiringEpoch > 0L) {
                 var epoch = nextAiringEpoch
                 while (epoch <= now) {
-                    epoch += 7L * 24 * 60 * 60 * 1000L
+                    epoch += WEEKLY_INTERVAL_MS
                 }
                 return epoch
             }
@@ -1085,15 +1090,6 @@ data class MediaEntry(
             if (!broadcastTime.isNullOrBlank()) {
                 val parsed = parseBroadcastToNextEpoch(broadcastTime, now)
                 if (parsed != null) return parsed
-            }
-
-            // Fallback: project weekly from airedStartDate
-            if (airedStartDate != null && airedStartDate > 0L) {
-                var epoch = airedStartDate
-                while (epoch <= now) {
-                    epoch += 7L * 24 * 60 * 60 * 1000L
-                }
-                return epoch
             }
         }
 
@@ -1186,6 +1182,30 @@ data class MediaEntry(
         const val DEFAULT_ANIME_EPISODE_MINUTES = 24
         const val DEFAULT_SHOW_EPISODE_MINUTES = 45
         const val DEFAULT_MOVIE_MINUTES = 100
+        internal const val WEEKLY_INTERVAL_MS = 7L * 24 * 60 * 60 * 1000L
+        private const val UNSCHEDULED_STALL_BUFFER_WEEKS = 12
+
+        /**
+         * Estimates aired episode count on a weekly cadence from [startDate] when [totalEpisodes]
+         * is known (> 0). Without an explicit broadcast schedule ([hasSchedule]), stops projecting
+         * once elapsed weeks exceed `totalEpisodes + UNSCHEDULED_STALL_BUFFER_WEEKS` so irregular
+         * multi-year OVAs or stalled releases are not inflated or overridden.
+         */
+        internal fun projectWeeklyAiredEpisodes(
+            startDate: Long?,
+            totalEpisodes: Int?,
+            hasSchedule: Boolean,
+            now: Long = System.currentTimeMillis()
+        ): Int? {
+            if (startDate == null || startDate <= 0L) return null
+            if (totalEpisodes == null || totalEpisodes <= 0) return null
+            if (now < startDate) return 0
+            val weeks = ((now - startDate) / WEEKLY_INTERVAL_MS).toInt() + 1
+            if (!hasSchedule && weeks > totalEpisodes + UNSCHEDULED_STALL_BUFFER_WEEKS) {
+                return null
+            }
+            return minOf(weeks, totalEpisodes)
+        }
 
         private val LIGHT_NOVEL_MARKERS = setOf("light novel", "light novels", "ln")
         private val LIGHT_NOVEL_TYPE_TOKENS = LIGHT_NOVEL_MARKERS + setOf("light_novel", "novel")
