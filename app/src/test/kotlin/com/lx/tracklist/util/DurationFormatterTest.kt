@@ -20,6 +20,18 @@ class DurationFormatterTest {
     }
 
     @Test
+    fun `formatRuntimeSeconds formats seconds, minutes, and hours cleanly`() {
+        assertEquals("0m", DurationFormatter.formatRuntimeSeconds(0))
+        assertEquals("0m", DurationFormatter.formatRuntimeSeconds(null))
+        assertEquals("45s", DurationFormatter.formatRuntimeSeconds(45))
+        assertEquals("11m 11s", DurationFormatter.formatRuntimeSeconds(671))
+        assertEquals("12m", DurationFormatter.formatRuntimeSeconds(720))
+        assertEquals("1h", DurationFormatter.formatRuntimeSeconds(3600))
+        assertEquals("1h 5s", DurationFormatter.formatRuntimeSeconds(3605))
+        assertEquals("1h 15m 10s", DurationFormatter.formatRuntimeSeconds(4510))
+    }
+
+    @Test
     fun `formatPerEpisode and formatTrack match expected style`() {
         assertEquals("24 min/ep", DurationFormatter.formatPerEpisode(24))
         assertEquals("3:05", DurationFormatter.formatTrack(185))

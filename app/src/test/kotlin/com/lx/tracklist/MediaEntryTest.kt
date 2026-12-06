@@ -429,6 +429,43 @@ class MediaEntryTest {
     }
 
     @Test
+    fun testPlaybackPositionWithSeconds() {
+        val animeWithSeconds = MediaEntry(
+            title = "Anime With Seconds",
+            mediaType = MediaType.ANIME,
+            status = MediaStatus.WATCHING,
+            currentEpisodes = 1,
+            totalEpisodes = 2,
+            episodeLengthMinutes = 20,
+            currentTimeMinutes = 11,
+            currentTimeSeconds = 671
+        )
+        assertEquals(671, animeWithSeconds.getEffectiveCurrentTimeSeconds())
+        assertEquals(55, animeWithSeconds.getPlaybackProgressPercent())
+        assertEquals("11m 11s", animeWithSeconds.formatPlaybackTime())
+        assertEquals("Ep 1/2 (11m 11s)", animeWithSeconds.displayProgress)
+
+        val nextEp = animeWithSeconds.incrementProgress()
+        org.junit.Assert.assertNull(nextEp.currentTimeMinutes)
+        org.junit.Assert.assertNull(nextEp.currentTimeSeconds)
+
+        val subMinuteMovie = MediaEntry(
+            title = "Short Watch",
+            mediaType = MediaType.MOVIE,
+            status = MediaStatus.WATCHING,
+            durationMinutes = 100,
+            currentTimeMinutes = null,
+            currentTimeSeconds = 45
+        )
+        assertEquals(45, subMinuteMovie.getEffectiveCurrentTimeSeconds())
+        assertEquals("45s", subMinuteMovie.formatPlaybackTime())
+        assertEquals("45s / 1h 40m", subMinuteMovie.displayProgress)
+        assertEquals(0.75, subMinuteMovie.calculateSpentTimeMinutes(), 0.001)
+        assertEquals(99.25, subMinuteMovie.calculateRemainingTimeMinutes(), 0.001)
+        assertEquals(0.0075f, subMinuteMovie.progressFraction, 0.0001f)
+    }
+
+    @Test
     fun testMovieCurrentTimeProgress() {
         val movie = MediaEntry(
             title = "Inception",

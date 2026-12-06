@@ -88,6 +88,7 @@ data class MediaEntry(
     val seasonEpisodesJson: String? = null,
     val episodeLengthMinutes: Int? = null,
     val currentTimeMinutes: Int? = null,
+    val currentTimeSeconds: Int? = null,
     val isAiring: Boolean = false,
     val broadcastTime: String? = null,
     val nextAiringEpoch: Long? = null,
@@ -256,15 +257,26 @@ data class MediaEntry(
         }
     }
 
+    /**
+     * Returns the active intra-episode or movie watch position in seconds, preferring exact
+     * [currentTimeSeconds] and falling back to legacy [currentTimeMinutes].
+     */
+    fun getEffectiveCurrentTimeSeconds(): Int? {
+        val secs = currentTimeSeconds?.takeIf { it > 0 }
+        if (secs != null) return secs
+        val mins = currentTimeMinutes?.takeIf { it > 0 } ?: return null
+        return mins * 60
+    }
+
     fun getPlaybackProgressPercent(): Int? {
-        val current = currentTimeMinutes?.takeIf { it > 0 } ?: return null
-        val total = getEffectiveRuntimeMinutes() ?: return null
-        return ((current.toDouble() / total.toDouble()) * 100).toInt().coerceIn(0, 100)
+        val currentSec = getEffectiveCurrentTimeSeconds() ?: return null
+        val totalMin = getEffectiveRuntimeMinutes() ?: return null
+        return ((currentSec.toDouble() * 100.0) / (totalMin.toDouble() * 60.0)).toInt().coerceIn(0, 100)
     }
 
     fun formatPlaybackTime(): String? {
-        val current = currentTimeMinutes?.takeIf { it > 0 } ?: return null
-        return com.lx.tracklist.util.DurationFormatter.formatRuntime(current)
+        val currentSec = getEffectiveCurrentTimeSeconds() ?: return null
+        return com.lx.tracklist.util.DurationFormatter.formatRuntimeSeconds(currentSec)
     }
 
     private fun hasReadingUnitData(unit: TrackingUnit): Boolean = when (unit) {
@@ -345,7 +357,7 @@ data class MediaEntry(
             MediaType.MOVIE -> {
                 val dur = (durationMinutes ?: DEFAULT_MOVIE_MINUTES).toDouble().coerceAtLeast(1.0)
                 val totalViews = (if (isCompleted) 1 else 0) + rewatchCount
-                val watchedMin = if (isCompleted) 0.0 else (currentTimeMinutes ?: 0).toDouble().coerceIn(0.0, dur)
+                val watchedMin = if (isCompleted) 0.0 else ((getEffectiveCurrentTimeSeconds() ?: 0) / 60.0).coerceIn(0.0, dur)
                 (totalViews * dur) + watchedMin
             }
             MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> {
@@ -414,7 +426,7 @@ data class MediaEntry(
             }
             MediaType.MOVIE -> {
                 val dur = (durationMinutes ?: DEFAULT_MOVIE_MINUTES).toDouble().coerceAtLeast(1.0)
-                val watchedMin = (currentTimeMinutes ?: 0).toDouble().coerceIn(0.0, dur)
+                val watchedMin = ((getEffectiveCurrentTimeSeconds() ?: 0) / 60.0).coerceIn(0.0, dur)
                 (dur - watchedMin).coerceAtLeast(0.0)
             }
             MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> {
@@ -585,7 +597,7 @@ data class MediaEntry(
     val displayProgress: String
         get() = when (mediaType) {
             MediaType.ANIME, MediaType.SHOW -> {
-                val timeStr = if (currentTimeMinutes != null && currentTimeMinutes > 0) " (${formatPlaybackTime() ?: "${currentTimeMinutes}m"})" else ""
+                val timeStr = formatPlaybackTime()?.let { " ($it)" } ?: ""
                 if (hasSeasonEpisodeTracking()) {
                     val seasonTotal = getTotalEpisodesForSeason(currentSeasons)
                     val seasonTotalStr = if (seasonTotal > 0) "$seasonTotal" else "?"
@@ -660,9 +672,7 @@ data class MediaEntry(
                 val durStr = if (durationMinutes != null && durationMinutes > 0) {
                     com.lx.tracklist.util.DurationFormatter.formatRuntime(durationMinutes)
                 } else ""
-                val timeStr = if (currentTimeMinutes != null && currentTimeMinutes > 0) {
-                    formatPlaybackTime() ?: "${currentTimeMinutes}m"
-                } else ""
+                val timeStr = formatPlaybackTime().orEmpty()
                 val progressText = if (timeStr.isNotBlank() && durStr.isNotBlank()) {
                     "$timeStr / $durStr"
                 } else if (timeStr.isNotBlank()) {
@@ -714,8 +724,9 @@ data class MediaEntry(
             val denominator = if (overallTotal > 0) overallTotal else airedEpisodes
             if (denominator > 0) {
                 val epLen = episodeLengthMinutes ?: defaultEpisodeMinutes()
-                val intraEp = if (currentTimeMinutes != null && currentTimeMinutes > 0 && epLen > 0) {
-                    (currentTimeMinutes.toFloat() / epLen).coerceIn(0f, 0.99f)
+                val currentSec = getEffectiveCurrentTimeSeconds()
+                val intraEp = if (currentSec != null && epLen > 0) {
+                    (currentSec.toFloat() / (epLen.toFloat() * 60f)).coerceIn(0f, 0.99f)
                 } else 0f
                 val watched = getTotalWatchedEpisodes()
                 ((watched.toFloat() + intraEp) / denominator).coerceIn(0f, 1f)
@@ -733,9 +744,10 @@ data class MediaEntry(
             }
         }
         MediaType.MOVIE -> {
+            val currentSec = getEffectiveCurrentTimeSeconds()
             if (status == MediaStatus.COMPLETED) 1f
-            else if (durationMinutes != null && durationMinutes > 0 && currentTimeMinutes != null && currentTimeMinutes > 0) {
-                (currentTimeMinutes.toFloat() / durationMinutes.toFloat()).coerceIn(0f, 1f)
+            else if (durationMinutes != null && durationMinutes > 0 && currentSec != null) {
+                (currentSec.toFloat() / (durationMinutes.toFloat() * 60f)).coerceIn(0f, 1f)
             } else null
         }
         MediaType.GAME -> {
@@ -814,14 +826,15 @@ data class MediaEntry(
                         copy(
                             currentSeasons = nextSeason,
                             currentEpisodes = nextEp,
-                            currentTimeMinutes = null
+                            currentTimeMinutes = null,
+                            currentTimeSeconds = null
                         )
                     }
                 } else {
                     val nextEp = if (totalEpisodes > 0) (currentEpisodes + 1).coerceAtMost(totalEpisodes) else currentEpisodes + 1
                     val isDone = totalEpisodes > 0 && nextEp >= totalEpisodes
                     applyIncrementCompletion(isDone, now) {
-                        copy(currentEpisodes = nextEp, currentTimeMinutes = null)
+                        copy(currentEpisodes = nextEp, currentTimeMinutes = null, currentTimeSeconds = null)
                     }
                 }
             }
@@ -880,12 +893,14 @@ data class MediaEntry(
                         currentSeasons = prevSeason,
                         currentEpisodes = prevEp,
                         currentTimeMinutes = null,
+                        currentTimeSeconds = null,
                         updatedAt = now
                     )
                 } else {
                     copy(
                         currentEpisodes = (currentEpisodes - 1).coerceAtLeast(0),
                         currentTimeMinutes = null,
+                        currentTimeSeconds = null,
                         updatedAt = now
                     )
                 }

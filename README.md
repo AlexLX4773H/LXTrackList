@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.9.1-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-0.9.2-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -17,17 +17,15 @@
 
 ---
 
-## 🚀 What's New in v0.9.1
+## 🚀 What's New in v0.9.2
 
-v0.9.1 adds an **18+ Content** filter to the Library's Advanced Filters and fixes inflated aired-episode projections for ongoing unscheduled OVAs.
+v0.9.2 adds second-level precision to **Watch Position** tracking and eliminates bottom-scroll vertical jitter in the **User Profiles** sheet.
 
-- **🔞 Library 18+ Content Filter (`Any → Only → Exclude`)**:
-  - Added a tri-state **18+ Content** toggle under **Library → Advanced Filters → Extra Options** cycling through **Any**, **Only** (`+18+` badge), and **Exclude** (`-18+` badge), matching Discovery's 18+ classification across Anime, Manga, Manhwa, Light Novels, Books, Movies, TV Shows, and Video Games.
-  - Persists `isAdult` on `MediaEntry` with Room database migration (`v22 → v23`) and automatic SQL tag backfill (`Hentai`, `NSFW`, `Pornographic`, `Adults Only`, `Adult Only`, `R18`, `Rx`, `18+`, plus `Erotic` for Games) while avoiding false positives on `Ecchi` and `Adult Cast`.
-  - Propagates `isAdult` across remote API parsers, batch sync jobs, ID resolution, Search & Discover, importers/exporters (`JSON`, `CSV`, `MAL XML`, `Tachiyomi`), adds an **18+** chip in **Media Details**, and adds an **18+ Content** switch in **Add/Edit**.
-- **📺 Accurate Aired Counts for Ongoing Unscheduled OVAs**:
-  - Ongoing entries without a known episode count or weekly broadcast schedule (such as irregular OVAs) no longer project bogus weekly aired counts or fake weekday countdown banners from elapsed weeks since premiere.
-  - Manual edits to **Aired Episodes** are now preserved across metadata sync and refresh jobs, and legacy over-projected counts self-heal on refresh.
+- **⏱️ Exact Seconds in Watch Position (`m:ss` / `h:mm:ss`)**:
+  - **Add/Edit (`Current Watch Time`)** now preserves exact seconds instead of rounding or truncating timestamps down to whole minutes—supporting `m:ss` (`11:11`, `0:45`), `h:mm:ss` (`1:15:10`), unit expressions (`1h 15m 20s`, `45s`), and plain minutes (`15`), while keeping the fractional preset `Clear` button on a single line.
+  - Persists `currentTimeSeconds` on `MediaEntry` with Room database migration (`v23 → v24`) and automatic backfill from `currentTimeMinutes`, and surfaces exact playback times (e.g. `11m 11s`) across **Add/Edit**, **Media Details**, **Library cards**, progress bars, movie watch/remaining time calculations, rewatch snapshots, and `JSON`, `CSV`, and `Jellyfin` imports/exports.
+- **👥 Smooth User Profiles Sheet Scrolling**:
+  - Fixed vertical Y-axis vibration when scrolling the **User Profiles** bottom sheet to the bottom by skipping the half-expanded anchor, constraining sheet height with fixed window insets, and consuming leftover upward post-fling velocity so Material 3's bouncy settle animation does not oscillate vertically.
 
 ---
 
@@ -204,10 +202,10 @@ Tailor the app's visual identity to your liking:
 
 ### 🎬 Comprehensive Media Support
 Track each medium with metrics tailored to its natural progression:
-- **Anime**: Total and watched episodes, seasons, airing status (including NYA for upcoming titles), broadcast schedule, countdowns, and series types (TV, Movie, OVA, ONA, Special).
+- **Anime**: Total and watched episodes, seasons, intra-episode watch position (`m:ss` / `h:mm:ss`), airing status (including NYA for upcoming titles), broadcast schedule, countdowns, and series types (TV, Movie, OVA, ONA, Special).
 - **Manga & Manhwa**: Read chapters, volumes, or total pages. Flexible progress tracking adapts based on which metrics you choose to populate, with NYP status for future releases.
 - **Light Novels**: First-class support with dedicated AniList `NOVEL` GraphQL integration. Automatically maps to authoritative MyAnimeList manga IDs (`idMal`) to prevent mismatching with doujinshis or unrelated manga adaptations.
-- **Movies & Live-Action TV Shows**: Track standalone movies or full cinematic franchises, runtime in minutes, TV seasons, and current episode progress.
+- **Movies & Live-Action TV Shows**: Track standalone movies or full cinematic franchises, runtime in minutes, TV seasons, current episode progress, and exact watch position down to the second (`m:ss` / `h:mm:ss`).
 - **Books**: Track pages read, total chapters, volume progress, ISBN, and authors via Google Books and Open Library.
 - **Music**: Track songs with Artist attribution, Album & Track numbers, exact track duration (`m:ss`), listening dates, relisten counts, genres, and automatic sibling album tracks via Apple Music / iTunes, MusicBrainz, and Cover Art Archive.
 - **Video Games**: Track game completion percentage (0–100%) or custom progress milestones (Levels, Cities, Chapters, Missions, Hours, Quests) with full decimal precision support (e.g. `10.5` hours). Manage multi-platform libraries with distinct, themed vector icons (PC, PS, Xbox, Switch, Mobile, Retro), play dates, replay counts, and franchise series progression.
@@ -529,7 +527,7 @@ title,mediaType,status,score,currentEpisodes,totalEpisodes,currentChapters,total
 > - `album` / `series`, `track` / `track_number`, `musicAlbumId`
 > - `description` / `notes`, `user_comments`, `tags`, `coverUrl`
 > - `foreign_database_id` / `external_id`, `foreign_database_source` / `external_source` (e.g. `MAL`, `TMDB`)
-> - `runtime` / `duration` (minutes for Video; minutes/decimal or `m:ss` converted to seconds for `MUSIC`; use `hours` for `GAME` hours → minutes), `rewatch_count`, `is_rewatching`
+> - `runtime` / `duration` (minutes for Video; minutes/decimal or `m:ss` converted to seconds for `MUSIC`; use `hours` for `GAME` hours → minutes), `watchTime` / `watchTimeSeconds` (`currentTime`, `currentTimeMinutes`, `currentTimeSeconds` — plain minutes, `m:ss`, `h:mm:ss`, or seconds), `rewatch_count`, `is_rewatching`
 
 ### 2. Sample Input JSON (`.json`) for Load / Import
 

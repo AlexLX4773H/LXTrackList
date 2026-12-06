@@ -21,6 +21,25 @@ object DurationFormatter {
         }
     }
 
+    /**
+     * Formats playback position in seconds using compact runtime style: "45s", "11m 11s", "12m",
+     * "1h 15m 10s", or "2h" (omitting zero components).
+     */
+    fun formatRuntimeSeconds(seconds: Int?): String {
+        val total = (seconds ?: 0).coerceAtLeast(0)
+        if (total == 0) return "0m"
+        val h = total / 3600
+        val m = (total % 3600) / 60
+        val s = total % 60
+        return listOf(
+            h to "h",
+            m to "m",
+            s to "s"
+        )
+            .filter { (value, _) -> value > 0 }
+            .joinToString(" ") { (value, unit) -> "$value$unit" }
+    }
+
     /** Formats per-episode length consistently as "24 min/ep". */
     fun formatPerEpisode(minutes: Int): String = "${minutes.coerceAtLeast(0)} min/ep"
 

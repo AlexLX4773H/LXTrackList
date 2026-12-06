@@ -1086,13 +1086,14 @@ private fun DetailProgressCard(
                         style = MaterialTheme.typography.labelMedium,
                         color = LXTextSecondary.copy(alpha = 0.7f)
                     )
-                    if ((isVideo || isMovie) && entry.currentTimeMinutes != null && entry.currentTimeMinutes > 0) {
+                    val playbackStr = entry.formatPlaybackTime()
+                    if ((isVideo || isMovie) && playbackStr != null) {
                         Spacer(modifier = Modifier.height(3.dp))
                         val totalRuntime = entry.getEffectiveRuntimeMinutes()
                         val timeStr = if (totalRuntime != null && totalRuntime > 0) {
-                            "${entry.formatPlaybackTime() ?: "${entry.currentTimeMinutes}m"} / ${totalRuntime}m (${entry.getPlaybackProgressPercent()}%)"
+                            "$playbackStr / ${totalRuntime}m (${entry.getPlaybackProgressPercent()}%)"
                         } else {
-                            entry.formatPlaybackTime() ?: "${entry.currentTimeMinutes}m"
+                            playbackStr
                         }
                         Text(
                             text = "⏱️ Watched $timeStr",

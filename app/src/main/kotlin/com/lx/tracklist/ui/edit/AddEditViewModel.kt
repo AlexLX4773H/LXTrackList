@@ -114,7 +114,7 @@ data class AddEditUiState(
     val totalSeasons: Int = 1,
     val seasonEpisodes: List<Int> = emptyList(),
     val episodeLengthMinutes: Int? = null,
-    val currentTimeMinutes: Int? = null,
+    val currentTimeSeconds: Int? = null,
     val isAiring: Boolean = false,
 
     // Read fields
@@ -265,7 +265,7 @@ class AddEditViewModel(
                             totalSeasons = entry.totalSeasons,
                             seasonEpisodes = if (entry.mediaType == MediaType.SHOW) entry.getSeasonEpisodes() else emptyList(),
                             episodeLengthMinutes = entry.episodeLengthMinutes,
-                            currentTimeMinutes = entry.currentTimeMinutes,
+                            currentTimeSeconds = entry.getEffectiveCurrentTimeSeconds(),
                             isAiring = entry.isAiring,
                             trackingUnit = TrackingUnit.sanitizeForMediaType(entry.trackingUnit, entry.mediaType),
                             currentVolumes = entry.currentVolumes,
@@ -435,7 +435,7 @@ class AddEditViewModel(
         )
     }
     fun updateEpisodeLengthMinutes(value: Int?) = _uiState.update { it.copy(episodeLengthMinutes = value) }
-    fun updateCurrentTimeMinutes(value: Int?) = _uiState.update { it.copy(currentTimeMinutes = value) }
+    fun updateCurrentTimeSeconds(value: Int?) = _uiState.update { it.copy(currentTimeSeconds = value?.takeIf { sec -> sec > 0 }) }
     fun updateIsAiring(value: Boolean) = _uiState.update { it.copy(isAiring = value) }
 
     fun updateTrackingUnit(value: TrackingUnit) = _uiState.update {
@@ -1144,7 +1144,7 @@ data class FieldParseResult<T>(
 object AddEditInputParsers {
 
     private val DURATION_WORDS_REGEX = Regex(
-        """^\s*(?:(\d+)\s*(?:h|hr|hrs|hour|hours)\b)?\s*(?:(\d+)\s*(?:m|min|mins|minute|minutes)\b)?\s*$"""
+        """^\s*(?:(\d+)\s*(?:h|hr|hrs|hour|hours)\b)?\s*(?:(\d+)\s*(?:m|min|mins|minute|minutes)\b)?\s*(?:(\d+)\s*(?:s|sec|secs|second|seconds)\b)?\s*$"""
     )
 
     fun parseMusicDurationSeconds(input: String): FieldParseResult<Int?> {
@@ -1179,7 +1179,12 @@ object AddEditInputParsers {
         return if (seconds != null && seconds > 0) MediaEntry.formatMusicDuration(seconds) else ""
     }
 
-    fun parsePlaybackTimeMinutes(input: String): FieldParseResult<Int?> {
+    /**
+     * Parses watch position input into exact total seconds (`null` when blank or zero).
+     * Accepts plain minutes (`15`), `m:ss` (`11:11`, `0:45`), `h:mm:ss` (`1:15:10`),
+     * or unit tokens (`1h 15m 20s`, `45s`).
+     */
+    fun parsePlaybackTimeSeconds(input: String): FieldParseResult<Int?> {
         val clean = input.trim().lowercase(Locale.US)
         if (clean.isEmpty()) return FieldParseResult(null, null)
 
@@ -1187,59 +1192,97 @@ object AddEditInputParsers {
             val parts = clean.split(':')
             return when (parts.size) {
                 2 -> {
-                    val m = parts[0].trim().toIntOrNull()
-                    val s = parts[1].trim().toIntOrNull()
-                    if (m == null || s == null || m < 0) {
-                        FieldParseResult(null, "Use minutes, mm:ss (e.g. 12:30), or 1h 15m")
-                    } else if (s !in 0..59) {
+                    val m = parts[0].trim().toLongOrNull()
+                    val s = parts[1].trim().toLongOrNull()
+                    if (m == null || s == null || m < 0L) {
+                        FieldParseResult(null, "Use minutes, m:ss (e.g. 12:30), or 1h 15m 20s")
+                    } else if (s !in 0L..59L) {
                         FieldParseResult(null, "Seconds must be between 0 and 59")
                     } else {
-                        val total = m + if (s >= 30) 1 else 0
-                        FieldParseResult(total.takeIf { it > 0 }, null)
+                        val total = m * 60L + s
+                        if (total > Int.MAX_VALUE) {
+                            FieldParseResult(null, "Watch position is too large")
+                        } else {
+                            FieldParseResult(total.toInt().takeIf { it > 0 }, null)
+                        }
                     }
                 }
                 3 -> {
-                    val h = parts[0].trim().toIntOrNull()
-                    val m = parts[1].trim().toIntOrNull()
-                    val s = parts[2].trim().toIntOrNull()
-                    if (h == null || m == null || s == null || h < 0) {
-                        FieldParseResult(null, "Use minutes, hh:mm:ss, or 1h 15m")
-                    } else if (m !in 0..59 || s !in 0..59) {
+                    val h = parts[0].trim().toLongOrNull()
+                    val m = parts[1].trim().toLongOrNull()
+                    val s = parts[2].trim().toLongOrNull()
+                    if (h == null || m == null || s == null || h < 0L) {
+                        FieldParseResult(null, "Use minutes, h:mm:ss, or 1h 15m 20s")
+                    } else if (m !in 0L..59L || s !in 0L..59L) {
                         FieldParseResult(null, "Minutes and seconds must be 0–59")
                     } else {
-                        val total = h * 60 + m + if (s >= 30) 1 else 0
-                        FieldParseResult(total.takeIf { it > 0 }, null)
+                        val total = h * 3600L + m * 60L + s
+                        if (total > Int.MAX_VALUE) {
+                            FieldParseResult(null, "Watch position is too large")
+                        } else {
+                            FieldParseResult(total.toInt().takeIf { it > 0 }, null)
+                        }
                     }
                 }
-                else -> FieldParseResult(null, "Use minutes (15), mm:ss (12:30), or 1h 15m")
+                else -> FieldParseResult(null, "Use minutes (15), m:ss (12:30), or 1h 15m 20s")
             }
         }
 
         val wordsMatch = DURATION_WORDS_REGEX.matchEntire(clean)
-        if (wordsMatch != null && (wordsMatch.groupValues[1].isNotEmpty() || wordsMatch.groupValues[2].isNotEmpty())) {
-            val h = wordsMatch.groupValues[1].takeIf { it.isNotEmpty() }?.toIntOrNull()
-            val m = wordsMatch.groupValues[2].takeIf { it.isNotEmpty() }?.toIntOrNull()
-            if ((wordsMatch.groupValues[1].isNotEmpty() && h == null) ||
-                (wordsMatch.groupValues[2].isNotEmpty() && m == null)
+        if (wordsMatch != null && (
+                wordsMatch.groupValues[1].isNotEmpty() ||
+                    wordsMatch.groupValues[2].isNotEmpty() ||
+                    wordsMatch.groupValues[3].isNotEmpty()
+                )
+        ) {
+            val rawH = wordsMatch.groupValues[1]
+            val rawM = wordsMatch.groupValues[2]
+            val rawS = wordsMatch.groupValues[3]
+            val h = rawH.takeIf { it.isNotEmpty() }?.toLongOrNull()
+            val m = rawM.takeIf { it.isNotEmpty() }?.toLongOrNull()
+            val s = rawS.takeIf { it.isNotEmpty() }?.toLongOrNull()
+            if ((rawH.isNotEmpty() && h == null) ||
+                (rawM.isNotEmpty() && m == null) ||
+                (rawS.isNotEmpty() && s == null)
             ) {
-                return FieldParseResult(null, "Use minutes (15), mm:ss (12:30), or 1h 15m")
+                return FieldParseResult(null, "Use minutes (15), m:ss (12:30), or 1h 15m 20s")
             }
-            if (h != null && m != null && m !in 0..59) {
+            if (h != null && m != null && m !in 0L..59L) {
                 return FieldParseResult(null, "Minutes must be 0–59 when hours are included")
             }
-            val total = (h ?: 0) * 60 + (m ?: 0)
-            return FieldParseResult(total.takeIf { it > 0 }, null)
+            if ((h != null || m != null) && s != null && s !in 0L..59L) {
+                return FieldParseResult(null, "Seconds must be between 0 and 59")
+            }
+            val total = (h ?: 0L) * 3600L + (m ?: 0L) * 60L + (s ?: 0L)
+            if (total > Int.MAX_VALUE) {
+                return FieldParseResult(null, "Watch position is too large")
+            }
+            return FieldParseResult(total.toInt().takeIf { it > 0 }, null)
         }
 
-        val direct = clean.toIntOrNull()
-        if (direct == null || direct < 0) {
-            return FieldParseResult(null, "Use minutes (15), mm:ss (12:30), or 1h 15m")
+        val direct = clean.toLongOrNull()
+        if (direct == null || direct < 0L) {
+            return FieldParseResult(null, "Use minutes (15), m:ss (12:30), or 1h 15m 20s")
         }
-        return FieldParseResult(direct.takeIf { it > 0 }, null)
+        val total = direct * 60L
+        if (total > Int.MAX_VALUE) {
+            return FieldParseResult(null, "Watch position is too large")
+        }
+        return FieldParseResult(total.toInt().takeIf { it > 0 }, null)
     }
 
-    fun formatPlaybackMinutes(minutes: Int?): String {
-        return if (minutes != null && minutes > 0) minutes.toString() else ""
+    /** Formats watch position in seconds cleanly for editing: whole minutes as `"15"`, with seconds as `"11:11"` or `"1:15:10"`. */
+    fun formatPlaybackSeconds(seconds: Int?): String {
+        if (seconds == null || seconds <= 0) return ""
+        val h = seconds / 3600
+        val rem = seconds % 3600
+        val m = rem / 60
+        val s = rem % 60
+        return when {
+            s == 0 -> (seconds / 60).toString()
+            h > 0 -> "$h:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}"
+            else -> "${seconds / 60}:${s.toString().padStart(2, '0')}"
+        }
     }
 
     fun parseGameHoursToMinutes(input: String): FieldParseResult<Int?> {
@@ -1339,7 +1382,7 @@ fun applyCategorySwitch(
         trackingUnit = defaultTrackingUnitFor(targetMediaType),
         durationMinutes = nextDurationMinutes,
         episodeLengthMinutes = if (keepWatchFields) current.episodeLengthMinutes else null,
-        currentTimeMinutes = if (keepPlaybackTime) current.currentTimeMinutes else null,
+        currentTimeSeconds = if (keepPlaybackTime) current.currentTimeSeconds else null,
         seasonNumber = if (targetMediaType == MediaType.SHOW) current.seasonNumber else 1,
         currentSeasons = if (targetMediaType == MediaType.SHOW) current.currentSeasons else 1,
         totalSeasons = if (targetMediaType == MediaType.SHOW) current.totalSeasons else 1,
@@ -1411,7 +1454,7 @@ fun describeCategorySwitchChanges(
     if (oldType == MediaType.SHOW && (current.seasonEpisodes.isNotEmpty() || current.totalSeasons > 1 || current.currentSeasons > 1)) {
         add("Season breakdown will reset")
     }
-    if ((current.currentTimeMinutes ?: 0) > 0 && targetMediaType !in listOf(MediaType.ANIME, MediaType.SHOW, MediaType.MOVIE)) {
+    if ((current.currentTimeSeconds ?: 0) > 0 && targetMediaType !in listOf(MediaType.ANIME, MediaType.SHOW, MediaType.MOVIE)) {
         add("Playback position will clear")
     }
 }
@@ -1460,11 +1503,12 @@ fun applyEdits(
     val tagsVal = s.tags.trim().ifBlank { null }
     val curSeasons = s.currentSeasons.coerceAtLeast(1)
     val totSeasons = s.totalSeasons.coerceAtLeast(1)
-    val curTime = if (s.mediaType == MediaType.ANIME || s.mediaType == MediaType.SHOW || s.mediaType == MediaType.MOVIE) {
-        s.currentTimeMinutes
+    val curTimeSeconds = if (s.mediaType == MediaType.ANIME || s.mediaType == MediaType.SHOW || s.mediaType == MediaType.MOVIE) {
+        s.currentTimeSeconds?.takeIf { it > 0 }
     } else {
         null
     }
+    val curTime = curTimeSeconds?.let { (it / 60).takeIf { mins -> mins > 0 } }
     val movSeriesName = s.movieSeriesName.trim().ifBlank { null }
     val creatorVal = s.creator.trim().ifBlank { null }
     val albumId = s.musicAlbumId?.trim()?.ifBlank { null }
@@ -1512,6 +1556,7 @@ fun applyEdits(
         seasonEpisodesJson = effectiveSeasonEpisodesJson,
         episodeLengthMinutes = s.episodeLengthMinutes,
         currentTimeMinutes = curTime,
+        currentTimeSeconds = curTimeSeconds,
         isAiring = resolvedIsAiring,
         trackingUnit = effectiveTrackingUnit,
         currentVolumes = s.currentVolumes,
@@ -1570,6 +1615,7 @@ fun applyEdits(
         seasonEpisodesJson = effectiveSeasonEpisodesJson,
         episodeLengthMinutes = s.episodeLengthMinutes,
         currentTimeMinutes = curTime,
+        currentTimeSeconds = curTimeSeconds,
         isAiring = resolvedIsAiring,
         trackingUnit = effectiveTrackingUnit,
         currentVolumes = s.currentVolumes,

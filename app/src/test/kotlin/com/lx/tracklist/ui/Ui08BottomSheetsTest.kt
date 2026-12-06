@@ -1,5 +1,9 @@
 package com.lx.tracklist.ui
 
+import androidx.compose.ui.unit.Velocity
+import com.lx.tracklist.ui.components.bottomSheetUpwardFlingBlocker
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -30,5 +34,20 @@ class Ui08BottomSheetsTest {
 
         assertTrue(readUi("search/GameDiscoveryContent.kt").contains(".clip(cardShape)"))
         assertTrue(readUi("search/MusicDiscoveryContent.kt").contains(".clip(cardShape)"))
+    }
+
+    @Test
+    fun `user switcher sheet guards bottom scroll with upward fling blocker and fixed insets`() = runBlocking {
+        val blocker = bottomSheetUpwardFlingBlocker()
+        assertEquals(Velocity(0f, -2400f), blocker.onPostFling(Velocity.Zero, Velocity(120f, -2400f)))
+        assertEquals(Velocity.Zero, blocker.onPostFling(Velocity.Zero, Velocity(0f, 1800f)))
+        assertEquals(Velocity.Zero, blocker.onPostFling(Velocity.Zero, Velocity.Zero))
+
+        val switcher = readUi("components/UserSwitcherSheet.kt")
+        assertTrue(switcher.contains("skipPartiallyExpanded = true"))
+        assertTrue(switcher.contains("contentWindowInsets = { WindowInsets(0, 0, 0, 0) }"))
+        assertTrue(switcher.contains(".nestedScroll(nestedScrollConnection)"))
+        assertTrue(switcher.contains(".heightIn(max = maxSheetHeight)"))
+        assertTrue(switcher.contains(".navigationBarsPadding()"))
     }
 }

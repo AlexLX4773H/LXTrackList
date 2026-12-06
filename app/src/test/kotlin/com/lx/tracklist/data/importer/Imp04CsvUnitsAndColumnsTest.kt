@@ -95,4 +95,23 @@ class Imp04CsvUnitsAndColumnsTest {
         assertEquals(5, show.currentEpisodes)
         assertEquals(2, show.totalSeasons)
     }
+
+    @Test
+    fun `CSV watch position parses mm ss and watchTimeSeconds without truncating seconds`() {
+        val csv = """
+            title,mediaType,status,watchTime,watchTimeSeconds
+            "Frieren",ANIME,WATCHING,11:11,
+            "Inception",MOVIE,WATCHING,,45
+            "Short",MOVIE,WATCHING,15,
+        """.trimIndent()
+
+        val entries = CsvImporter.parse(ByteArrayInputStream(csv.toByteArray(Charsets.UTF_8)))
+        assertEquals(3, entries.size)
+        assertEquals(671, entries[0].currentTimeSeconds)
+        assertEquals(11, entries[0].currentTimeMinutes)
+        assertEquals(45, entries[1].currentTimeSeconds)
+        assertNull(entries[1].currentTimeMinutes)
+        assertEquals(900, entries[2].currentTimeSeconds)
+        assertEquals(15, entries[2].currentTimeMinutes)
+    }
 }

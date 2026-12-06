@@ -793,9 +793,9 @@ fun AddEditScreen(
                             )
 
                             CurrentPlaybackTimeSection(
-                                currentTimeMinutes = state.currentTimeMinutes,
+                                currentTimeSeconds = state.currentTimeSeconds,
                                 runtimeMinutes = state.episodeLengthMinutes,
-                                onUpdateTime = { viewModel.updateCurrentTimeMinutes(it) },
+                                onUpdateTime = { viewModel.updateCurrentTimeSeconds(it) },
                                 pendingCommits = pendingFieldCommits
                             )
 
@@ -1026,9 +1026,9 @@ fun AddEditScreen(
                             )
 
                             CurrentPlaybackTimeSection(
-                                currentTimeMinutes = state.currentTimeMinutes,
+                                currentTimeSeconds = state.currentTimeSeconds,
                                 runtimeMinutes = state.runtimeMinutes,
-                                onUpdateTime = { viewModel.updateCurrentTimeMinutes(it) },
+                                onUpdateTime = { viewModel.updateCurrentTimeSeconds(it) },
                                 pendingCommits = pendingFieldCommits
                             )
                         }
@@ -3941,7 +3941,7 @@ private fun <T> rememberEditableParsedField(
 
 @Composable
 private fun CurrentPlaybackTimeSection(
-    currentTimeMinutes: Int?,
+    currentTimeSeconds: Int?,
     runtimeMinutes: Int?,
     onUpdateTime: (Int?) -> Unit,
     pendingCommits: MutableMap<String, () -> Boolean> = remember { LinkedHashMap() }
@@ -3949,9 +3949,9 @@ private fun CurrentPlaybackTimeSection(
     val focusManager = LocalFocusManager.current
     val playbackField = rememberEditableParsedField(
         fieldKey = "playback_time",
-        externalValue = currentTimeMinutes,
-        formatExternal = AddEditInputParsers::formatPlaybackMinutes,
-        parse = AddEditInputParsers::parsePlaybackTimeMinutes,
+        externalValue = currentTimeSeconds,
+        formatExternal = AddEditInputParsers::formatPlaybackSeconds,
+        parse = AddEditInputParsers::parsePlaybackTimeSeconds,
         onCommit = onUpdateTime,
         pendingCommits = pendingCommits
     )
@@ -3975,10 +3975,10 @@ private fun CurrentPlaybackTimeSection(
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                 color = LXTextPrimary
             )
-            if (currentTimeMinutes != null && currentTimeMinutes > 0) {
-                val formatted = com.lx.tracklist.util.DurationFormatter.formatRuntime(currentTimeMinutes)
+            if (currentTimeSeconds != null && currentTimeSeconds > 0) {
+                val formatted = com.lx.tracklist.util.DurationFormatter.formatRuntimeSeconds(currentTimeSeconds)
                 val pctStr = if (runtimeMinutes != null && runtimeMinutes > 0) {
-                    val pct = ((currentTimeMinutes.toDouble() / runtimeMinutes.toDouble()) * 100).toInt().coerceIn(0, 100)
+                    val pct = ((currentTimeSeconds.toDouble() * 100.0) / (runtimeMinutes.toDouble() * 60.0)).toInt().coerceIn(0, 100)
                     " • $pct%"
                 } else ""
                 Text(
@@ -3993,7 +3993,7 @@ private fun CurrentPlaybackTimeSection(
             value = playbackField.text(),
             onValueChange = playbackField.onValueChange,
             label = { Text("Watch Position (min or m:ss)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            placeholder = { Text("e.g. 15 or 12:30 or 1h 15m") },
+            placeholder = { Text("e.g. 15 or 12:30 or 1h 15m 20s") },
             isError = playbackError != null,
             supportingText = playbackError?.let { err -> { Text(err, color = LXErrorRed) } },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -4020,7 +4020,9 @@ private fun CurrentPlaybackTimeSection(
 
             CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -4029,7 +4031,8 @@ private fun CurrentPlaybackTimeSection(
                         "1/2 (${q2}m)" to q2,
                         "3/4 (${q3}m)" to q3
                     ).forEach { (label, minVal) ->
-                        val isSelected = currentTimeMinutes == minVal
+                        val secVal = minVal * 60
+                        val isSelected = currentTimeSeconds == secVal
                         FilterChip(
                             selected = isSelected,
                             onClick = {
@@ -4038,11 +4041,11 @@ private fun CurrentPlaybackTimeSection(
                                     onUpdateTime(null)
                                 } else {
                                     playbackField.setTextAndClearError(minVal.toString())
-                                    onUpdateTime(minVal)
+                                    onUpdateTime(secVal)
                                 }
                                 focusManager.clearFocus()
                             },
-                            label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                            label = { Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) },
                             modifier = Modifier.height(28.dp),
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = LXPrimaryGreen,
@@ -4053,17 +4056,17 @@ private fun CurrentPlaybackTimeSection(
                         )
                     }
 
-                    if (currentTimeMinutes != null && currentTimeMinutes > 0) {
+                    if (currentTimeSeconds != null && currentTimeSeconds > 0) {
                         TextButton(
                             onClick = {
                                 playbackField.setTextAndClearError("")
                                 onUpdateTime(null)
                                 focusManager.clearFocus()
                             },
-                            contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
                             modifier = Modifier.height(28.dp)
                         ) {
-                            Text("Clear", color = LXErrorRed, style = MaterialTheme.typography.labelMedium)
+                            Text("Clear", color = LXErrorRed, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                         }
                     }
                 }

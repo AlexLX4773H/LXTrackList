@@ -1098,7 +1098,9 @@ class MediaRepository(
             rewatchCount = if (isAuthoritativeMal) imported.rewatchCount else if (imported.rewatchCount > 0) imported.rewatchCount else existing.rewatchCount,
             isRewatching = if (isAuthoritativeMal) imported.isRewatching else (imported.isRewatching || existing.isRewatching),
             episodeLengthMinutes = existing.episodeLengthMinutes ?: imported.episodeLengthMinutes,
-            currentTimeMinutes = imported.currentTimeMinutes ?: existing.currentTimeMinutes,
+            currentTimeMinutes = imported.getEffectiveCurrentTimeSeconds()?.let { (it / 60).takeIf { mins -> mins > 0 } }
+                ?: existing.currentTimeMinutes,
+            currentTimeSeconds = imported.getEffectiveCurrentTimeSeconds() ?: existing.getEffectiveCurrentTimeSeconds(),
             durationMinutes = existing.durationMinutes ?: imported.durationMinutes,
             seasonNumber = maxOf(existing.seasonNumber, imported.seasonNumber),
             currentSeasons = maxOf(existing.currentSeasons, imported.currentSeasons),

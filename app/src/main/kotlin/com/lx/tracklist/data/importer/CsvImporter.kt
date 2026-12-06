@@ -193,6 +193,7 @@ object CsvImporter {
         val isRewatchingIdx = findHeaderIndex(normalizedHeaders, "isrewatching", "rewatching", "isrereading", "rereading")
         val episodeLengthIdx = findHeaderIndex(normalizedHeaders, "episodelength", "episodelengthminutes", "runtime", "duration", "durationminutes")
         val currentTimeIdx = findHeaderIndex(normalizedHeaders, "currenttime", "currenttimeminutes", "watchtime", "watchtimeminutes")
+        val currentTimeSecondsIdx = findHeaderIndex(normalizedHeaders, "currenttimeseconds", "watchtimeseconds")
         val creatorIdx = findHeaderIndex(normalizedHeaders, "creator", "artist", "author", "studio", "developer", "director")
         val albumIdx = findHeaderIndex(normalizedHeaders, "album", "albumname", "series", "franchise")
         val trackNumberIdx = findHeaderIndex(normalizedHeaders, "tracknumber", "track", "trackno", "seriesnumber")
@@ -309,7 +310,17 @@ object CsvImporter {
                 else -> null
             }
 
-            val parsedCurrentTime = if (currentTimeIdx in cols.indices) cols[currentTimeIdx].toIntOrNull()?.takeIf { it > 0 } else null
+            val parsedCurrentTimeSeconds = (if (currentTimeSecondsIdx in cols.indices) {
+                cols[currentTimeSecondsIdx].trim().toIntOrNull()?.takeIf { it > 0 }
+            } else null) ?: if (currentTimeIdx in cols.indices) {
+                val rawWatch = cols[currentTimeIdx].trim()
+                if (rawWatch.contains(':')) {
+                    parseMusicDurationToSeconds(rawWatch)
+                } else {
+                    rawWatch.toIntOrNull()?.takeIf { it > 0 }?.let { it * 60 }
+                }
+            } else null
+            val parsedCurrentTime = parsedCurrentTimeSeconds?.let { (it / 60).takeIf { mins -> mins > 0 } }
             val creator = if (creatorIdx in cols.indices) cols[creatorIdx].trim().takeIf { it.isNotBlank() } else null
             val albumName = if (albumIdx in cols.indices) cols[albumIdx].trim().takeIf { it.isNotBlank() } else null
             val trackNumber = if (trackNumberIdx in cols.indices) cols[trackNumberIdx].toIntOrNull() else null
@@ -371,6 +382,7 @@ object CsvImporter {
                     isRewatching = isRewatching,
                     episodeLengthMinutes = resolvedEpisodeLengthMinutes,
                     currentTimeMinutes = parsedCurrentTime,
+                    currentTimeSeconds = parsedCurrentTimeSeconds,
                     durationMinutes = resolvedDurationMinutes,
                     creator = creator,
                     movieSeriesName = albumName,

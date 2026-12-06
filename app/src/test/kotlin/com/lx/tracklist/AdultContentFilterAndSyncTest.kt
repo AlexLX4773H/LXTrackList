@@ -313,4 +313,31 @@ class AdultContentFilterAndSyncTest {
         assertTrue(statements.any { it.contains("index_media_entries_isAdult") })
         assertTrue(statements.any { it.contains("SET isAdult = 1") && it.contains("%,hentai,%") && it.contains("%,erotic,%") })
     }
+
+    @Test
+    fun `database migration 23 to 24 adds currentTimeSeconds and backfills from currentTimeMinutes`() {
+        val migration = LXTrackListDatabase.MIGRATION_23_24
+        assertEquals(23, migration.startVersion)
+        assertEquals(24, migration.endVersion)
+
+        val statements = mutableListOf<String>()
+        val dbProxy = Proxy.newProxyInstance(
+            SupportSQLiteDatabase::class.java.classLoader,
+            arrayOf(SupportSQLiteDatabase::class.java)
+        ) { _, method, args ->
+            if (method.name == "execSQL" && args != null && args.isNotEmpty() && args[0] is String) {
+                statements.add(args[0] as String)
+            }
+            when (method.returnType) {
+                Boolean::class.javaPrimitiveType -> false
+                Int::class.javaPrimitiveType -> 0
+                Long::class.javaPrimitiveType -> 0L
+                else -> null
+            }
+        } as SupportSQLiteDatabase
+
+        migration.migrate(dbProxy)
+        assertTrue(statements.any { it.contains("ADD COLUMN currentTimeSeconds INTEGER DEFAULT NULL") })
+        assertTrue(statements.any { it.contains("SET currentTimeSeconds = currentTimeMinutes * 60") })
+    }
 }

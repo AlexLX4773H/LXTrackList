@@ -94,6 +94,7 @@ data class MediaEntryImportDto(
     val seasonEpisodesJson: String? = null,
     val episodeLengthMinutes: Int? = null,
     val currentTimeMinutes: Int? = null,
+    val currentTimeSeconds: Int? = null,
     val isAiring: Boolean? = null,
     val broadcastTime: String? = null,
     val nextAiringEpoch: Long? = null,
@@ -158,6 +159,10 @@ data class MediaEntryImportDto(
 
         val cleanExternalId = externalId?.trim()?.takeIf { it.isNotEmpty() }
         val canonicalSource = ExternalSources.canonical(externalSource, cleanExternalId)
+        val resolvedCurrentTimeSeconds = currentTimeSeconds?.takeIf { it > 0 }
+            ?: currentTimeMinutes?.takeIf { it > 0 }?.let { it * 60 }
+        val resolvedCurrentTimeMinutes = currentTimeMinutes?.takeIf { it > 0 }
+            ?: resolvedCurrentTimeSeconds?.let { (it / 60).takeIf { mins -> mins > 0 } }
 
         return MediaEntry(
             id = id ?: 0L,
@@ -196,7 +201,8 @@ data class MediaEntryImportDto(
             totalSeasons = totalSeasons ?: 1,
             seasonEpisodesJson = seasonEpisodesJson,
             episodeLengthMinutes = episodeLengthMinutes,
-            currentTimeMinutes = currentTimeMinutes,
+            currentTimeMinutes = resolvedCurrentTimeMinutes,
+            currentTimeSeconds = resolvedCurrentTimeSeconds,
             isAiring = isAiring ?: false,
             broadcastTime = broadcastTime,
             nextAiringEpoch = nextAiringEpoch,

@@ -91,12 +91,14 @@ object JellyfinEntryBuilder {
         val ud = userData[item.id]
         val status = statusOf(ud)
         val tmdbId = backup.providers[item.id]?.get("Tmdb")
+        val posSecs = if (status == MediaStatus.WATCHING) positionSeconds(ud) else null
         return base(item, MediaType.MOVIE, status, nowMillis, lastActivity = ud?.lastPlayedDate).copy(
             isFavorite = ud?.isFavorite == true,
             externalId = tmdbId,
             externalSource = tmdbId?.let { ExternalSources.TMDB },
             durationMinutes = item.runTimeTicks?.let { roundDiv(it, TICKS_PER_MINUTE) }?.takeIf { it > 0 },
-            currentTimeMinutes = if (status == MediaStatus.WATCHING) positionMinutes(ud) else null,
+            currentTimeMinutes = posSecs?.let { (it / 60).takeIf { mins -> mins > 0 } },
+            currentTimeSeconds = posSecs,
             finishDate = if (status == MediaStatus.COMPLETED) ud?.lastPlayedDate else null,
             creator = item.studios.firstOrNull()
         )
@@ -150,12 +152,14 @@ object JellyfinEntryBuilder {
         val lastActivity = (episodes.mapNotNull { userData[it.id]?.lastPlayedDate } + listOfNotNull(seriesUd?.lastPlayedDate))
             .maxOrNull()
 
+        val posSecs = furthest?.takeIf { started(it) }?.let { positionSeconds(userData[it.id]) }
         var entry = base(series, type, status, nowMillis, lastActivity).copy(
             isFavorite = seriesUd?.isFavorite == true,
             totalEpisodes = regular.size,
             isAiring = isAiring,
             episodeLengthMinutes = series.runTimeTicks?.let { roundDiv(it, TICKS_PER_MINUTE) }?.takeIf { it > 0 },
-            currentTimeMinutes = furthest?.takeIf { started(it) }?.let { positionMinutes(userData[it.id]) },
+            currentTimeMinutes = posSecs?.let { (it / 60).takeIf { mins -> mins > 0 } },
+            currentTimeSeconds = posSecs,
             startDate = playedDates.minOrNull(),
             finishDate = if (completed) playedDates.maxOrNull() ?: seriesUd?.lastPlayedDate else null,
             creator = series.studios.firstOrNull()
@@ -221,8 +225,8 @@ object JellyfinEntryBuilder {
         else -> MediaStatus.PLAN_TO_WATCH
     }
 
-    private fun positionMinutes(ud: JellyfinUserData?): Int? =
-        ud?.playbackPositionTicks?.takeIf { it > 0L }?.let { roundDiv(it, TICKS_PER_MINUTE) }?.takeIf { it > 0 }
+    private fun positionSeconds(ud: JellyfinUserData?): Int? =
+        ud?.playbackPositionTicks?.takeIf { it > 0L }?.let { roundDiv(it, TICKS_PER_SECOND) }?.takeIf { it > 0 }
 
     private fun roundDiv(value: Long, divisor: Long): Int = ((value + divisor / 2) / divisor).toInt()
 }

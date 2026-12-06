@@ -149,26 +149,62 @@ class AddEditViewModelTest {
     }
 
     @Test
-    fun `BUG-16 playback parser handles plain minutes mm ss and 1h 15m accurately`() {
-        val hoursAndMins = AddEditInputParsers.parsePlaybackTimeMinutes("1h 15m")
-        assertTrue(hoursAndMins.isValid)
-        assertEquals(75, hoursAndMins.value)
+    fun `BUG-16 playback parser preserves seconds across mm ss, hh mm ss, duration words, and plain minutes`() {
+        val plainMins = AddEditInputParsers.parsePlaybackTimeSeconds("15")
+        assertTrue(plainMins.isValid)
+        assertEquals(900, plainMins.value)
+        assertEquals("15", AddEditInputParsers.formatPlaybackSeconds(plainMins.value))
 
-        val mmSs = AddEditInputParsers.parsePlaybackTimeMinutes("12:30")
+        val elevenEleven = AddEditInputParsers.parsePlaybackTimeSeconds("11:11")
+        assertTrue(elevenEleven.isValid)
+        assertEquals(671, elevenEleven.value)
+        assertEquals("11:11", AddEditInputParsers.formatPlaybackSeconds(elevenEleven.value))
+
+        val subMinute = AddEditInputParsers.parsePlaybackTimeSeconds("0:45")
+        assertTrue(subMinute.isValid)
+        assertEquals(45, subMinute.value)
+        assertEquals("0:45", AddEditInputParsers.formatPlaybackSeconds(subMinute.value))
+
+        val mmSs = AddEditInputParsers.parsePlaybackTimeSeconds("12:30")
         assertTrue(mmSs.isValid)
-        assertEquals(13, mmSs.value)
+        assertEquals(750, mmSs.value)
+        assertEquals("12:30", AddEditInputParsers.formatPlaybackSeconds(mmSs.value))
 
-        val hMmSs = AddEditInputParsers.parsePlaybackTimeMinutes("1:15:10")
+        val hMmSs = AddEditInputParsers.parsePlaybackTimeSeconds("1:15:10")
         assertTrue(hMmSs.isValid)
-        assertEquals(75, hMmSs.value)
+        assertEquals(4510, hMmSs.value)
+        assertEquals("1:15:10", AddEditInputParsers.formatPlaybackSeconds(hMmSs.value))
 
-        val invalidSec = AddEditInputParsers.parsePlaybackTimeMinutes("12:75")
+        val hoursAndMins = AddEditInputParsers.parsePlaybackTimeSeconds("1h 15m")
+        assertTrue(hoursAndMins.isValid)
+        assertEquals(4500, hoursAndMins.value)
+        assertEquals("75", AddEditInputParsers.formatPlaybackSeconds(hoursAndMins.value))
+
+        val wordsWithSeconds = AddEditInputParsers.parsePlaybackTimeSeconds("1h 15m 20s")
+        assertTrue(wordsWithSeconds.isValid)
+        assertEquals(4520, wordsWithSeconds.value)
+        assertEquals("1:15:20", AddEditInputParsers.formatPlaybackSeconds(wordsWithSeconds.value))
+
+        val onlySeconds = AddEditInputParsers.parsePlaybackTimeSeconds("45s")
+        assertTrue(onlySeconds.isValid)
+        assertEquals(45, onlySeconds.value)
+        assertEquals("0:45", AddEditInputParsers.formatPlaybackSeconds(onlySeconds.value))
+
+        val zeroCleared = AddEditInputParsers.parsePlaybackTimeSeconds("0:00")
+        assertTrue(zeroCleared.isValid)
+        assertNull(zeroCleared.value)
+
+        val invalidSec = AddEditInputParsers.parsePlaybackTimeSeconds("12:75")
         assertFalse(invalidSec.isValid)
         assertNotNull(invalidSec.error)
 
-        val garbage = AddEditInputParsers.parsePlaybackTimeMinutes("1h abc")
+        val garbage = AddEditInputParsers.parsePlaybackTimeSeconds("1h abc")
         assertFalse(garbage.isValid)
         assertNotNull(garbage.error)
+
+        val overflow = AddEditInputParsers.parsePlaybackTimeSeconds("999999999:00")
+        assertFalse(overflow.isValid)
+        assertNotNull(overflow.error)
     }
 
     @Test
@@ -492,5 +528,32 @@ class AddEditViewModelTest {
         assertNull(toManga.customUnitTotal)
         assertEquals(0, toManga.gameProgressPercent)
         assertFalse(toManga.isGameFranchise)
+    }
+
+    @Test
+    fun `applyEdits and applyCategorySwitch preserve exact watch position seconds`() {
+        val animeState = AddEditUiState(
+            title = "Frieren",
+            mediaType = MediaType.ANIME,
+            episodeLengthMinutes = 20,
+            currentTimeSeconds = 671 // 11:11
+        )
+        val savedAnime = applyEdits(original = null, s = animeState, activeUserId = 1L, now = 1_000L)
+        assertEquals(671, savedAnime.currentTimeSeconds)
+        assertEquals(11, savedAnime.currentTimeMinutes)
+        assertEquals("11m 11s", savedAnime.formatPlaybackTime())
+        assertEquals(55, savedAnime.getPlaybackProgressPercent())
+
+        val subMinuteState = animeState.copy(currentTimeSeconds = 45)
+        val savedSubMinute = applyEdits(original = null, s = subMinuteState, activeUserId = 1L, now = 1_000L)
+        assertEquals(45, savedSubMinute.currentTimeSeconds)
+        assertNull(savedSubMinute.currentTimeMinutes)
+        assertEquals("45s", savedSubMinute.formatPlaybackTime())
+
+        val switchedToMovie = applyCategorySwitch(animeState, MediaType.MOVIE)
+        assertEquals(671, switchedToMovie.currentTimeSeconds)
+
+        val switchedToBook = applyCategorySwitch(animeState, MediaType.BOOK)
+        assertNull(switchedToBook.currentTimeSeconds)
     }
 }

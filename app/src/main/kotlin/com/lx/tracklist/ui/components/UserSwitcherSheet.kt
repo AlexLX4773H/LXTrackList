@@ -8,12 +8,16 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,9 +58,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
@@ -80,6 +87,17 @@ private sealed interface PendingPasskeyAction {
     data class Delete(override val user: UserProfile) : PendingPasskeyAction
 }
 
+/**
+ * Consumes leftover upward fling velocity (`y < 0`) after inner scrollable sheet content reaches
+ * the bottom, preventing Material 3's bouncy sheet settle animation from oscillating in the Y axis
+ * while keeping downward swipe-to-dismiss (`y > 0`) intact.
+ */
+internal fun bottomSheetUpwardFlingBlocker(): NestedScrollConnection = object : NestedScrollConnection {
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        return if (available.y < 0f) available.copy(x = 0f) else Velocity.Zero
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun UserSwitcherSheet(
@@ -93,7 +111,8 @@ fun UserSwitcherSheet(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val sheetState = rememberModalBottomSheetState()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val nestedScrollConnection = remember { bottomSheetUpwardFlingBlocker() }
     val avatarColors = listOf("#A7EF60", "#4DA8DA", "#BB86FC", "#FF7597", "#FFD700", "#00E5FF", "#FF8A65")
 
     var isAddingUser by remember { mutableStateOf(false) }
@@ -354,6 +373,7 @@ fun UserSwitcherSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = LXSurfaceBlack,
+        contentWindowInsets = { WindowInsets(0, 0, 0, 0) },
         dragHandle = {
             Box(
                 modifier = Modifier
@@ -365,12 +385,20 @@ fun UserSwitcherSheet(
             )
         }
     ) {
-        Column(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .nestedScroll(nestedScrollConnection)
         ) {
+            val maxSheetHeight = maxHeight * 0.90f
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = maxSheetHeight)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
+                    .navigationBarsPadding()
+            ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -756,6 +784,7 @@ fun UserSwitcherSheet(
             }
 
             Spacer(modifier = Modifier.height(24.dp))
+            }
         }
     }
 
