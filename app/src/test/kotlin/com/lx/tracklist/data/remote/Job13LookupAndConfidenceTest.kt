@@ -241,4 +241,157 @@ class Job13LookupAndConfidenceTest {
         val jikanRes = JikanApiClient.searchMediaDetailsByTitle("Specific Target Title", isManga = true)
         assertTrue("Jikan title search cascade must fail when no candidate matches confidently", jikanRes.isFailure)
     }
+
+    @Test
+    fun `anime MAL id 61049 keeps the posterless anime instead of manga 61049`() {
+        stubSharedMalId61049()
+        val res = JikanApiClient.fetchMediaDetails(
+            malId = 61049L,
+            isManga = false,
+            title = "Akuyaku Reijou Tensei Ojisan Mini"
+        )
+        assertTrue(res.isSuccess)
+        val details = res.getOrThrow()
+        assertEquals("From Bureaucrat to Villainess: Dad's Been Reincarnated! Mini", details.title)
+        assertFalse(details.title!!.contains("Sakuraki"))
+        assertEquals(false, details.isAdult)
+        assertTrue(details.posterUrl.isNullOrBlank())
+    }
+
+    @Test
+    fun `cross type MAL id is accepted when that record title matches`() {
+        stubSharedMalId61049()
+        val res = JikanApiClient.fetchMediaDetails(
+            malId = 61049L,
+            isManga = false,
+            title = "Butou Shoujo-hime Sakuraki"
+        )
+        assertTrue(res.isSuccess)
+        val details = res.getOrThrow()
+        assertEquals("Butou Shoujo-hime Sakuraki", details.title)
+        assertEquals(true, details.isAdult)
+        assertEquals("https://cdn.example/sakuraki.jpg", details.posterUrl)
+    }
+
+    @Test
+    fun `matching anime metadata clears latched 18+ and the unrelated alternate title`() {
+        val poisoned = MediaEntry(
+            id = 61L,
+            title = "Akuyaku Reijou Tensei Ojisan Mini",
+            mediaType = MediaType.ANIME,
+            status = MediaStatus.PLAN_TO_WATCH,
+            externalId = "61049",
+            externalSource = ExternalSources.MAL,
+            isAdult = true,
+            tags = "Hentai",
+            creator = "SHIUN, Tanuki Ookuma",
+            coverImageUri = "https://cdn.example/sakuraki.jpg",
+            alternateTitle = "From Bureaucrat to Villainess: Dad's Been Reincarnated! Mini\nButou Shoujo-hime Sakuraki"
+        )
+        val corrected = JikanMediaDetails(
+            malId = 61049L,
+            title = "Akuyaku Reijou Tensei Ojisan Mini",
+            alternateTitle = "From Bureaucrat to Villainess: Dad's Been Reincarnated! Mini",
+            posterUrl = "https://cdn.example/ojisan.jpg",
+            tags = "Comedy",
+            isAdult = false,
+            authors = "AQUA ARIS",
+            sourceProvider = ExternalSources.MAL
+        )
+        val (updated, hasChanges) = JikanSyncManager.applyJikanMetadataToFresh(
+            latest = poisoned,
+            details = corrected
+        )
+        assertTrue(hasChanges)
+        assertFalse(updated.isAdult)
+        assertEquals("Comedy", updated.tags)
+        assertEquals("AQUA ARIS", updated.creator)
+        assertEquals(
+            "From Bureaucrat to Villainess: Dad's Been Reincarnated! Mini",
+            updated.alternateTitle
+        )
+    }
+
+    private fun stubSharedMalId61049() {
+        val animeAniList = """
+            {"data":{"Media":{
+              "id":170942,"idMal":61049,
+              "title":{"romaji":"Akuyaku Reijou Tensei Ojisan Mini","english":"From Bureaucrat to Villainess: Dad's Been Reincarnated! Mini"},
+              "synonyms":[],
+              "format":"ONA",
+              "isAdult":false,
+              "genres":["Comedy"],
+              "studios":{"nodes":[{"name":"AQUA ARIS"}]}
+            }}}
+        """.trimIndent()
+        val mangaAniList = """
+            {"data":{"Media":{
+              "id":39999,"idMal":61049,
+              "title":{"romaji":"Butou Shoujo-hime Sakuraki"},
+              "synonyms":[],
+              "format":"NOVEL",
+              "isAdult":true,
+              "genres":["Hentai"],
+              "coverImage":{"large":"https://cdn.example/sakuraki.jpg"},
+              "staff":{"edges":[
+                {"role":"Art","node":{"name":{"full":"SHIUN"}}},
+                {"role":"Story","node":{"name":{"full":"Tanuki Ookuma"}}}
+              ]}
+            }}}
+        """.trimIndent()
+        val animeJikan = """
+            {"data":{
+              "mal_id":61049,
+              "title":"Akuyaku Reijou Tensei Ojisan Mini",
+              "title_english":"From Bureaucrat to Villainess: Dad's Been Reincarnated! Mini",
+              "type":"ONA",
+              "rating":"PG-13 - Teens 13 or older",
+              "genres":[{"name":"Comedy"}],
+              "studios":[{"name":"AQUA ARIS"}]
+            }}
+        """.trimIndent()
+        val mangaJikan = """
+            {"data":{
+              "mal_id":61049,
+              "title":"Butou Shoujo-hime Sakuraki",
+              "type":"Light Novel",
+              "genres":[{"name":"Hentai"}],
+              "images":{"jpg":{"large_image_url":"https://cdn.example/sakuraki.jpg"}},
+              "authors":[{"name":"SHIUN"},{"name":"Tanuki Ookuma"}]
+            }}
+        """.trimIndent()
+
+        fun jsonResponse(chain: okhttp3.Interceptor.Chain, body: String, code: Int = 200) = Response.Builder()
+            .request(chain.request())
+            .protocol(Protocol.HTTP_1_1)
+            .code(code)
+            .message(if (code == 200) "OK" else "Not Found")
+            .body(body.toResponseBody("application/json".toMediaType()))
+            .build()
+
+        JikanApiClient.searchOkHttpClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val url = chain.request().url.toString()
+                val requestBody = chain.request().body?.let { body ->
+                    val buffer = okio.Buffer()
+                    body.writeTo(buffer)
+                    buffer.readUtf8()
+                }.orEmpty()
+                when {
+                    url.contains("graphql.anilist.co") && requestBody.contains("\"type\":\"MANGA\"") ->
+                        jsonResponse(chain, mangaAniList)
+                    url.contains("graphql.anilist.co") ->
+                        jsonResponse(chain, animeAniList)
+                    url.contains("/manga/61049") ->
+                        jsonResponse(chain, mangaJikan)
+                    url.contains("/anime/61049") ->
+                        jsonResponse(chain, animeJikan)
+                    else -> jsonResponse(chain, "{}", code = 404)
+                }
+            }
+            .build()
+        KitsuApiClient.okHttpClient = OkHttpClient.Builder()
+            .addInterceptor { chain -> jsonResponse(chain, "{}", code = 404) }
+            .build()
+    }
 }

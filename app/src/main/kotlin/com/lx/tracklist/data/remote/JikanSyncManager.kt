@@ -879,18 +879,38 @@ object JikanSyncManager {
             latest.airedEndDate
         }
 
-        val newAlternateTitle = if (!details.alternateTitle.isNullOrBlank() &&
-            (latest.alternateTitle.isNullOrBlank() || forceRefresh) &&
-            details.alternateTitle != latest.alternateTitle
-        ) {
-            hasChanges = true
-            details.alternateTitle
+        val titleMatches = !details.title.isNullOrBlank() && TachiyomiResolverManager.isConfidentExactMatch(
+            latest.title,
+            details.title,
+            details.alternateTitle,
+            entryAltTitles = null
+        )
+        val resolvedAlternate = if (titleMatches) {
+            resolveSyncedAlternateTitles(
+                entryTitle = latest.title,
+                currentAlternateTitle = latest.alternateTitle,
+                incomingTitle = details.title,
+                incomingAlternateTitle = details.alternateTitle
+            ).joinToString("\n").takeIf { it.isNotBlank() }
         } else {
-            latest.alternateTitle
+            null
+        }
+        val newAlternateTitle = when {
+            titleMatches && resolvedAlternate != null && resolvedAlternate != latest.alternateTitle -> {
+                hasChanges = true
+                resolvedAlternate
+            }
+            !titleMatches && !details.alternateTitle.isNullOrBlank() &&
+                (latest.alternateTitle.isNullOrBlank() || forceRefresh) &&
+                details.alternateTitle != latest.alternateTitle -> {
+                hasChanges = true
+                details.alternateTitle
+            }
+            else -> latest.alternateTitle
         }
 
         val newTags = if (!details.tags.isNullOrBlank() &&
-            (latest.tags.isNullOrBlank() || forceRefresh) &&
+            (latest.tags.isNullOrBlank() || forceRefresh || titleMatches) &&
             details.tags != latest.tags
         ) {
             hasChanges = true
@@ -968,12 +988,12 @@ object JikanSyncManager {
             normalizedLang
         } else latest.originalLanguage
 
-        val newCreator = if (!details.authors.isNullOrBlank() && (latest.creator.isNullOrBlank() || forceRefresh) && details.authors != latest.creator) {
+        val newCreator = if (!details.authors.isNullOrBlank() && (latest.creator.isNullOrBlank() || forceRefresh || titleMatches) && details.authors != latest.creator) {
             hasChanges = true
             details.authors
         } else latest.creator
 
-        val newIsAdult = latest.isAdult || (details.isAdult == true) || MediaEntry.hasAdultTag(newTags, latest.mediaType)
+        val newIsAdult = resolvedIsAdult(details.isAdult, newTags, latest.mediaType)
         if (newIsAdult != latest.isAdult) hasChanges = true
 
         val updatedEntry = latest.copy(
@@ -1005,6 +1025,49 @@ object JikanSyncManager {
             updatedAt = now
         )
         return updatedEntry to hasChanges
+    }
+
+    /**
+     * Incoming metadata replaces a latched 18+ flag. Adult tags on the tags actually written
+     * still count, so a Hentai genre stays 18+ and a Comedy refresh of a poisoned row does not.
+     */
+    internal fun resolvedIsAdult(incomingIsAdult: Boolean?, appliedTags: String?, mediaType: MediaType): Boolean {
+        return incomingIsAdult == true || MediaEntry.hasAdultTag(appliedTags, mediaType)
+    }
+
+    /**
+     * When [incomingTitle] matches the entry, keep only that record's titles. Otherwise union,
+     * so a shared MAL id cannot leave the other work's name behind after a correct refresh.
+     */
+    internal fun resolveSyncedAlternateTitles(
+        entryTitle: String,
+        currentAlternateTitle: String?,
+        incomingTitle: String?,
+        incomingAlternateTitle: String?
+    ): List<String> {
+        val current = currentAlternateTitle
+            ?.split("\n")
+            ?.map { it.trim() }
+            ?.filter { it.isNotBlank() }
+            ?: emptyList()
+        val incoming = LinkedHashSet<String>()
+        val primary = incomingTitle?.trim().orEmpty()
+        if (primary.isNotBlank() && !primary.equals(entryTitle, ignoreCase = true)) {
+            incoming.add(primary)
+        }
+        incomingAlternateTitle?.split("\n")?.forEach { line ->
+            val clean = line.trim()
+            if (clean.isNotBlank() && !clean.equals(entryTitle, ignoreCase = true)) {
+                incoming.add(clean)
+            }
+        }
+        val matches = primary.isNotBlank() && TachiyomiResolverManager.isConfidentExactMatch(
+            entryTitle,
+            primary,
+            incomingAlternateTitle,
+            entryAltTitles = null
+        )
+        return if (matches && incoming.isNotEmpty()) incoming.toList() else (current + incoming).distinct()
     }
 
     internal data class ResolvedAiringMetadata(

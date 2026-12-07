@@ -300,30 +300,40 @@ object JikanApiClient {
             return Result.failure(Exception("All Manhwa lookups failed for malId=$malId, title='$title'"))
         }
 
+        // Same-type MAL IDs are not unique across anime and manga. A posterless same-type
+        // hit is still that work; it must win over the other type's record for the same number.
+        var matchingSameType: Result<JikanMediaDetails>? = null
+        var anySameType: Result<JikanMediaDetails>? = null
+
+        fun absorbSameType(result: Result<JikanMediaDetails>, source: String): Result<JikanMediaDetails>? {
+            if (!result.isSuccess) return null
+            val details = result.getOrNull() ?: return null
+            if (anySameType == null) anySameType = result
+            val matches = title.isNullOrBlank() || TachiyomiResolverManager.isConfidentExactMatch(title, details)
+            if (!matches) return null
+            if (!details.posterUrl.isNullOrBlank()) {
+                safeLogDebug("Successfully fetched from $source for MAL ID $malId (${details.title})")
+                return result
+            }
+            if (matchingSameType == null) matchingSameType = result
+            return null
+        }
+
         // 1. Fast Path for Anime & Japanese Manga: AniList GraphQL (Details + Airing + Relations in ~150ms)
         if (malId > 0) {
-            val aniRes = queryAniList(malId, isManga)
-            if (aniRes.isSuccess) {
-                val details = aniRes.getOrNull()
-                if (details != null && !details.posterUrl.isNullOrBlank()) {
-                    Log.d(TAG, "Successfully fetched from AniList GraphQL for MAL ID $malId (${details.title})")
-                    return aniRes
-                }
-            }
+            val immediate = absorbSameType(queryAniList(malId, isManga), "AniList GraphQL")
+            if (immediate != null) return immediate
         }
 
         // 2. Secondary Path: Jikan v4 REST Proxy
         val jikanResult = if (malId > 0) queryJikan(baseUrl, primaryType, malId) else Result.failure(Exception("No MAL ID"))
-        if (jikanResult.isSuccess) {
-            val details = jikanResult.getOrNull()
-            if (details != null && !details.posterUrl.isNullOrBlank()) {
-                Log.d(TAG, "Successfully fetched from Jikan for MAL ID $malId (${details.title})")
-                return jikanResult
-            }
-        }
+        val immediateJikan = absorbSameType(jikanResult, "Jikan")
+        if (immediateJikan != null) return immediateJikan
 
         val jikanErr = jikanResult.exceptionOrNull()
-        Log.w(TAG, "Jikan lookup failed for MAL ID $malId: ${jikanErr?.message}. Checking fallback sources...")
+        if (jikanResult.isFailure) {
+            safeLogWarn("Jikan lookup failed for MAL ID $malId: ${jikanErr?.message}. Checking fallback sources...")
+        }
 
         // 3. Fallback: MangaDex by title (for Manga)
         if (isManga && !title.isNullOrBlank()) {
@@ -356,34 +366,64 @@ object JikanApiClient {
             }
         }
 
-        // 6. Cross-fallback on AniList (try alternate media type in case media type is misclassified)
-        if (malId > 0) {
-            val anilistCrossResult = queryAniList(malId, !isManga)
-            if (anilistCrossResult.isSuccess) {
-                val details = anilistCrossResult.getOrNull()
-                if (details != null && !details.posterUrl.isNullOrBlank()) {
-                    Log.d(TAG, "Successfully fetched from AniList cross-type for MAL ID $malId (${details.title})")
-                    return anilistCrossResult
-                }
-            }
+        // A title-matching same-type record wins even without a poster. Shared MAL numbers
+        // (anime 61049 vs manga 61049) must not donate the other work's cover.
+        val posterlessMatch = matchingSameType
+        if (posterlessMatch != null) {
+            val details = posterlessMatch.getOrNull()
+            safeLogDebug("Using same-type result without poster for MAL ID $malId (${details?.title})")
+            return posterlessMatch
         }
 
-        // 7. Cross-fallback on Jikan
-        if (malId > 0) {
+        // 6-7. Cross-type only when this entry was likely filed under the wrong media type,
+        // which requires the other record's title to match. A poster alone is not enough.
+        if (malId > 0 && !title.isNullOrBlank()) {
+            val anilistCrossResult = acceptCrossTypeIdHit(
+                queryAniList(malId, !isManga),
+                requestedTitle = title,
+                source = "AniList"
+            )
+            if (anilistCrossResult != null) return anilistCrossResult
+
             val fallbackType = if (isManga) "anime" else "manga"
-            val jikanCrossResult = queryJikan(baseUrl, fallbackType, malId)
-            if (jikanCrossResult.isSuccess) {
-                val details = jikanCrossResult.getOrNull()
-                if (details != null && !details.posterUrl.isNullOrBlank()) {
-                    Log.d(TAG, "Successfully fetched from Jikan cross-type for MAL ID $malId (${details.title})")
-                    return jikanCrossResult
-                }
-            }
+            val jikanCrossResult = acceptCrossTypeIdHit(
+                queryJikan(baseUrl, fallbackType, malId),
+                requestedTitle = title,
+                source = "Jikan"
+            )
+            if (jikanCrossResult != null) return jikanCrossResult
+        }
+
+        val unmatchedSameType = anySameType
+        if (unmatchedSameType != null) {
+            val details = unmatchedSameType.getOrNull()
+            safeLogDebug("Using same-type MAL ID $malId result (${details?.title}) after cross-type title check failed")
+            return unmatchedSameType
         }
 
         val errorSummary = "Jikan: ${jikanErr?.message ?: "unknown"}"
         Log.e(TAG, "All metadata lookups failed for MAL ID $malId. $errorSummary")
         return Result.failure(Exception(errorSummary))
+    }
+
+    /**
+     * Other-type MAL ID fallback for a misclassified entry. Rejects the hit unless [requestedTitle]
+     * confidently matches, so anime 61049 cannot adopt manga 61049's poster and tags.
+     */
+    private fun acceptCrossTypeIdHit(
+        result: Result<JikanMediaDetails>,
+        requestedTitle: String,
+        source: String
+    ): Result<JikanMediaDetails>? {
+        if (!result.isSuccess) return null
+        val details = result.getOrNull() ?: return null
+        if (details.posterUrl.isNullOrBlank()) return null
+        if (!TachiyomiResolverManager.isConfidentExactMatch(requestedTitle, details)) {
+            safeLogDebug("Rejected $source cross-type MAL hit '${details.title}' for '$requestedTitle'")
+            return null
+        }
+        safeLogDebug("Successfully fetched from $source cross-type for '$requestedTitle' (${details.title})")
+        return result
     }
 
     private fun queryJikan(

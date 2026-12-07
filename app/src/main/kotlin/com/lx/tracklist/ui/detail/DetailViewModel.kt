@@ -1189,11 +1189,12 @@ class DetailViewModel(
                         if (details != null) {
                             val now = System.currentTimeMillis()
                             val latest = repository.getEntryByIdSync(cur.id) ?: cur
-                            val candidateTitle = details.title?.trim().orEmpty()
-                            val candidateAlts = details.alternateTitle?.split("\n")?.map { it.trim() }?.filter { it.isNotBlank() } ?: emptyList()
-                            val currentAlts = (latest.alternateTitle?.split("\n") ?: emptyList()).map { it.trim() }.filter { it.isNotBlank() }
-                            val allCandidates = (listOf(candidateTitle) + candidateAlts).filter { it.isNotBlank() && !it.equals(latest.title, ignoreCase = true) }
-                            val mergedAlts = (currentAlts + allCandidates).distinct()
+                            val mergedAlts = JikanSyncManager.resolveSyncedAlternateTitles(
+                                entryTitle = latest.title,
+                                currentAlternateTitle = latest.alternateTitle,
+                                incomingTitle = details.title,
+                                incomingAlternateTitle = details.alternateTitle
+                            )
 
                             val preferredRef = details.preferredExternalRef()
                             val (newExtId, resolvedSource) = resolveRefAfterRefresh(
@@ -1252,9 +1253,10 @@ class DetailViewModel(
                                 externalScore = pairedJikanScore,
                                 externalScoreSource = pairedJikanScoreSrc,
                                 tags = if (!details.tags.isNullOrBlank()) details.tags else latest.tags,
-                                isAdult = latest.isAdult || (details.isAdult == true) || MediaEntry.hasAdultTag(
-                                    if (!details.tags.isNullOrBlank()) details.tags else latest.tags,
-                                    latest.mediaType
+                                isAdult = JikanSyncManager.resolvedIsAdult(
+                                    incomingIsAdult = details.isAdult,
+                                    appliedTags = if (!details.tags.isNullOrBlank()) details.tags else latest.tags,
+                                    mediaType = latest.mediaType
                                 ),
                                 description = if (!details.synopsis.isNullOrBlank()) details.synopsis else (latest.description ?: latest.notes),
                                 userComments = latest.userComments,

@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.9.4-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-0.9.5-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -17,13 +17,16 @@
 
 ---
 
-## 🚀 What's New in v0.9.4
+## 🚀 What's New in v0.9.5
 
-v0.9.4 fixes Game percentage progress stepping (`+5%` / `-5%`) and ensures all Game creation and import paths default to Percentage tracking.
+v0.9.5 stops a shared MyAnimeList number from attaching the wrong work's poster, tags, studio, and 18+ flag. Open the affected entry and tap refresh on the detail screen to rewrite the saved row.
 
-- **🎮 Reliable Game Percentage Stepping (`+5%` / `-5%`)**:
-  - Fixed an issue where Game entries created via **Add/Edit**, added from **Related Media**, or imported via `JSON` / `CSV` without an explicit `trackingUnit` retained a `CHAPTERS` unit instead of `PERCENTAGE`—causing **Media Details** to display `0 / 100 %` with a `+1` button that failed to increment percentage and jumped progress bars to `50%`.
-  - Normalized `MediaType.GAME` tracking via `TrackingUnit.GAME_UNITS` (`PERCENTAGE`, `CUSTOM`) and `MediaEntry.effectiveGameTrackingUnit()`, repairing existing entries across cards, details, steppers, quick-edits, and estimated completion stats, and defaulting new/imported Games to `PERCENTAGE`.
+- **🎌 Shared MAL IDs no longer cross types**:
+  - MAL reuses the same number for unrelated anime and manga. Anime `61049` (*Akuyaku Reijou Tensei Ojisan Mini*, PG-13) collided with manga `61049` (*Butou Shoujo-hime Sakuraki*, hentai light novel). When the anime record had no poster, lookup treated that as a miss and accepted the manga because it had a cover.
+  - A same-type hit is kept even without a poster. The other type is used only when its title actually matches the entry, so a mislabeled type can still resolve and a different work cannot.
+- **🔄 Refresh clears a poisoned match**:
+  - Detail refresh and metadata sync recompute 18+ from the incoming record and the tags just applied, instead of latching a previous adult flag.
+  - When the fetched title matches the entry, alternate titles, tags, and studio are replaced with that record. A later refresh drops the other work's name, cover metadata, and 18+ chip.
 
 ---
 
