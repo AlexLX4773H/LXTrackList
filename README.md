@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-1.0.0-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-1.0.1-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -15,14 +15,16 @@
   <img src="https://img.shields.io/badge/Privacy-100%25_Local_&_Offline_First-success?style=flat-square" alt="Privacy" />
 </p>
 
-## What's new in 1.0.0
+## What's new in 1.0.1
 
-1.0.0 adds no new features. It cleans up the code behind the MyAnimeList id lookup added in 0.9.7, and the app behaves exactly as it did.
+1.0.1 fixes how syncing treats data you already have, and makes searching by id in Sync from External DB more reliable.
 
-The last change you can see came in 0.9.7. Sync from External DB can now find a MyAnimeList anime by id even when AniList and Jikan don't have it. Someone reported *Akuyaku Reijou Tensei Ojisan Mini* (`https://myanimelist.net/anime/61049`) as missing: AniList has no anime with that id, and the same number on the manga side belongs to a different work.
-
-- When AniList and Jikan both miss the requested type, the app reads the MyAnimeList page of that same type (`/anime/{id}` or `/manga/{id}`) and takes its title, poster, URL, and English subtitle.
-- It never falls back to the other type, so anime `61049` stays the mini anime and doesn't turn into the novel that reuses the number.
+- **18+ stays on when you set it.** A sync no longer turns off an entry's 18+ flag. The only exception is a MyAnimeList record whose title matches the entry: MAL reuses the same number for an anime and a manga, so a wrong record can set the flag, and the right one may clear it again.
+- **Alternate titles are kept.** Syncs from TMDB, books, and games now add the fetched titles to your alternate titles (up to 10) instead of replacing them.
+- **Pasted links keep their type.** In Sync from External DB, a MyAnimeList, AniList, or TMDB link keeps its anime/manga or movie/TV type, so `myanimelist.net/manga/61049` never looks up anime 61049.
+- **Numbers can be titles.** A bare number such as `86` or `1984` searches both by id and by title, with the id match listed first.
+- **Refresh and sync agree.** Refreshing an entry from its detail screen now uses the same rules as the background sync jobs and records the sync time. Shows that are still airing have no end date.
+- Score sources are named the same way for every provider.
 
 ## Overview
 
@@ -298,7 +300,7 @@ When you edit an entry, the Sync from External DB dialog offers sources that fit
 - Books and light novels: `Google Books`, `Open Library`, `AniList`, and `MAL`.
 - Music: a single combined `Apple Music / MusicBrainz` source.
 
-The source pills scroll sideways and stay on one line. The Open ▾ button links to IGDB, RAWG, SteamGridDB, TMDB, IMDb, Rotten Tomatoes, MAL, AniList, Kitsu, MusicBrainz, Apple Music, Spotify, and YouTube Music. Result cards expand to show the cover, full synopsis, broadcast schedule, release year, ratings, and genre tags.
+You can type a title, an id, or paste the source's link. The source pills scroll sideways and stay on one line. The Open ▾ button links to IGDB, RAWG, SteamGridDB, TMDB, IMDb, Rotten Tomatoes, MAL, AniList, Kitsu, MusicBrainz, Apple Music, Spotify, and YouTube Music. Result cards expand to show the cover, full synopsis, broadcast schedule, release year, ratings, and genre tags.
 
 ### Statistics
 
