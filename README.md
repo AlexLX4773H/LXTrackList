@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.9.2-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-0.9.3-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -17,15 +17,15 @@
 
 ---
 
-## 🚀 What's New in v0.9.2
+## 🚀 What's New in v0.9.3
 
-v0.9.2 adds second-level precision to **Watch Position** tracking and eliminates bottom-scroll vertical jitter in the **User Profiles** sheet.
+v0.9.3 adds subcategory-level filtering to **Custom Export Options** and updates progress bars for entries with unknown total and aired counts.
 
-- **⏱️ Exact Seconds in Watch Position (`m:ss` / `h:mm:ss`)**:
-  - **Add/Edit (`Current Watch Time`)** now preserves exact seconds instead of rounding or truncating timestamps down to whole minutes—supporting `m:ss` (`11:11`, `0:45`), `h:mm:ss` (`1:15:10`), unit expressions (`1h 15m 20s`, `45s`), and plain minutes (`15`), while keeping the fractional preset `Clear` button on a single line.
-  - Persists `currentTimeSeconds` on `MediaEntry` with Room database migration (`v23 → v24`) and automatic backfill from `currentTimeMinutes`, and surfaces exact playback times (e.g. `11m 11s`) across **Add/Edit**, **Media Details**, **Library cards**, progress bars, movie watch/remaining time calculations, rewatch snapshots, and `JSON`, `CSV`, and `Jellyfin` imports/exports.
-- **👥 Smooth User Profiles Sheet Scrolling**:
-  - Fixed vertical Y-axis vibration when scrolling the **User Profiles** bottom sheet to the bottom by skipping the half-expanded anchor, constraining sheet height with fixed window insets, and consuming leftover upward post-fling velocity so Material 3's bouncy settle animation does not oscillate vertically.
+- **📤 Subcategory Selection in Custom Export Options**:
+  - **Settings → Backup & Restore → Export** (**Custom Export Options**) now lets you select individual subcategories and **No Subcategory** items nested under expandable category cards (with tri-state parent checkboxes, subcategory color dots, and per-group entry counts), in addition to top-level categories.
+  - Includes defined subcategories from the library even when empty, deduplicates category/subcategory keys case-insensitively, and scopes exported `subCategories` metadata strictly by matching category key and name in `JsonExporter`.
+- **📊 Half-Full Progress Bars for Unknown Totals**:
+  - Entries where both total and aired/released counts (or duration / custom goal) are unknown and current progress is non-zero (such as ongoing entries like `Ch 34/?`, `Ep 5/?`, watch positions mid-episode, or open-ended custom goals) now display their progress bar in the middle (`50%`) instead of empty, while `Completed` entries keep a full bar (`100%`) and zero-progress entries remain empty.
 
 ---
 
@@ -324,7 +324,7 @@ Your data belongs to you. You can export or import your collection at any time:
   - **Jellyfin Server Backups** (`.zip` from Jellyfin's Backup feature). Pick one Jellyfin user and the libraries to import; watched / in-progress / unwatched become Completed / Watching / Plan to Watch. A series is Completed only when every episode is watched and it has ended; caught up on a still-airing series is Watching.
   - **Generic CSV** (Standardized column structure).
   - **JSON** (Native full backup format).
-- **Export Formats**: Full database backup in human-readable JSON. Backups of passkey-protected profiles are encrypted with the profile's passkey (AES-256-GCM, key derived with PBKDF2) and need that passkey to import.
+- **Export Formats**: Human-readable JSON backups with **Custom Export Options** (**Settings > Backup & Restore > Export**) to choose destination and filter by categories, subcategories, or uncategorized items. Backups of passkey-protected profiles are encrypted with the profile's passkey (AES-256-GCM, key derived with PBKDF2) and need that passkey to import.
 
 ---
 
@@ -333,7 +333,7 @@ Your data belongs to you. You can export or import your collection at any time:
 LX Track List features a modern, distraction-free user interface optimized for OLED screens:
 - **True Black Background (`#000000`)**: Maximizes battery efficiency and contrast.
 - **Electric Neon Accent (`#A7EF60`)**: Vibrant visual feedback for active tabs, progress bars, and action buttons (customizable to any color).
-- **Compact Card Layout**: Cover-height cards with compact text: the title aligned to the top of the cover, the progress bar to its bottom with the **+1** quick action beside it, and status badges in a tight, scannable row. The bar shows how far you are against the total, or against the chapters or episodes released so far when the total isn't known.
+- **Compact Card Layout**: Cover-height cards with compact text: the title aligned to the top of the cover, the progress bar to its bottom with the **+1** quick action beside it, and status badges in a tight, scannable row. The bar shows how far you are against the total, or against the chapters or episodes released so far when the total isn't known; when both total and released counts are unknown and current progress is non-zero, it sits in the middle instead of empty.
 - **Edge-to-Edge Experience**: Full immersive Android edge-to-edge support with dynamic navigation bars.
 
 ---

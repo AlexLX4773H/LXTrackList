@@ -7,11 +7,13 @@ import com.lx.tracklist.data.importer.CsvImporter
 import com.lx.tracklist.data.importer.JsonImporter
 import com.lx.tracklist.data.importer.MalXmlImporter
 import com.lx.tracklist.data.importer.TachiyomiImporter
+import com.lx.tracklist.data.model.CustomCategory
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaStatus
 import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.data.model.Priority
+import com.lx.tracklist.data.model.SubCategory
 import com.lx.tracklist.data.model.TrackingUnit
 import com.lx.tracklist.data.remote.BookSyncManager
 import com.lx.tracklist.data.remote.JikanApiClient
@@ -23,6 +25,7 @@ import com.lx.tracklist.ui.settings.ExportDestination
 import com.lx.tracklist.ui.settings.ExportPreviewState
 import com.lx.tracklist.ui.settings.ImportPreviewState
 import com.lx.tracklist.ui.settings.buildCategoryGroups
+import com.lx.tracklist.ui.settings.buildExportCategorySections
 import com.lx.tracklist.ui.settings.getCategoryKeyForEntry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1232,6 +1235,94 @@ class ImporterExporterTest {
         assertEquals(2, jsonEntries.size)
         assertNull(jsonEntries[0].score)
         assertEquals(7, jsonEntries[1].score)
+    }
+
+    @Test
+    fun testBuildCategoryGroupsAndSectionsIncludesDefinedAndDeduplicatesSubCategories() {
+        val entries = listOf(
+            MediaEntry(title = "Frieren", mediaType = MediaType.ANIME, subCategory = "Favorites", status = MediaStatus.WATCHING),
+            MediaEntry(title = "Steins;Gate", mediaType = MediaType.ANIME, subCategory = "favorites", status = MediaStatus.WATCHING),
+            MediaEntry(title = "Monster", mediaType = MediaType.ANIME, subCategory = null, status = MediaStatus.WATCHING),
+            MediaEntry(title = "Tales of Demons", mediaType = MediaType.MANHWA, customCategory = "Manhua", subCategory = "Classics", status = MediaStatus.WATCHING),
+            MediaEntry(title = "Martial Peak", mediaType = MediaType.MANHWA, customCategory = "Manhua", subCategory = null, status = MediaStatus.WATCHING)
+        )
+        val definedSubs = listOf(
+            SubCategory(categoryKey = "ANIME", name = "Favorites"),
+            SubCategory(categoryKey = "ANIME", name = "To Watch"),
+            SubCategory(categoryKey = "Manhua", name = "Classics")
+        )
+
+        val groups = buildCategoryGroups(entries, definedSubs)
+        val animeFav = groups.first { it.key.equals("TYPE:ANIME:SUB:Favorites", ignoreCase = true) }
+        val animeToWatch = groups.first { it.key == "TYPE:ANIME:SUB:To Watch" }
+        val animeUncat = groups.first { it.key == "TYPE:ANIME" }
+        val manhuaClassics = groups.first { it.key == "CUSTOM:Manhua:SUB:Classics" }
+        val manhuaUncat = groups.first { it.key == "CUSTOM:Manhua" }
+
+        assertEquals(2, animeFav.count)
+        assertEquals(0, animeToWatch.count)
+        assertEquals(1, animeUncat.count)
+        assertEquals(1, manhuaClassics.count)
+        assertEquals(1, manhuaUncat.count)
+        assertEquals(5, groups.size)
+
+        val sections = buildExportCategorySections(groups)
+        assertEquals(2, sections.size)
+
+        val animeSection = sections.first { it.parentKey == "TYPE:ANIME" }
+        assertTrue(animeSection.hasSubCategories)
+        assertEquals(3, animeSection.items.size)
+        assertEquals(3, animeSection.totalCount)
+
+        val manhuaSection = sections.first { it.parentKey == "CUSTOM:Manhua" }
+        assertTrue(manhuaSection.isCustomCategory)
+        assertTrue(manhuaSection.hasSubCategories)
+        assertEquals(2, manhuaSection.items.size)
+        assertEquals(2, manhuaSection.totalCount)
+    }
+
+    @Test
+    fun testExportPreviewSubcategorySelectionAndJsonExporterUsedCategories() {
+        val entries = listOf(
+            MediaEntry(title = "Berserk", mediaType = MediaType.MANGA, subCategory = "Favorites", status = MediaStatus.WATCHING),
+            MediaEntry(title = "Kingdom", mediaType = MediaType.MANGA, subCategory = "Completed", status = MediaStatus.WATCHING),
+            MediaEntry(title = "Vagabond", mediaType = MediaType.MANGA, subCategory = null, status = MediaStatus.WATCHING),
+            MediaEntry(title = "Frieren", mediaType = MediaType.ANIME, subCategory = "Favorites", status = MediaStatus.WATCHING)
+        )
+        val customCategories = listOf(
+            CustomCategory(name = "Donghua", mediaType = MediaType.ANIME, isWatchType = true)
+        )
+        val subCategories = listOf(
+            SubCategory(categoryKey = "MANGA", name = "Favorites", colorHex = "#FF0000"),
+            SubCategory(categoryKey = "MANGA", name = "Completed", colorHex = "#00FF00"),
+            SubCategory(categoryKey = "ANIME", name = "Favorites", colorHex = "#0000FF")
+        )
+
+        val groups = buildCategoryGroups(entries, subCategories)
+        val preview = ExportPreviewState(
+            destination = ExportDestination.CUSTOM_FILE,
+            allEntries = entries,
+            categoryGroups = groups,
+            selectedCategoryKeys = setOf("type:manga:sub:favorites"),
+            subCategories = subCategories
+        )
+
+        assertFalse(preview.isAllSelected)
+        assertTrue(preview.isKeySelected("TYPE:MANGA:SUB:Favorites"))
+        assertFalse(preview.isKeySelected("TYPE:MANGA:SUB:Completed"))
+        assertEquals(1, preview.selectedCount)
+
+        val filtered = preview.getFilteredEntries()
+        assertEquals(listOf("Berserk"), filtered.map { it.title })
+
+        val (usedCustom, usedSubs) = JsonExporter.categoriesUsedBy(filtered, customCategories, subCategories)
+        assertTrue(usedCustom.isEmpty())
+        assertEquals(1, usedSubs.size)
+        assertEquals("MANGA", usedSubs[0].categoryKey)
+        assertEquals("Favorites", usedSubs[0].name)
+
+        val allSelectedPreview = preview.copy(selectedCategoryKeys = groups.map { it.key }.toSet())
+        assertTrue(allSelectedPreview.isAllSelected)
     }
 
     private fun writeVarint(out: ByteArrayOutputStream, value: Long) {

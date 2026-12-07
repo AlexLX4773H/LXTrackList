@@ -1302,11 +1302,65 @@ class MediaEntryTest {
     }
 
     @Test
-    fun `reading entries without any total or aired count have an empty bar and completed ones a full bar`() {
+    fun `entries without any total or aired count show middle bar when current is nonzero and empty when zero`() {
         val manga = MediaEntry(title = "No Total", mediaType = MediaType.MANGA, status = MediaStatus.WATCHING, currentChapters = 12)
         assertEquals(null, manga.knownProgressFraction())
-        assertEquals(0f, manga.progressFraction, 0.001f)
+        assertEquals(0.5f, manga.progressFraction, 0.001f)
+        assertEquals(0f, manga.copy(currentChapters = 0).progressFraction, 0.001f)
         assertEquals(1f, manga.copy(status = MediaStatus.COMPLETED).progressFraction, 0.001f)
+
+        val animeEp = MediaEntry(title = "Airing Unknown", mediaType = MediaType.ANIME, status = MediaStatus.WATCHING, currentEpisodes = 5)
+        assertEquals(null, animeEp.knownProgressFraction())
+        assertEquals(0.5f, animeEp.progressFraction, 0.001f)
+        assertEquals(0f, animeEp.copy(currentEpisodes = 0).progressFraction, 0.001f)
+
+        val animeWatchTime = MediaEntry(
+            title = "Watched Mid Episode",
+            mediaType = MediaType.ANIME,
+            status = MediaStatus.WATCHING,
+            currentEpisodes = 0,
+            currentTimeSeconds = 125
+        )
+        assertEquals(0.5f, animeWatchTime.progressFraction, 0.001f)
+
+        val volumeOnly = MediaEntry(
+            title = "Vol Only",
+            mediaType = MediaType.MANGA,
+            status = MediaStatus.WATCHING,
+            trackingUnit = TrackingUnit.VOLUMES,
+            currentVolumes = 3
+        )
+        assertEquals(0.5f, volumeOnly.progressFraction, 0.001f)
+        assertEquals(0f, volumeOnly.copy(currentVolumes = 0).progressFraction, 0.001f)
+
+        val pageOnly = MediaEntry(
+            title = "Page Only",
+            mediaType = MediaType.BOOK,
+            status = MediaStatus.WATCHING,
+            trackingUnit = TrackingUnit.PAGES,
+            currentPages = 25
+        )
+        assertEquals(0.5f, pageOnly.progressFraction, 0.001f)
+        assertEquals(0f, pageOnly.copy(currentPages = 0).progressFraction, 0.001f)
+
+        val combinedWithVolumes = MediaEntry(
+            title = "Combined Unknown",
+            mediaType = MediaType.MANGA,
+            status = MediaStatus.WATCHING,
+            trackingUnit = TrackingUnit.COMBINED,
+            currentChapters = 0,
+            currentVolumes = 2
+        )
+        assertEquals(0.5f, combinedWithVolumes.progressFraction, 0.001f)
+
+        val movieWithTimeNoRuntime = MediaEntry(
+            title = "Unknown Runtime Film",
+            mediaType = MediaType.MOVIE,
+            status = MediaStatus.WATCHING,
+            currentTimeSeconds = 600
+        )
+        assertEquals(0.5f, movieWithTimeNoRuntime.progressFraction, 0.001f)
+        assertEquals(0f, movieWithTimeNoRuntime.copy(currentTimeSeconds = null).progressFraction, 0.001f)
     }
 
     @Test

@@ -58,6 +58,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 /**
  * Result of reading an import file: a Jellyfin library/user picker, parsed entries for the category picker,
@@ -105,9 +106,9 @@ data class ImportPreviewState(
     val jellyfin: JellyfinImportPreview? = null
 ) {
     val totalCount: Int get() = jellyfin?.totalCount ?: allEntries.size
+    private val normalizedSelectedKeys: Set<String> by lazy { normalizeCategoryKeys(selectedCategoryKeys) }
     val selectedCount: Int get() = jellyfin?.selectedCount ?: allEntries.count { entry ->
-        val key = getCategoryKeyForEntry(entry)
-        selectedCategoryKeys.contains(key)
+        isCategoryKeySelected(entry, normalizedSelectedKeys)
     }
 }
 
@@ -124,129 +125,180 @@ fun getCategoryKeyForEntry(entry: MediaEntry): String {
     }
 }
 
-fun buildCategoryGroups(entries: List<MediaEntry>): List<ImportCategoryGroup> {
+internal fun normalizeCategoryKeys(keys: Iterable<String>): Set<String> =
+    keys.mapTo(HashSet()) { it.lowercase(Locale.ROOT) }
+
+internal fun isCategoryKeySelected(entry: MediaEntry, normalizedSelectedKeys: Set<String>): Boolean =
+    normalizedSelectedKeys.contains(getCategoryKeyForEntry(entry).lowercase(Locale.ROOT))
+
+private fun appendGroupsForCategory(
+    groups: MutableList<ImportCategoryGroup>,
+    baseKey: String,
+    categoryKeyForSubLookup: String,
+    displayTitle: String,
+    isCustomCategory: Boolean,
+    mediaType: MediaType?,
+    customCategoryName: String?,
+    categoryEntries: List<MediaEntry>,
+    definedSubCategories: List<SubCategory>
+) {
+    if (categoryEntries.isEmpty()) return
+
+    val definedForCategory = definedSubCategories
+        .filter { it.categoryKey.trim().equals(categoryKeyForSubLookup, ignoreCase = true) }
+        .map { it.name.trim() }
+        .filter { it.isNotBlank() }
+    val definedLookup = definedForCategory.associateBy { it.lowercase(Locale.ROOT) }
+
+    val entrySubNames = categoryEntries.mapNotNull { it.subCategory?.trim() }
+        .filter { it.isNotBlank() }
+
+    val subCatNames = (definedForCategory + entrySubNames)
+        .distinctBy { it.lowercase(Locale.ROOT) }
+        .sortedWith(String.CASE_INSENSITIVE_ORDER)
+
+    if (subCatNames.isEmpty()) {
+        groups.add(
+            ImportCategoryGroup(
+                key = baseKey,
+                displayName = displayTitle,
+                isCustomCategory = isCustomCategory,
+                isSubCategory = false,
+                mediaType = mediaType,
+                customCategoryName = customCategoryName,
+                count = categoryEntries.size
+            )
+        )
+        return
+    }
+
+    for (subName in subCatNames) {
+        val canonicalSubName = definedLookup[subName.lowercase(Locale.ROOT)] ?: subName
+        val count = categoryEntries.count { it.subCategory?.trim().equals(canonicalSubName, ignoreCase = true) }
+        val isDefined = definedLookup.containsKey(subName.lowercase(Locale.ROOT))
+        if (count > 0 || isDefined) {
+            groups.add(
+                ImportCategoryGroup(
+                    key = "$baseKey:SUB:$canonicalSubName",
+                    displayName = canonicalSubName,
+                    parentCategoryName = displayTitle,
+                    isCustomCategory = isCustomCategory,
+                    isSubCategory = true,
+                    mediaType = mediaType,
+                    customCategoryName = customCategoryName,
+                    subCategoryName = canonicalSubName,
+                    count = count
+                )
+            )
+        }
+    }
+
+    val uncategorizedCount = categoryEntries.count { it.subCategory.isNullOrBlank() }
+    if (uncategorizedCount > 0) {
+        groups.add(
+            ImportCategoryGroup(
+                key = baseKey,
+                displayName = "$displayTitle (Uncategorized)",
+                parentCategoryName = displayTitle,
+                isCustomCategory = isCustomCategory,
+                isSubCategory = false,
+                mediaType = mediaType,
+                customCategoryName = customCategoryName,
+                count = uncategorizedCount
+            )
+        )
+    }
+}
+
+fun buildCategoryGroups(
+    entries: List<MediaEntry>,
+    definedSubCategories: List<SubCategory> = emptyList()
+): List<ImportCategoryGroup> {
     val groups = mutableListOf<ImportCategoryGroup>()
 
     // 1. Built-in types
     for (type in MediaType.entries) {
         val typeEntries = entries.filter { it.customCategory.isNullOrBlank() && it.mediaType == type }
-        if (typeEntries.isEmpty()) continue
-
-        val subCatNames = typeEntries.mapNotNull { it.subCategory?.trim() }
-            .filter { it.isNotBlank() }
-            .distinct()
-            .sortedWith(String.CASE_INSENSITIVE_ORDER)
-
-        if (subCatNames.isEmpty()) {
-            groups.add(
-                ImportCategoryGroup(
-                    key = "TYPE:${type.name}",
-                    displayName = type.displayName,
-                    isCustomCategory = false,
-                    isSubCategory = false,
-                    mediaType = type,
-                    customCategoryName = null,
-                    count = typeEntries.size
-                )
-            )
-        } else {
-            for (subName in subCatNames) {
-                val count = typeEntries.count { it.subCategory?.trim().equals(subName, ignoreCase = true) }
-                if (count > 0) {
-                    groups.add(
-                        ImportCategoryGroup(
-                            key = "TYPE:${type.name}:SUB:$subName",
-                            displayName = subName,
-                            parentCategoryName = type.displayName,
-                            isCustomCategory = false,
-                            isSubCategory = true,
-                            mediaType = type,
-                            subCategoryName = subName,
-                            count = count
-                        )
-                    )
-                }
-            }
-            val uncategorizedCount = typeEntries.count { it.subCategory.isNullOrBlank() }
-            if (uncategorizedCount > 0) {
-                groups.add(
-                    ImportCategoryGroup(
-                        key = "TYPE:${type.name}",
-                        displayName = "${type.displayName} (Uncategorized)",
-                        parentCategoryName = type.displayName,
-                        isCustomCategory = false,
-                        isSubCategory = false,
-                        mediaType = type,
-                        count = uncategorizedCount
-                    )
-                )
-            }
-        }
+        appendGroupsForCategory(
+            groups = groups,
+            baseKey = "TYPE:${type.name}",
+            categoryKeyForSubLookup = type.name,
+            displayTitle = type.displayName,
+            isCustomCategory = false,
+            mediaType = type,
+            customCategoryName = null,
+            categoryEntries = typeEntries,
+            definedSubCategories = definedSubCategories
+        )
     }
 
     // 2. Custom categories
     val customCatNames = entries.mapNotNull { it.customCategory?.trim() }
         .filter { it.isNotBlank() }
-        .distinct()
+        .distinctBy { it.lowercase(Locale.ROOT) }
         .sortedWith(String.CASE_INSENSITIVE_ORDER)
 
     for (catName in customCatNames) {
         val catEntries = entries.filter { it.customCategory?.trim().equals(catName, ignoreCase = true) }
-        if (catEntries.isEmpty()) continue
-
-        val subCatNames = catEntries.mapNotNull { it.subCategory?.trim() }
-            .filter { it.isNotBlank() }
-            .distinct()
-            .sortedWith(String.CASE_INSENSITIVE_ORDER)
-
-        if (subCatNames.isEmpty()) {
-            groups.add(
-                ImportCategoryGroup(
-                    key = "CUSTOM:$catName",
-                    displayName = catName,
-                    isCustomCategory = true,
-                    isSubCategory = false,
-                    mediaType = null,
-                    customCategoryName = catName,
-                    count = catEntries.size
-                )
-            )
-        } else {
-            for (subName in subCatNames) {
-                val count = catEntries.count { it.subCategory?.trim().equals(subName, ignoreCase = true) }
-                if (count > 0) {
-                    groups.add(
-                        ImportCategoryGroup(
-                            key = "CUSTOM:$catName:SUB:$subName",
-                            displayName = subName,
-                            parentCategoryName = catName,
-                            isCustomCategory = true,
-                            isSubCategory = true,
-                            customCategoryName = catName,
-                            subCategoryName = subName,
-                            count = count
-                        )
-                    )
-                }
-            }
-            val uncategorizedCount = catEntries.count { it.subCategory.isNullOrBlank() }
-            if (uncategorizedCount > 0) {
-                groups.add(
-                    ImportCategoryGroup(
-                        key = "CUSTOM:$catName",
-                        displayName = "$catName (Uncategorized)",
-                        parentCategoryName = catName,
-                        isCustomCategory = true,
-                        isSubCategory = false,
-                        customCategoryName = catName,
-                        count = uncategorizedCount
-                    )
-                )
-            }
-        }
+        appendGroupsForCategory(
+            groups = groups,
+            baseKey = "CUSTOM:$catName",
+            categoryKeyForSubLookup = catName,
+            displayTitle = catName,
+            isCustomCategory = true,
+            mediaType = null,
+            customCategoryName = catName,
+            categoryEntries = catEntries,
+            definedSubCategories = definedSubCategories
+        )
     }
 
     return groups
+}
+
+data class ExportCategorySection(
+    val parentKey: String,
+    val displayName: String,
+    val isCustomCategory: Boolean,
+    val mediaType: MediaType?,
+    val customCategoryName: String? = null,
+    val items: List<ImportCategoryGroup>
+) {
+    val hasSubCategories: Boolean get() = items.any { it.isSubCategory }
+    val totalCount: Int get() = items.sumOf { it.count }
+    val allKeys: Set<String> get() = items.map { it.key }.toSet()
+}
+
+fun buildExportCategorySections(groups: List<ImportCategoryGroup>): List<ExportCategorySection> {
+    val grouped = LinkedHashMap<String, MutableList<ImportCategoryGroup>>()
+    for (group in groups) {
+        val parentKey = if (group.isCustomCategory) {
+            "CUSTOM:${group.customCategoryName ?: group.displayName}"
+        } else {
+            "TYPE:${group.mediaType?.name ?: group.displayName}"
+        }
+        grouped.getOrPut(parentKey.lowercase(Locale.ROOT)) { mutableListOf() }.add(group)
+    }
+    return grouped.values.map { list ->
+        val first = list.first()
+        val parentKey = if (first.isCustomCategory) {
+            "CUSTOM:${first.customCategoryName ?: first.displayName}"
+        } else {
+            "TYPE:${first.mediaType?.name ?: first.displayName}"
+        }
+        val title = first.parentCategoryName
+            ?: first.customCategoryName
+            ?: first.mediaType?.displayName
+            ?: first.displayName
+        ExportCategorySection(
+            parentKey = parentKey,
+            displayName = title,
+            isCustomCategory = first.isCustomCategory,
+            mediaType = first.mediaType,
+            customCategoryName = first.customCategoryName,
+            items = list
+        )
+    }
 }
 
 enum class ExportDestination {
@@ -259,16 +311,20 @@ data class ExportPreviewState(
     val allEntries: List<MediaEntry>,
     val categoryGroups: List<ImportCategoryGroup>,
     val selectedCategoryKeys: Set<String> = emptySet(),
+    val subCategories: List<SubCategory> = emptyList(),
     val isExporting: Boolean = false
 ) {
+    private val normalizedSelectedKeys: Set<String> by lazy { normalizeCategoryKeys(selectedCategoryKeys) }
+    val sections: List<ExportCategorySection> by lazy { buildExportCategorySections(categoryGroups) }
     val totalCount: Int get() = allEntries.size
-    val selectedCount: Int get() = allEntries.count { entry ->
-        val key = getCategoryKeyForEntry(entry)
-        selectedCategoryKeys.contains(key)
-    }
-    fun getFilteredEntries(): List<MediaEntry> = allEntries.filter { entry ->
-        selectedCategoryKeys.contains(getCategoryKeyForEntry(entry))
-    }
+    val selectedCount: Int get() = allEntries.count { isCategoryKeySelected(it, normalizedSelectedKeys) }
+    val isAllSelected: Boolean
+        get() = categoryGroups.isNotEmpty() &&
+            categoryGroups.all { normalizedSelectedKeys.contains(it.key.lowercase(Locale.ROOT)) }
+
+    fun isKeySelected(key: String): Boolean = normalizedSelectedKeys.contains(key.lowercase(Locale.ROOT))
+
+    fun getFilteredEntries(): List<MediaEntry> = allEntries.filter { isCategoryKeySelected(it, normalizedSelectedKeys) }
 }
 
 internal fun formatImportStatusMessage(
@@ -416,8 +472,9 @@ class SettingsViewModel(
                 )
                 return entries to payload.subCategories
             }
+            val normalizedSelected = normalizeCategoryKeys(preview.selectedCategoryKeys)
             val selectedEntries = preview.allEntries
-                .filter { entry -> preview.selectedCategoryKeys.contains(getCategoryKeyForEntry(entry)) }
+                .filter { entry -> isCategoryKeySelected(entry, normalizedSelected) }
             val entries = preparePreviewEntriesForImport(
                 entries = selectedEntries,
                 importFavorites = preview.importFavorites,
@@ -1582,8 +1639,8 @@ class SettingsViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isPreparingExport = true, statusMessage = null) }
             try {
-                val allEntries = withContext(Dispatchers.IO) {
-                    repository.getAllEntriesSync()
+                val (allEntries, allSubCategories) = withContext(Dispatchers.IO) {
+                    repository.getAllEntriesSync() to repository.getAllSubCategoriesSync()
                 }
 
                 if (allEntries.isEmpty()) {
@@ -1597,7 +1654,7 @@ class SettingsViewModel(
                     return@launch
                 }
 
-                val groups = buildCategoryGroups(allEntries)
+                val groups = buildCategoryGroups(allEntries, allSubCategories)
                 val allKeys = groups.map { it.key }.toSet()
                 _uiState.update {
                     it.copy(
@@ -1606,7 +1663,8 @@ class SettingsViewModel(
                             destination = destination,
                             allEntries = allEntries,
                             categoryGroups = groups,
-                            selectedCategoryKeys = allKeys
+                            selectedCategoryKeys = allKeys,
+                            subCategories = allSubCategories
                         )
                     )
                 }
@@ -1633,10 +1691,30 @@ class SettingsViewModel(
         _uiState.update { state ->
             val preview = state.exportPreview ?: return@update state
             val currentKeys = preview.selectedCategoryKeys
-            val newKeys = if (currentKeys.contains(categoryKey)) {
-                currentKeys - categoryKey
+            val hasKey = currentKeys.any { it.equals(categoryKey, ignoreCase = true) }
+            val newKeys = if (hasKey) {
+                currentKeys.filterNot { it.equals(categoryKey, ignoreCase = true) }.toSet()
             } else {
                 currentKeys + categoryKey
+            }
+            state.copy(exportPreview = preview.copy(selectedCategoryKeys = newKeys))
+        }
+    }
+
+    fun toggleExportCategoryKeys(sectionKeys: Set<String>) {
+        if (sectionKeys.isEmpty()) return
+        _uiState.update { state ->
+            val preview = state.exportPreview ?: return@update state
+            val normalizedSection = normalizeCategoryKeys(sectionKeys)
+            val allSelected = sectionKeys.all { preview.isKeySelected(it) }
+            val newKeys = if (allSelected) {
+                preview.selectedCategoryKeys
+                    .filterNot { normalizedSection.contains(it.lowercase(Locale.ROOT)) }
+                    .toSet()
+            } else {
+                preview.selectedCategoryKeys
+                    .filterNot { normalizedSection.contains(it.lowercase(Locale.ROOT)) }
+                    .toSet() + sectionKeys
             }
             state.copy(exportPreview = preview.copy(selectedCategoryKeys = newKeys))
         }
@@ -1669,7 +1747,7 @@ class SettingsViewModel(
             _uiState.update {
                 it.copy(
                     exportPreview = null,
-                    statusMessage = "No categories were selected for export",
+                    statusMessage = "No categories or subcategories were selected for export",
                     isErrorMessage = true
                 )
             }
@@ -1718,7 +1796,7 @@ class SettingsViewModel(
             _uiState.update {
                 it.copy(
                     exportPreview = null,
-                    statusMessage = "No categories were selected for export",
+                    statusMessage = "No categories or subcategories were selected for export",
                     isErrorMessage = true
                 )
             }
@@ -1752,8 +1830,9 @@ class SettingsViewModel(
             try {
                 val profile = repository.activeUser.value
                 val (exportedCount, exported) = withContext(Dispatchers.IO) {
+                    val normalizedSaved = savedCategoryKeys?.let { normalizeCategoryKeys(it) }.orEmpty()
                     val entries = cachedEntries ?: repository.getAllEntriesSync().filter { entry ->
-                        savedCategoryKeys!!.contains(getCategoryKeyForEntry(entry))
+                        isCategoryKeySelected(entry, normalizedSaved)
                     }
                     if (entries.isEmpty()) {
                         throw IllegalStateException("Selected categories contain no entries to export")

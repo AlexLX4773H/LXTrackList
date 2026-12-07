@@ -120,7 +120,12 @@ object JsonExporter {
             entries.any { it.customCategory.equals(cat.name, ignoreCase = true) }
         }
         val usedSubCategories = subCategories.filter { sub ->
-            entries.any { it.subCategory.equals(sub.name, ignoreCase = true) }
+            entries.any { entry ->
+                val entryCategoryKey = entry.customCategory?.trim()?.takeIf { it.isNotBlank() }
+                    ?: entry.mediaType.name
+                entryCategoryKey.equals(sub.categoryKey.trim(), ignoreCase = true) &&
+                    entry.subCategory?.trim().equals(sub.name.trim(), ignoreCase = true)
+            }
         }
         return usedCategories to usedSubCategories
     }

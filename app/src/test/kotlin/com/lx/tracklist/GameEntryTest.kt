@@ -143,7 +143,8 @@ class GameEntryTest {
             customUnitTotal = 0.0
         )
         assertEquals("42 Hours", hoursGame.displayProgress)
-        assertEquals(0f, hoursGame.progressFraction, 0.001f)
+        assertEquals(0.5f, hoursGame.progressFraction, 0.001f)
+        assertEquals(0f, hoursGame.copy(customUnitCurrent = 0.0).progressFraction, 0.001f)
 
         val nextHour = hoursGame.incrementProgress()
         assertEquals(43.0, nextHour.customUnitCurrent, 0.001)

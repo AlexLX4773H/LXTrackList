@@ -79,6 +79,8 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.FileDownload
@@ -135,6 +137,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.TriStateCheckbox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -153,6 +156,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -1049,12 +1053,12 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.width(10.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Confirm Export",
+                            text = "Custom Export Options",
                             style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = LXTextPrimary
                         )
                         Text(
-                            text = "Choose types and categories to include in backup",
+                            text = "Choose destination, categories & subcategories to export",
                             style = MaterialTheme.typography.labelMedium,
                             color = LXTextSecondary
                         )
@@ -1139,7 +1143,7 @@ fun SettingsScreen(
 
                             TextButton(
                                 onClick = {
-                                    if (exportPreview.selectedCategoryKeys.size == exportPreview.categoryGroups.size) {
+                                    if (exportPreview.isAllSelected) {
                                         viewModel.deselectAllExportCategories()
                                     } else {
                                         viewModel.selectAllExportCategories()
@@ -1148,7 +1152,7 @@ fun SettingsScreen(
                                 enabled = !exportPreview.isExporting
                             ) {
                                 Text(
-                                    text = if (exportPreview.selectedCategoryKeys.size == exportPreview.categoryGroups.size) "Deselect All" else "Select All",
+                                    text = if (exportPreview.isAllSelected) "Deselect All" else "Select All",
                                     color = LXPrimaryGreen,
                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold)
                                 )
@@ -1157,21 +1161,32 @@ fun SettingsScreen(
                     }
 
                     Text(
-                        text = "Categories to export:",
+                        text = "Categories & Subcategories to export:",
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = LXTextSecondary
                     )
 
-                    // Categories checklist
+                    // Categories & Subcategories checklist
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        exportPreview.categoryGroups.forEach { group ->
-                            val isChecked = exportPreview.selectedCategoryKeys.contains(group.key)
-                            CategoryGroupCard(
-                                group = group,
-                                isSelected = isChecked,
-                                isEnabled = !exportPreview.isExporting,
-                                onToggle = { viewModel.toggleExportCategorySelection(group.key) }
-                            )
+                        exportPreview.sections.forEach { section ->
+                            if (!section.hasSubCategories && section.items.size == 1) {
+                                val group = section.items.first()
+                                CategoryGroupCard(
+                                    group = group,
+                                    isSelected = exportPreview.isKeySelected(group.key),
+                                    isEnabled = !exportPreview.isExporting,
+                                    onToggle = { viewModel.toggleExportCategorySelection(group.key) }
+                                )
+                            } else {
+                                ExportCategorySectionCard(
+                                    section = section,
+                                    subCategories = exportPreview.subCategories,
+                                    isKeySelected = exportPreview::isKeySelected,
+                                    isEnabled = !exportPreview.isExporting,
+                                    onToggleSection = { viewModel.toggleExportCategoryKeys(section.allKeys) },
+                                    onToggleItem = { key -> viewModel.toggleExportCategorySelection(key) }
+                                )
+                            }
                         }
                     }
                 }
@@ -1717,16 +1732,7 @@ private fun CategoryGroupCard(
             Spacer(modifier = Modifier.width(6.dp))
 
             Icon(
-                imageVector = when {
-                    group.isCustomCategory -> Icons.Default.Bookmark
-                    group.mediaType == MediaType.ANIME -> Icons.Default.LiveTv
-                    group.mediaType == MediaType.MANGA -> Icons.AutoMirrored.Filled.MenuBook
-                    group.mediaType == MediaType.MANHWA -> Icons.Default.PhoneAndroid
-                    group.mediaType == MediaType.MOVIE -> Icons.Default.Movie
-                    group.mediaType == MediaType.SHOW -> Icons.Default.Tv
-                    group.mediaType == MediaType.BOOK -> Icons.Default.Book
-                    else -> Icons.Default.Bookmark
-                },
+                imageVector = categoryIconForGroup(group.isCustomCategory, group.mediaType),
                 contentDescription = null,
                 tint = if (isSelected) LXPrimaryGreen else LXTextSecondary,
                 modifier = Modifier.size(18.dp)
@@ -1815,6 +1821,214 @@ private fun CategoryGroupCard(
                 maxLines = 1,
                 softWrap = false
             )
+        }
+    }
+}
+
+private fun categoryIconForGroup(isCustomCategory: Boolean, mediaType: MediaType?) =
+    if (isCustomCategory || mediaType == null) Icons.Default.Bookmark else getCategoryIcon(mediaType)
+
+@Composable
+private fun ExportCategorySectionCard(
+    section: ExportCategorySection,
+    subCategories: List<SubCategory>,
+    isKeySelected: (String) -> Boolean,
+    isEnabled: Boolean,
+    onToggleSection: () -> Unit,
+    onToggleItem: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember(section.parentKey) { mutableStateOf(true) }
+    val selectedItemCount = section.items.count { isKeySelected(it.key) }
+    val toggleState = when (selectedItemCount) {
+        0 -> ToggleableState.Off
+        section.items.size -> ToggleableState.On
+        else -> ToggleableState.Indeterminate
+    }
+    val selectedEntryCount = section.items.filter { isKeySelected(it.key) }.sumOf { it.count }
+    val isAnySelected = selectedItemCount > 0
+    val categoryLookupKey = section.customCategoryName ?: section.mediaType?.name ?: section.displayName
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (isAnySelected) LXPrimaryGreen.copy(alpha = 0.08f) else LXSurfaceElevated)
+            .border(
+                width = 1.dp,
+                color = if (isAnySelected) LXPrimaryGreen.copy(alpha = 0.55f) else LXBorder,
+                shape = RoundedCornerShape(8.dp)
+            )
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = isEnabled) { expanded = !expanded }
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                TriStateCheckbox(
+                    state = toggleState,
+                    onClick = onToggleSection,
+                    enabled = isEnabled,
+                    colors = CheckboxDefaults.colors(
+                        checkedColor = LXPrimaryGreen,
+                        checkmarkColor = LXBackgroundBlack,
+                        uncheckedColor = LXTextSecondary
+                    )
+                )
+
+                Spacer(modifier = Modifier.width(6.dp))
+
+                Icon(
+                    imageVector = categoryIconForGroup(section.isCustomCategory, section.mediaType),
+                    contentDescription = null,
+                    tint = if (isAnySelected) LXPrimaryGreen else LXTextSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+
+                Spacer(modifier = Modifier.width(8.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = section.displayName,
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = LXTextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "$selectedItemCount/${section.items.size} groups selected",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isAnySelected) LXPrimaryGreen else LXTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.width(8.dp))
+
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(LXSurfaceBlack)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    val countText = if (selectedEntryCount == section.totalCount) {
+                        "${section.totalCount} ${if (section.totalCount == 1) "item" else "items"}"
+                    } else {
+                        "$selectedEntryCount/${section.totalCount} items"
+                    }
+                    Text(
+                        text = countText,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                        color = LXTextSecondary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                Icon(
+                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    contentDescription = if (expanded) "Collapse subcategories" else "Expand subcategories",
+                    tint = LXTextSecondary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+
+        if (expanded) {
+            HorizontalDivider(color = LXBorder.copy(alpha = 0.6f), thickness = 1.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 18.dp, end = 10.dp, top = 6.dp, bottom = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                section.items.forEach { item ->
+                    val itemSelected = isKeySelected(item.key)
+                    val subColorHex = if (item.isSubCategory) {
+                        subCategories.firstOrNull { sub ->
+                            sub.categoryKey.trim().equals(categoryLookupKey, ignoreCase = true) &&
+                                sub.name.trim().equals(item.subCategoryName ?: item.displayName, ignoreCase = true)
+                        }?.colorHex
+                    } else null
+                    val accentColor = subColorHex?.let { parseHexColor(it) } ?: LXPrimaryGreen
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (itemSelected) accentColor.copy(alpha = 0.12f) else LXSurfaceBlack.copy(alpha = 0.6f))
+                            .border(
+                                width = 1.dp,
+                                color = if (itemSelected) accentColor.copy(alpha = 0.45f) else LXBorder.copy(alpha = 0.6f),
+                                shape = RoundedCornerShape(6.dp)
+                            )
+                            .clickable(enabled = isEnabled) { onToggleItem(item.key) }
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Checkbox(
+                                checked = itemSelected,
+                                onCheckedChange = { onToggleItem(item.key) },
+                                enabled = isEnabled,
+                                colors = CheckboxDefaults.colors(
+                                    checkedColor = LXPrimaryGreen,
+                                    checkmarkColor = LXBackgroundBlack,
+                                    uncheckedColor = LXTextSecondary
+                                )
+                            )
+
+                            Spacer(modifier = Modifier.width(6.dp))
+
+                            if (item.isSubCategory) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(accentColor)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (item.isSubCategory) item.displayName else "No Subcategory",
+                                    style = MaterialTheme.typography.bodySmall.copy(
+                                        fontWeight = if (item.isSubCategory) FontWeight.SemiBold else FontWeight.Medium
+                                    ),
+                                    color = if (item.isSubCategory) LXTextPrimary else LXTextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.width(8.dp))
+
+                        Text(
+                            text = "${item.count} ${if (item.count == 1) "item" else "items"}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+                            color = LXTextSecondary,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
         }
     }
 }

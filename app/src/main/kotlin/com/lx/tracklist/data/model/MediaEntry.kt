@@ -709,10 +709,15 @@ data class MediaEntry(
     /**
      * How far along this entry is (0..1), drawn by the progress bars and used by "sort by progress". It follows the
      * counts the card shows (e.g. "Ch 4/455" is about 1%) whatever the status; only when there is nothing to measure
-     * against (no total, aired count, duration...) does it fall back to the status: Completed = full, otherwise empty.
+     * against (no total, aired count, duration...) does it fall back to Completed = full (1f), non-zero current
+     * progress = middle (0.5f), otherwise empty (0f).
      */
     val progressFraction: Float
-        get() = knownProgressFraction() ?: if (status == MediaStatus.COMPLETED) 1f else 0f
+        get() = knownProgressFraction() ?: when {
+            status == MediaStatus.COMPLETED -> 1f
+            hasCurrentProgress() -> 0.5f
+            else -> 0f
+        }
 
     /**
      * Progress measured from the entry's own counts, or `null` when there is no known denominator to measure
@@ -763,6 +768,20 @@ data class MediaEntry(
 
     private fun ratioOrNull(current: Int, denominator: Int): Float? =
         if (denominator > 0) (current.toFloat() / denominator).coerceIn(0f, 1f) else null
+
+    /** Returns true when the entry has non-zero progress even though no total/aired denominator is known. */
+    private fun hasCurrentProgress(): Boolean = when (mediaType) {
+        MediaType.ANIME, MediaType.SHOW ->
+            getTotalWatchedEpisodes() > 0 || getEffectiveCurrentTimeSeconds() != null
+        MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> when (effectivePrimaryReadingUnit()) {
+            TrackingUnit.VOLUMES -> currentVolumes > 0
+            TrackingUnit.PAGES -> currentPages > 0
+            else -> currentChapters > 0 || (trackingUnit == TrackingUnit.COMBINED && currentVolumes > 0)
+        }
+        MediaType.MOVIE -> getEffectiveCurrentTimeSeconds() != null
+        MediaType.GAME -> trackingUnit != TrackingUnit.PERCENTAGE && customUnitCurrent > 0.0
+        MediaType.MUSIC -> false
+    }
 
     /** Returns true when "+" should ask whether to move a planned entry into active tracking. */
     fun shouldPromptStatusOnIncrement(): Boolean =
