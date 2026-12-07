@@ -11,7 +11,9 @@ import com.lx.tracklist.data.local.FailedCoverTracker
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaType
+import com.lx.tracklist.data.model.MetadataMergeRules
 import com.lx.tracklist.data.repository.MediaRepository
+import com.lx.tracklist.ui.search.OriginalLanguageRegistry
 import com.lx.tracklist.util.NotificationHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -589,7 +591,6 @@ object JikanSyncManager {
                 JikanApiClient.searchMediaDetailsByTitle(title = entry.title, isManga = isManga, isManhwa = isManhwa)
         }
 
-        var usedFallbackResolution = false
         var detailsResult: Result<JikanMediaDetails> = fetchPrimary()
 
         if (detailsResult.isFailure && (detailsResult.exceptionOrNull() is RateLimitException || detailsResult.exceptionOrNull()?.message?.contains("429") == true)) {
@@ -605,7 +606,6 @@ object JikanSyncManager {
             )
             if (titleRes.isSuccess) {
                 detailsResult = titleRes
-                usedFallbackResolution = true
             }
         }
 
@@ -616,7 +616,6 @@ object JikanSyncManager {
                 val res = JikanApiClient.queryAniListById(aniListId = descId, isManga = isManga)
                 if (res.isSuccess) {
                     detailsResult = res
-                    usedFallbackResolution = true
                     break
                 }
             }
@@ -632,7 +631,6 @@ object JikanSyncManager {
                 )
                 if (res.isSuccess) {
                     detailsResult = res
-                    usedFallbackResolution = true
                     break
                 }
             }
@@ -688,7 +686,6 @@ object JikanSyncManager {
                 val (updatedEntry, hasChanges) = applyJikanMetadataToFresh(
                     latest = latest,
                     details = details,
-                    usedFallbackResolution = usedFallbackResolution,
                     isCoverBroken = isCoverBroken,
                     fetchedRelatedJson = fetchedRelatedJson,
                     forceRefresh = forceRefresh,
@@ -721,354 +718,163 @@ object JikanSyncManager {
         return JikanSyncItemResult(hasChanges = false, isSuccess = false, errorMessage = err, isRateLimit = isRateLimit)
     }
 
+    /**
+     * Merges [details] into [latest]. A field is filled when the entry has no value, and
+     * overwritten on [forceRefresh]. A record whose title confidently matches the entry is the
+     * same work, so it also overwrites the titles, tags, creator and 18+ flag a shared MAL id
+     * may have left wrong. Returns the merged entry and whether any metadata changed.
+     */
     internal fun applyJikanMetadataToFresh(
         latest: MediaEntry,
         details: JikanMediaDetails,
-        usedFallbackResolution: Boolean = false,
         isCoverBroken: Boolean = false,
         fetchedRelatedJson: String? = null,
         forceRefresh: Boolean = false,
         now: Long = System.currentTimeMillis(),
         replaceCustomCovers: Boolean = false
     ): Pair<MediaEntry, Boolean> {
-        var hasChanges = false
-        var finalCoverUri: String? = latest.coverImageUri
-        var finalExternalId: String? = latest.externalId
-        var finalExternalSource: String? = latest.externalSource
         val isManga = isMangaType(latest.mediaType)
+        val isMovie = latest.mediaType == MediaType.MOVIE
+        val isEpisodic = !isManga && !isMovie
+        val confirmedMatch = TachiyomiResolverManager.isConfidentExactMatch(latest.title, details)
+        val isEntryAiring = details.isAiring ?: latest.isAiring
+        val (externalSource, externalId) = resolveSyncedExternalRef(latest, details)
 
-        // JOB-13: Never overwrite a valid stored external ID/source even when fallback details are used.
-        val needsNewExternalId = finalExternalId.isNullOrBlank() || !hasValidExternalId(latest)
-        if (needsNewExternalId) {
-            val ref = details.preferredExternalRef()
-            if (ref != null) {
-                if (ref.first != latest.externalSource || ref.second != latest.externalId) {
-                    finalExternalSource = ref.first
-                    finalExternalId = ref.second
-                    hasChanges = true
-                }
-            } else if (ExternalSources.canonical(details.sourceProvider) == ExternalSources.MANGADEX) {
-                val mdId = details.url?.substringAfterLast('/')?.takeIf { it.isNotBlank() }
-                if (!mdId.isNullOrBlank() && (mdId != latest.externalId || ExternalSources.MANGADEX != latest.externalSource)) {
-                    finalExternalId = mdId
-                    finalExternalSource = ExternalSources.MANGADEX
-                    hasChanges = true
-                }
-            }
-        } else {
-            val canonicalLatestSource = ExternalSources.canonical(latest.externalSource, finalExternalId)
-            if (canonicalLatestSource != null && canonicalLatestSource != latest.externalSource) {
-                finalExternalSource = canonicalLatestSource
-                hasChanges = true
-            }
-        }
-
-        val resolvedPoster = SyncJobReadiness.resolveSyncedCoverUri(
+        val coverUri = SyncJobReadiness.resolveSyncedCoverUri(
             existingUri = latest.coverImageUri,
             incomingUri = details.posterUrl,
             isCoverBroken = isCoverBroken,
             forceRefresh = forceRefresh,
             replaceCustomCovers = replaceCustomCovers
-        )
-        if (resolvedPoster != latest.coverImageUri && !resolvedPoster.isNullOrBlank()) {
-            finalCoverUri = resolvedPoster
-            hasChanges = true
-        }
+        ).takeUnless { it.isNullOrBlank() } ?: latest.coverImageUri
 
-        val newEpisodeLength = if (latest.mediaType != MediaType.MOVIE && !isManga) {
-            if (details.durationMinutes != null && details.durationMinutes > 0 &&
-                (latest.episodeLengthMinutes == null || latest.episodeLengthMinutes == 0 || forceRefresh) &&
-                details.durationMinutes != latest.episodeLengthMinutes
-            ) {
-                hasChanges = true
-                details.durationMinutes
-            } else {
-                latest.episodeLengthMinutes
-            }
-        } else {
-            latest.episodeLengthMinutes
-        }
+        val totalEpisodes = if (isEpisodic) {
+            fillOrOverwrite(latest.totalEpisodes, details.totalEpisodes.positive(), forceRefresh, latest.totalEpisodes == 0)
+        } else latest.totalEpisodes
+        val episodeLength = if (isEpisodic) {
+            fillOrOverwrite(latest.episodeLengthMinutes, details.durationMinutes.positive(), forceRefresh, latest.episodeLengthMinutes.isUnset())
+        } else latest.episodeLengthMinutes
+        val movieDuration = if (isMovie) {
+            fillOrOverwrite(latest.durationMinutes, details.durationMinutes.positive(), forceRefresh, latest.durationMinutes.isUnset())
+        } else latest.durationMinutes
 
-        val newDurationMinutes = if (latest.mediaType == MediaType.MOVIE) {
-            if (details.durationMinutes != null && details.durationMinutes > 0 &&
-                (latest.durationMinutes == null || latest.durationMinutes == 0 || forceRefresh) &&
-                details.durationMinutes != latest.durationMinutes
-            ) {
-                hasChanges = true
-                details.durationMinutes
-            } else {
-                latest.durationMinutes
-            }
-        } else {
-            latest.durationMinutes
-        }
+        val totalChapters = if (isManga) {
+            fillOrOverwrite(latest.totalChapters, details.totalChapters.positive(), forceRefresh || isEntryAiring, latest.totalChapters == 0)
+        } else latest.totalChapters
+        val airedChapters = if (isManga) {
+            val candidate = details.airedChapters ?: details.totalChapters.positive()?.takeIf { isEntryAiring }
+            candidate.positive() ?: latest.airedChapters
+        } else latest.airedChapters
+        val totalVolumes = if (isManga) {
+            fillOrOverwrite(latest.totalVolumes, details.totalVolumes.positive(), forceRefresh, latest.totalVolumes == 0)
+        } else latest.totalVolumes
 
-        val newTotalEpisodes = if (!isManga && latest.mediaType != MediaType.MOVIE) {
-            if (details.totalEpisodes != null && details.totalEpisodes > 0 &&
-                (latest.totalEpisodes == 0 || forceRefresh) &&
-                details.totalEpisodes != latest.totalEpisodes
-            ) {
-                hasChanges = true
-                details.totalEpisodes
-            } else {
-                latest.totalEpisodes
-            }
-        } else {
-            latest.totalEpisodes
-        }
+        val airedStartDate = fillOrOverwrite(latest.airedStartDate, details.airedStartDate, forceRefresh, latest.airedStartDate == null)
+        // A work still airing or publishing has no end date yet.
+        val airedEndDate = if (details.isAiring == true) null
+        else fillOrOverwrite(latest.airedEndDate, details.airedEndDate, forceRefresh, latest.airedEndDate == null)
 
-        val isEntryAiring = details.isAiring ?: latest.isAiring
-
-        val newTotalChapters = if (isManga) {
-            if (details.totalChapters != null && details.totalChapters > 0 &&
-                (latest.totalChapters == 0 || forceRefresh || isEntryAiring) &&
-                details.totalChapters != latest.totalChapters
-            ) {
-                hasChanges = true
-                details.totalChapters
-            } else {
-                latest.totalChapters
-            }
-        } else {
-            latest.totalChapters
-        }
-
-        val newAiredChapters = if (isManga) {
-            val cand = details.airedChapters ?: if (isEntryAiring && details.totalChapters != null && details.totalChapters > 0) details.totalChapters else null
-            if (cand != null && cand > 0 && cand != latest.airedChapters) {
-                hasChanges = true
-                cand
-            } else {
-                latest.airedChapters
-            }
-        } else {
-            latest.airedChapters
-        }
-
-        val newTotalVolumes = if (isManga) {
-            if (details.totalVolumes != null && details.totalVolumes > 0 &&
-                (latest.totalVolumes == 0 || forceRefresh) &&
-                details.totalVolumes != latest.totalVolumes
-            ) {
-                hasChanges = true
-                details.totalVolumes
-            } else {
-                latest.totalVolumes
-            }
-        } else {
-            latest.totalVolumes
-        }
-
-        val newAiredStartDate = if (details.airedStartDate != null &&
-            (latest.airedStartDate == null || forceRefresh) &&
-            details.airedStartDate != latest.airedStartDate
-        ) {
-            hasChanges = true
-            details.airedStartDate
-        } else {
-            latest.airedStartDate
-        }
-
-        val newAiredEndDate = if (details.airedEndDate != null &&
-            (latest.airedEndDate == null || forceRefresh) &&
-            details.airedEndDate != latest.airedEndDate
-        ) {
-            hasChanges = true
-            details.airedEndDate
-        } else {
-            latest.airedEndDate
-        }
-
-        val titleMatches = !details.title.isNullOrBlank() && TachiyomiResolverManager.isConfidentExactMatch(
-            latest.title,
-            details.title,
-            details.alternateTitle,
-            entryAltTitles = null
-        )
-        val resolvedAlternate = if (titleMatches) {
-            resolveSyncedAlternateTitles(
+        val alternateTitle = if (confirmedMatch || forceRefresh || latest.alternateTitle.isNullOrBlank()) {
+            MetadataMergeRules.mergeStoredAlternateTitles(
                 entryTitle = latest.title,
-                currentAlternateTitle = latest.alternateTitle,
-                incomingTitle = details.title,
-                incomingAlternateTitle = details.alternateTitle
-            ).joinToString("\n").takeIf { it.isNotBlank() }
-        } else {
-            null
-        }
-        val newAlternateTitle = when {
-            titleMatches && resolvedAlternate != null && resolvedAlternate != latest.alternateTitle -> {
-                hasChanges = true
-                resolvedAlternate
-            }
-            !titleMatches && !details.alternateTitle.isNullOrBlank() &&
-                (latest.alternateTitle.isNullOrBlank() || forceRefresh) &&
-                details.alternateTitle != latest.alternateTitle -> {
-                hasChanges = true
-                details.alternateTitle
-            }
-            else -> latest.alternateTitle
-        }
+                stored = latest.alternateTitle,
+                incoming = listOfNotNull(details.title) + MetadataMergeRules.splitTitleLines(details.alternateTitle),
+                confirmedMatch = confirmedMatch
+            )
+        } else latest.alternateTitle
+        val tags = fillOrOverwrite(latest.tags, details.tags.present(), forceRefresh || confirmedMatch, latest.tags.isNullOrBlank())
+        val creator = fillOrOverwrite(latest.creator, details.authors.present(), forceRefresh || confirmedMatch, latest.creator.isNullOrBlank())
+        val description = fillOrOverwrite(latest.description, details.synopsis.present(), forceRefresh, latest.description.isNullOrBlank())
+        val isAiring = details.isAiring ?: latest.isAiring
 
-        val newTags = if (!details.tags.isNullOrBlank() &&
-            (latest.tags.isNullOrBlank() || forceRefresh || titleMatches) &&
-            details.tags != latest.tags
-        ) {
-            hasChanges = true
-            details.tags
-        } else {
-            latest.tags
-        }
-
-        val curDesc = latest.description
-        val newDescription = if (!details.synopsis.isNullOrBlank() &&
-            (curDesc.isNullOrBlank() || forceRefresh) &&
-            details.synopsis != curDesc
-        ) {
-            hasChanges = true
-            details.synopsis
-        } else {
-            curDesc
-        }
-
-        val newIsAiring = if (details.isAiring != null && details.isAiring != latest.isAiring) {
-            hasChanges = true
-            details.isAiring
-        } else {
-            latest.isAiring
-        }
-
-        val candidateScoreSource = details.externalScoreSource?.let { ExternalSources.canonical(it) ?: it }
-            ?: ExternalSources.MAL
-        val (newExternalScore, newExternalScoreSource) = SyncJobReadiness.resolveScorePair(
+        val (externalScore, externalScoreSource) = SyncJobReadiness.resolveScorePair(
             existingScore = latest.externalScore,
             existingScoreSource = latest.externalScoreSource,
             incomingScore = details.externalScore,
-            incomingScoreSource = candidateScoreSource,
+            incomingScoreSource = details.externalScoreSource?.let { ExternalSources.canonical(it) ?: it } ?: ExternalSources.MAL,
             forceRefresh = forceRefresh
         )
-        if (newExternalScore != latest.externalScore || newExternalScoreSource != latest.externalScoreSource) {
-            hasChanges = true
-        }
 
-        val candidateRelatedJson = when {
-            !details.relatedMedia.isNullOrEmpty() -> gson.toJson(details.relatedMedia)
-            !fetchedRelatedJson.isNullOrBlank() -> fetchedRelatedJson
-            else -> null
-        }
-        val newRelatedJson = if ((latest.relatedEntriesJson.isNullOrBlank() || forceRefresh) &&
-            !candidateRelatedJson.isNullOrBlank() &&
-            candidateRelatedJson != latest.relatedEntriesJson
-        ) {
-            hasChanges = true
-            candidateRelatedJson
-        } else {
-            latest.relatedEntriesJson
-        }
+        val incomingRelatedJson = details.relatedMedia?.takeIf { it.isNotEmpty() }?.let(gson::toJson)
+            ?: fetchedRelatedJson.present()
+        val relatedJson = fillOrOverwrite(latest.relatedEntriesJson, incomingRelatedJson, forceRefresh, latest.relatedEntriesJson.isNullOrBlank())
 
-        val resolvedAiring = resolveAiringMetadata(
+        val airing = resolveAiringMetadata(
             latest = latest,
             details = details,
-            resolvedTotalEpisodes = newTotalEpisodes,
-            resolvedStartDate = newAiredStartDate,
-            resolvedIsAiring = newIsAiring,
+            resolvedTotalEpisodes = totalEpisodes,
+            resolvedStartDate = airedStartDate,
+            resolvedIsAiring = isAiring,
             now = now
         )
-        val newAiredEpisodes = resolvedAiring.airedEpisodes
-        if (newAiredEpisodes != latest.airedEpisodes) hasChanges = true
 
-        val newBroadcastTime = resolvedAiring.broadcastTime
-        if (newBroadcastTime != latest.broadcastTime) hasChanges = true
+        val originalLanguage = latest.originalLanguage.present()
+            ?: OriginalLanguageRegistry.normalizeToIso6391(details.originalLanguage).present()
+            ?: latest.originalLanguage
 
-        val newNextAiringEpoch = resolvedAiring.nextAiringEpoch
-        if (newNextAiringEpoch != latest.nextAiringEpoch) hasChanges = true
-
-        val normalizedLang = com.lx.tracklist.ui.search.OriginalLanguageRegistry.normalizeToIso6391(details.originalLanguage)
-        val newOriginalLanguage = if (latest.originalLanguage.isNullOrBlank() && !normalizedLang.isNullOrBlank()) {
-            hasChanges = true
-            normalizedLang
-        } else latest.originalLanguage
-
-        val newCreator = if (!details.authors.isNullOrBlank() && (latest.creator.isNullOrBlank() || forceRefresh || titleMatches) && details.authors != latest.creator) {
-            hasChanges = true
-            details.authors
-        } else latest.creator
-
-        val newIsAdult = resolvedIsAdult(details.isAdult, newTags, latest.mediaType)
-        if (newIsAdult != latest.isAdult) hasChanges = true
-
-        val updatedEntry = latest.copy(
-            creator = newCreator,
-            coverImageUri = finalCoverUri ?: latest.coverImageUri,
-            episodeLengthMinutes = newEpisodeLength,
-            durationMinutes = newDurationMinutes,
-            totalEpisodes = newTotalEpisodes,
-            airedEpisodes = newAiredEpisodes,
-            airedChapters = newAiredChapters,
-            broadcastTime = newBroadcastTime,
-            nextAiringEpoch = newNextAiringEpoch,
-            totalChapters = newTotalChapters,
-            totalVolumes = newTotalVolumes,
-            airedStartDate = newAiredStartDate,
-            airedEndDate = newAiredEndDate,
-            alternateTitle = newAlternateTitle,
-            tags = newTags,
-            isAdult = newIsAdult,
-            description = newDescription,
-            isAiring = newIsAiring,
-            externalScore = newExternalScore,
-            externalScoreSource = newExternalScoreSource?.let { ExternalSources.canonical(it) ?: it },
-            externalId = finalExternalId,
-            externalSource = (finalExternalSource ?: latest.externalSource)?.let { ExternalSources.canonical(it, finalExternalId) ?: it },
-            relatedEntriesJson = newRelatedJson,
-            originalLanguage = newOriginalLanguage,
+        val merged = latest.copy(
+            creator = creator,
+            coverImageUri = coverUri,
+            episodeLengthMinutes = episodeLength,
+            durationMinutes = movieDuration,
+            totalEpisodes = totalEpisodes,
+            airedEpisodes = airing.airedEpisodes,
+            airedChapters = airedChapters,
+            broadcastTime = airing.broadcastTime,
+            nextAiringEpoch = airing.nextAiringEpoch,
+            totalChapters = totalChapters,
+            totalVolumes = totalVolumes,
+            airedStartDate = airedStartDate,
+            airedEndDate = airedEndDate,
+            alternateTitle = alternateTitle,
+            tags = tags,
+            isAdult = MetadataMergeRules.resolveAdultFlag(
+                currentIsAdult = latest.isAdult,
+                incomingIsAdult = details.isAdult,
+                appliedTags = tags,
+                mediaType = latest.mediaType,
+                confirmedMatch = confirmedMatch
+            ),
+            description = description,
+            isAiring = isAiring,
+            externalScore = externalScore,
+            externalScoreSource = externalScoreSource?.let { ExternalSources.canonical(it) ?: it },
+            externalId = externalId,
+            externalSource = externalSource?.let { ExternalSources.canonical(it, externalId) ?: it },
+            relatedEntriesJson = relatedJson,
+            originalLanguage = originalLanguage,
             lastMetadataSyncAt = now,
             updatedAt = now
         )
-        return updatedEntry to hasChanges
+        val hasChanges = merged.copy(lastMetadataSyncAt = latest.lastMetadataSyncAt, updatedAt = latest.updatedAt) != latest
+        return merged to hasChanges
     }
 
     /**
-     * Incoming metadata replaces a latched 18+ flag. Adult tags on the tags actually written
-     * still count, so a Hentai genre stays 18+ and a Comedy refresh of a poisoned row does not.
+     * JOB-13: a valid stored external id is never replaced, even when the details came from a
+     * fallback source. Returns the (source, id) to store.
      */
-    internal fun resolvedIsAdult(incomingIsAdult: Boolean?, appliedTags: String?, mediaType: MediaType): Boolean {
-        return incomingIsAdult == true || MediaEntry.hasAdultTag(appliedTags, mediaType)
+    private fun resolveSyncedExternalRef(latest: MediaEntry, details: JikanMediaDetails): Pair<String?, String?> {
+        if (!latest.externalId.isNullOrBlank() && hasValidExternalId(latest)) {
+            return (ExternalSources.canonical(latest.externalSource, latest.externalId) ?: latest.externalSource) to latest.externalId
+        }
+        details.preferredExternalRef()?.let { return it }
+        if (ExternalSources.canonical(details.sourceProvider) == ExternalSources.MANGADEX) {
+            val mangaDexId = details.url?.substringAfterLast('/').present()
+            if (mangaDexId != null) return ExternalSources.MANGADEX to mangaDexId
+        }
+        return latest.externalSource to latest.externalId
     }
 
-    /**
-     * When [incomingTitle] matches the entry, keep only that record's titles. Otherwise union,
-     * so a shared MAL id cannot leave the other work's name behind after a correct refresh.
-     */
-    internal fun resolveSyncedAlternateTitles(
-        entryTitle: String,
-        currentAlternateTitle: String?,
-        incomingTitle: String?,
-        incomingAlternateTitle: String?
-    ): List<String> {
-        val current = currentAlternateTitle
-            ?.split("\n")
-            ?.map { it.trim() }
-            ?.filter { it.isNotBlank() }
-            ?: emptyList()
-        val incoming = LinkedHashSet<String>()
-        val primary = incomingTitle?.trim().orEmpty()
-        if (primary.isNotBlank() && !primary.equals(entryTitle, ignoreCase = true)) {
-            incoming.add(primary)
-        }
-        incomingAlternateTitle?.split("\n")?.forEach { line ->
-            val clean = line.trim()
-            if (clean.isNotBlank() && !clean.equals(entryTitle, ignoreCase = true)) {
-                incoming.add(clean)
-            }
-        }
-        val matches = primary.isNotBlank() && TachiyomiResolverManager.isConfidentExactMatch(
-            entryTitle,
-            primary,
-            incomingAlternateTitle,
-            entryAltTitles = null
-        )
-        return if (matches && incoming.isNotEmpty()) incoming.toList() else (current + incoming).distinct()
-    }
+    /** [incoming] when there is one and the current value is unset or [overwrite] is on. */
+    private fun <T> fillOrOverwrite(current: T, incoming: T?, overwrite: Boolean, currentIsUnset: Boolean): T =
+        if (incoming != null && (overwrite || currentIsUnset)) incoming else current
+
+    private fun Int?.positive(): Int? = this?.takeIf { it > 0 }
+
+    private fun Int?.isUnset(): Boolean = this == null || this == 0
+
+    private fun String?.present(): String? = this?.takeIf { it.isNotBlank() }
 
     internal data class ResolvedAiringMetadata(
         val airedEpisodes: Int,

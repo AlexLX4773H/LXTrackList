@@ -12,6 +12,7 @@ import com.lx.tracklist.data.local.StorageHelper
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaType
+import com.lx.tracklist.data.model.MetadataMergeRules
 import com.lx.tracklist.data.model.TrackingUnit
 import com.lx.tracklist.data.repository.MediaRepository
 import com.lx.tracklist.util.NotificationHelper
@@ -1410,9 +1411,12 @@ object TachiyomiResolverManager {
                 externalScoreSource = pairedBookScoreSrc,
                 description = if (entry.description.isNullOrBlank() && !book.description.isNullOrBlank()) book.description else entry.description,
                 tags = if (entry.tags.isNullOrBlank() && book.categories.isNotEmpty()) book.categories.joinToString(", ") else entry.tags,
-                isAdult = entry.isAdult || book.isAdult || MediaEntry.hasAdultTag(
-                    if (entry.tags.isNullOrBlank() && book.categories.isNotEmpty()) book.categories.joinToString(", ") else entry.tags,
-                    entry.mediaType
+                isAdult = MetadataMergeRules.resolveAdultFlag(
+                    currentIsAdult = entry.isAdult,
+                    incomingIsAdult = book.isAdult,
+                    appliedTags = if (entry.tags.isNullOrBlank() && book.categories.isNotEmpty()) book.categories.joinToString(", ") else entry.tags,
+                    mediaType = entry.mediaType,
+                    confirmedMatch = false
                 ),
                 originalLanguage = com.lx.tracklist.ui.search.OriginalLanguageRegistry.resolveFillIfBlank(entry.originalLanguage, book.language),
                 updatedAt = System.currentTimeMillis()
@@ -1611,9 +1615,12 @@ object TachiyomiResolverManager {
                 externalScoreSource = pairedGameScoreSrc,
                 description = if (entry.description.isNullOrBlank() && !game.summary.isNullOrBlank()) game.buildDescriptionWithMetadata() else entry.description,
                 tags = if (entry.tags.isNullOrBlank() && game.genres.isNotEmpty()) game.genres.joinToString(", ") else entry.tags,
-                isAdult = entry.isAdult || game.isAdult || MediaEntry.hasAdultTag(
-                    if (entry.tags.isNullOrBlank() && game.genres.isNotEmpty()) game.genres.joinToString(", ") else entry.tags,
-                    entry.mediaType
+                isAdult = MetadataMergeRules.resolveAdultFlag(
+                    currentIsAdult = entry.isAdult,
+                    incomingIsAdult = game.isAdult,
+                    appliedTags = if (entry.tags.isNullOrBlank() && game.genres.isNotEmpty()) game.genres.joinToString(", ") else entry.tags,
+                    mediaType = entry.mediaType,
+                    confirmedMatch = false
                 ),
                 updatedAt = System.currentTimeMillis()
             )
@@ -1737,9 +1744,12 @@ object TachiyomiResolverManager {
             externalScore = pairedMangaScore,
             externalScoreSource = pairedMangaScoreSrc,
             tags = if (entry.tags.isNullOrBlank() && !matchDetails.tags.isNullOrBlank()) matchDetails.tags else entry.tags,
-            isAdult = entry.isAdult || (matchDetails.isAdult == true) || MediaEntry.hasAdultTag(
-                if (entry.tags.isNullOrBlank() && !matchDetails.tags.isNullOrBlank()) matchDetails.tags else entry.tags,
-                entry.mediaType
+            isAdult = MetadataMergeRules.resolveAdultFlag(
+                currentIsAdult = entry.isAdult,
+                incomingIsAdult = matchDetails.isAdult == true,
+                appliedTags = if (entry.tags.isNullOrBlank() && !matchDetails.tags.isNullOrBlank()) matchDetails.tags else entry.tags,
+                mediaType = entry.mediaType,
+                confirmedMatch = false
             ),
             description = finalDesc,
             isAiring = matchDetails.isAiring ?: entry.isAiring,
@@ -2063,9 +2073,12 @@ object TachiyomiResolverManager {
             externalScore = pairedTmdbScore,
             externalScoreSource = pairedTmdbScoreSrc,
             tags = if (entry.tags.isNullOrBlank() && !matchDetails.tags.isNullOrBlank()) matchDetails.tags else entry.tags,
-            isAdult = entry.isAdult || matchDetails.isAdult || MediaEntry.hasAdultTag(
-                if (entry.tags.isNullOrBlank() && !matchDetails.tags.isNullOrBlank()) matchDetails.tags else entry.tags,
-                entry.mediaType
+            isAdult = MetadataMergeRules.resolveAdultFlag(
+                currentIsAdult = entry.isAdult,
+                incomingIsAdult = matchDetails.isAdult,
+                appliedTags = if (entry.tags.isNullOrBlank() && !matchDetails.tags.isNullOrBlank()) matchDetails.tags else entry.tags,
+                mediaType = entry.mediaType,
+                confirmedMatch = false
             ),
             description = if (entry.description.isNullOrBlank() && !matchDetails.synopsis.isNullOrBlank()) matchDetails.buildDescriptionWithMetadata() else entry.description,
             isAiring = matchDetails.isAiring ?: entry.isAiring,
@@ -2267,9 +2280,12 @@ object TachiyomiResolverManager {
             externalScore = pairedAnimeScore,
             externalScoreSource = pairedAnimeScoreSrc,
             tags = if (entry.tags.isNullOrBlank() && !matchDetails.tags.isNullOrBlank()) matchDetails.tags else entry.tags,
-            isAdult = entry.isAdult || (matchDetails.isAdult == true) || MediaEntry.hasAdultTag(
-                if (entry.tags.isNullOrBlank() && !matchDetails.tags.isNullOrBlank()) matchDetails.tags else entry.tags,
-                entry.mediaType
+            isAdult = MetadataMergeRules.resolveAdultFlag(
+                currentIsAdult = entry.isAdult,
+                incomingIsAdult = matchDetails.isAdult == true,
+                appliedTags = if (entry.tags.isNullOrBlank() && !matchDetails.tags.isNullOrBlank()) matchDetails.tags else entry.tags,
+                mediaType = entry.mediaType,
+                confirmedMatch = false
             ),
             description = if (entry.description.isNullOrBlank() && !matchDetails.synopsis.isNullOrBlank()) matchDetails.synopsis else entry.description,
             isAiring = matchDetails.isAiring ?: entry.isAiring,

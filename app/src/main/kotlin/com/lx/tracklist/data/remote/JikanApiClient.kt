@@ -15,6 +15,7 @@ import com.lx.tracklist.ui.search.AnimeTagCategory
 import com.lx.tracklist.ui.search.AnimeTagRegistry
 import com.lx.tracklist.ui.search.ContentDiscoveryMode
 import com.lx.tracklist.ui.search.OriginalLanguageRegistry
+import com.lx.tracklist.util.decodeHtmlEntities
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -255,6 +256,15 @@ object JikanApiClient {
         }
     }
 
+    /**
+     * Details for a stored MAL id, falling back to title searches when the id lookups fail.
+     *
+     * MAL ids are not unique across anime and manga, so an id hit is rated against [title]
+     * before it is trusted. In order, the result is: a same-type id hit whose title matches and
+     * has a poster; a title-search hit; a matching same-type hit without a poster; the
+     * same-type MAL page when no catalog had the id; an other-type id hit whose title matches
+     * (a misclassified entry); and last, a same-type hit whose title did not match.
+     */
     fun fetchMediaDetails(
         malId: Long,
         isManga: Boolean,
@@ -262,276 +272,110 @@ object JikanApiClient {
         title: String? = null,
         isManhwa: Boolean = false
     ): Result<JikanMediaDetails> {
-        val isMangaOrManhwa = isManga || isManhwa
-        val primaryType = if (isMangaOrManhwa) "manga" else "anime"
-
+        val requestedTitle = title?.takeIf { it.isNotBlank() }
         if (isManhwa) {
-            // JOB-13: Look up by stored MAL ID FIRST (AniList idMal -> Jikan REST), before any title search.
-            if (malId > 0) {
-                val aniRes = queryAniList(malId, isManga = true)
-                if (aniRes.isSuccess && !aniRes.getOrNull()?.posterUrl.isNullOrBlank()) {
-                    safeLogDebug("Successfully fetched Manhwa from AniList for MAL ID $malId")
-                    return aniRes
-                }
-                val jikanRes = queryJikan(baseUrl, "manga", malId)
-                if (jikanRes.isSuccess && !jikanRes.getOrNull()?.posterUrl.isNullOrBlank()) {
-                    safeLogDebug("Successfully fetched Manhwa from Jikan for MAL ID $malId")
-                    return jikanRes
-                }
+            // JOB-13: the stored MAL id first, then title searches; every step needs a poster.
+            val lookups = idLookups(malId, isManga = true, baseUrl) +
+                titleLookups(requestedTitle, isManga = true, isManhwa = true)
+            return firstWithPoster(lookups)
+                ?: Result.failure(Exception("All Manhwa lookups failed for malId=$malId, title='$title'"))
+        }
+
+        val sameTypeHits = mutableListOf<RatedIdHit>()
+        val failures = mutableListOf<String>()
+        for (lookup in idLookups(malId, isManga, baseUrl)) {
+            val result = lookup.run()
+            val details = result.getOrNull()
+            if (details == null) {
+                failures += "${lookup.source}: ${result.exceptionOrNull()?.message ?: "unknown"}"
+                continue
             }
-            // Title-based fallbacks (only when no MAL ID or both ID lookups failed; each requires confident match).
-            if (!title.isNullOrBlank()) {
-                val mdRes = MangaDexApiClient.searchMangaDetailsByTitle(title, isManhwa = true)
-                if (mdRes.isSuccess && !mdRes.getOrNull()?.posterUrl.isNullOrBlank()) {
-                    safeLogDebug("Successfully fetched Manhwa fallback from MangaDex for '$title'")
-                    return mdRes
-                }
-                val aniTitleRes = queryAniListByTitle(title, isManga = true, isManhwa = true)
-                if (aniTitleRes.isSuccess && !aniTitleRes.getOrNull()?.posterUrl.isNullOrBlank()) {
-                    safeLogDebug("Successfully fetched Manhwa fallback from AniList by title for '$title'")
-                    return aniTitleRes
-                }
-                val kitsuRes = KitsuApiClient.searchMangaDetailsByTitle(title)
-                if (kitsuRes.isSuccess && !kitsuRes.getOrNull()?.posterUrl.isNullOrBlank()) {
-                    safeLogDebug("Successfully fetched Manhwa fallback from Kitsu for '$title'")
-                    return kitsuRes
-                }
-            }
-            return Result.failure(Exception("All Manhwa lookups failed for malId=$malId, title='$title'"))
+            val hit = RatedIdHit(details, rateIdHit(details, requestedTitle), lookup.source)
+            if (hit.rating == IdHitRating.MATCH_WITH_POSTER) return hit.accept(malId)
+            sameTypeHits += hit
+        }
+        if (failures.isNotEmpty()) {
+            safeLogWarn("MAL ID $malId lookups failed (${failures.joinToString("; ")}). Checking fallback sources...")
         }
 
-        // Same-type MAL IDs are not unique across anime and manga. A posterless same-type
-        // hit is still that work; it must win over the other type's record for the same number.
-        var matchingSameType: Result<JikanMediaDetails>? = null
-        var anySameType: Result<JikanMediaDetails>? = null
+        firstWithPoster(titleLookups(requestedTitle, isManga, isManhwa = false))?.let { return it }
+        sameTypeHits.firstOrNull { it.rating == IdHitRating.MATCH_NO_POSTER }?.let { return it.accept(malId) }
 
-        fun absorbSameType(result: Result<JikanMediaDetails>, source: String): Result<JikanMediaDetails>? {
-            val details = result.getOrNull() ?: return null
-            if (anySameType == null) anySameType = result
-            val matches = title.isNullOrBlank() || TachiyomiResolverManager.isConfidentExactMatch(title, details)
-            if (!matches) return null
-            if (!details.posterUrl.isNullOrBlank()) {
-                safeLogDebug("Successfully fetched from $source for MAL ID $malId (${details.title})")
-                return result
-            }
-            if (matchingSameType == null) matchingSameType = result
-            return null
+        if (malId > 0 && sameTypeHits.isEmpty()) {
+            val malPage = MalWebPageClient.fetch(okHttpClient, malId, isManga)
+            malPage.getOrNull()?.let { return RatedIdHit(it, IdHitRating.MATCH_NO_POSTER, "MAL page").accept(malId) }
+            safeLogWarn("MAL page lookup failed for MAL ID $malId: ${malPage.exceptionOrNull()?.message}")
         }
 
-        // 1. Fast Path for Anime & Japanese Manga: AniList GraphQL (Details + Airing + Relations in ~150ms)
-        if (malId > 0) {
-            val immediate = absorbSameType(queryAniList(malId, isManga), "AniList GraphQL")
-            if (immediate != null) return immediate
+        if (requestedTitle != null) {
+            firstWithPoster(idLookups(malId, !isManga, baseUrl, label = "cross-type"), mustMatchTitle = requestedTitle)
+                ?.let { return it }
         }
 
-        // 2. Secondary Path: Jikan v4 REST Proxy
-        val jikanResult = if (malId > 0) queryJikan(baseUrl, primaryType, malId) else Result.failure(Exception("No MAL ID"))
-        val immediateJikan = absorbSameType(jikanResult, "Jikan")
-        if (immediateJikan != null) return immediateJikan
+        sameTypeHits.firstOrNull()?.let { return it.accept(malId) }
 
-        val jikanErr = jikanResult.exceptionOrNull()
-        if (jikanResult.isFailure) {
-            safeLogWarn("Jikan lookup failed for MAL ID $malId: ${jikanErr?.message}. Checking fallback sources...")
-        }
-
-        // 3. Fallback: MangaDex by title (for Manga)
-        if (isManga && !title.isNullOrBlank()) {
-            val mdRes = MangaDexApiClient.searchMangaDetailsByTitle(title, isManhwa = false)
-            if (mdRes.isSuccess && !mdRes.getOrNull()?.posterUrl.isNullOrBlank()) {
-                Log.d(TAG, "Successfully fetched Manga fallback from MangaDex for '$title'")
-                return mdRes
-            }
-        }
-
-        // 4. Fallback: AniList by title if available
-        if (!title.isNullOrBlank()) {
-            val aniTitleRes = queryAniListByTitle(title, isManga = isManga, isManhwa = false)
-            if (aniTitleRes.isSuccess && !aniTitleRes.getOrNull()?.posterUrl.isNullOrBlank()) {
-                Log.d(TAG, "Successfully fetched from AniList by title for '$title'")
-                return aniTitleRes
-            }
-        }
-
-        // 5. Fallback: Kitsu by title (for Anime or Manga)
-        if (!title.isNullOrBlank()) {
-            val kitsuRes = if (isManga) {
-                KitsuApiClient.searchMangaDetailsByTitle(title)
-            } else {
-                KitsuApiClient.searchAnimeDetailsByTitle(title)
-            }
-            if (kitsuRes.isSuccess && !kitsuRes.getOrNull()?.posterUrl.isNullOrBlank()) {
-                Log.d(TAG, "Successfully fetched ${if (isManga) "Manga" else "Anime"} fallback from Kitsu for '$title'")
-                return kitsuRes
-            }
-        }
-
-        // A title-matching same-type record wins even without a poster.
-        val posterlessMatch = matchingSameType
-        if (posterlessMatch != null) {
-            val details = posterlessMatch.getOrNull()
-            safeLogDebug("Using same-type result without poster for MAL ID $malId (${details?.title})")
-            return posterlessMatch
-        }
-
-        // AniList and Jikan can both miss a real MAL id (anime 61049 is not on AniList).
-        // Only then read the same-type MAL page.
-        if (malId > 0 && anySameType == null) {
-            val malPage = queryMalWebPage(malId, isManga)
-            if (malPage.isSuccess && !malPage.getOrNull()?.title.isNullOrBlank()) {
-                val details = malPage.getOrNull()
-                safeLogDebug("Successfully fetched from MAL page for $primaryType #$malId (${details?.title})")
-                return malPage
-            }
-            safeLogWarn("MAL page lookup failed for $primaryType #$malId: ${malPage.exceptionOrNull()?.message}")
-        }
-
-        // 6. Cross-type fallback for a misclassified entry; requires the other record's title to match.
-        if (malId > 0 && !title.isNullOrBlank()) {
-            val anilistCrossResult = acceptCrossTypeIdHit(
-                queryAniList(malId, !isManga),
-                requestedTitle = title,
-                source = "AniList"
-            )
-            if (anilistCrossResult != null) return anilistCrossResult
-
-            val fallbackType = if (isManga) "anime" else "manga"
-            val jikanCrossResult = acceptCrossTypeIdHit(
-                queryJikan(baseUrl, fallbackType, malId),
-                requestedTitle = title,
-                source = "Jikan"
-            )
-            if (jikanCrossResult != null) return jikanCrossResult
-        }
-
-        val unmatchedSameType = anySameType
-        if (unmatchedSameType != null) {
-            val details = unmatchedSameType.getOrNull()
-            safeLogDebug("Using same-type MAL ID $malId result (${details?.title}) after cross-type title check failed")
-            return unmatchedSameType
-        }
-
-        val errorSummary = "Jikan: ${jikanErr?.message ?: "unknown"}"
-        Log.e(TAG, "All metadata lookups failed for MAL ID $malId. $errorSummary")
+        val errorSummary = failures.joinToString("; ").ifEmpty { "No MAL ID" }
+        safeLogError("All metadata lookups failed for MAL ID $malId. $errorSummary")
         return Result.failure(Exception(errorSummary))
     }
 
-    /**
-     * Other-type MAL ID fallback for a misclassified entry. Rejects the hit unless [requestedTitle]
-     * confidently matches, so anime 61049 cannot adopt manga 61049's poster and tags.
-     */
-    private fun acceptCrossTypeIdHit(
-        result: Result<JikanMediaDetails>,
-        requestedTitle: String,
-        source: String
-    ): Result<JikanMediaDetails>? {
-        val details = result.getOrNull() ?: return null
-        if (details.posterUrl.isNullOrBlank()) return null
-        if (!TachiyomiResolverManager.isConfidentExactMatch(requestedTitle, details)) {
-            safeLogDebug("Rejected $source cross-type MAL hit '${details.title}' for '$requestedTitle'")
-            return null
+    private class Lookup(val source: String, val run: () -> Result<JikanMediaDetails>)
+
+    private enum class IdHitRating { MATCH_WITH_POSTER, MATCH_NO_POSTER, UNMATCHED }
+
+    private class RatedIdHit(val details: JikanMediaDetails, val rating: IdHitRating, val source: String) {
+        fun accept(malId: Long): Result<JikanMediaDetails> {
+            safeLogDebug("Using $source ($rating) for MAL ID $malId (${details.title})")
+            return Result.success(details)
         }
-        safeLogDebug("Successfully fetched from $source cross-type for '$requestedTitle' (${details.title})")
-        return result
     }
 
-    /**
-     * Same-type MyAnimeList page for an id AniList and Jikan did not return.
-     * A 200 whose final URL left `/anime/` or `/manga/` is rejected.
-     */
-    private fun queryMalWebPage(malId: Long, isManga: Boolean): Result<JikanMediaDetails> {
+    /** With no [requestedTitle] there is nothing to check, so every hit counts as matching. */
+    private fun rateIdHit(details: JikanMediaDetails, requestedTitle: String?): IdHitRating = when {
+        requestedTitle != null && !TachiyomiResolverManager.isConfidentExactMatch(requestedTitle, details) -> IdHitRating.UNMATCHED
+        details.posterUrl.isNullOrBlank() -> IdHitRating.MATCH_NO_POSTER
+        else -> IdHitRating.MATCH_WITH_POSTER
+    }
+
+    /** AniList (fast, includes airing and relations), then Jikan. None without a MAL id. */
+    private fun idLookups(malId: Long, isManga: Boolean, baseUrl: String, label: String = "id"): List<Lookup> {
+        if (malId <= 0) return emptyList()
         val type = if (isManga) "manga" else "anime"
-        val endpoint = "https://myanimelist.net/$type/$malId"
-        return try {
-            val request = Request.Builder()
-                .url(endpoint)
-                .header("User-Agent", USER_AGENT)
-                .header("Accept", "text/html,application/xhtml+xml")
-                .get()
-                .build()
-            okHttpClient.newCall(request).execute().use { response ->
-                val finalUrl = response.request.url.toString()
-                if (response.code != 200) {
-                    return Result.failure(NotFoundException("MAL page HTTP ${response.code} for $type #$malId"))
-                }
-                if (!malPageMatchesRequestedType(finalUrl, type, malId)) {
-                    return Result.failure(Exception("MAL page for $type #$malId resolved to $finalUrl"))
-                }
-                val body = response.body?.string().orEmpty()
-                val details = parseMalWebPage(body, malId, isManga, finalUrl)
-                    ?: return Result.failure(NotFoundException("MAL page for $type #$malId had no title"))
-                Result.success(details)
+        return listOf(
+            Lookup("AniList $label") { queryAniList(malId, isManga) },
+            Lookup("Jikan $label") { queryJikan(baseUrl, type, malId) }
+        )
+    }
+
+    /** Each search accepts only a confident title match. */
+    private fun titleLookups(title: String?, isManga: Boolean, isManhwa: Boolean): List<Lookup> {
+        if (title == null) return emptyList()
+        return listOfNotNull(
+            Lookup("MangaDex by title") { MangaDexApiClient.searchMangaDetailsByTitle(title, isManhwa = isManhwa) }
+                .takeIf { isManga },
+            Lookup("AniList by title") { queryAniListByTitle(title, isManga = isManga, isManhwa = isManhwa) },
+            Lookup("Kitsu by title") {
+                if (isManga) KitsuApiClient.searchMangaDetailsByTitle(title) else KitsuApiClient.searchAnimeDetailsByTitle(title)
             }
-        } catch (e: Exception) {
-            safeLogError("Exception querying MAL page $endpoint", e)
-            Result.failure(e)
-        }
-    }
-
-    private fun malPageMatchesRequestedType(url: String, type: String, malId: Long): Boolean {
-        return Regex("(?i)/${Regex.escape(type)}/$malId(?:/|\\?|#|$)").containsMatchIn(url)
-    }
-
-    private fun parseMalWebPage(
-        html: String,
-        malId: Long,
-        isManga: Boolean,
-        pageUrl: String
-    ): JikanMediaDetails? {
-        val title = htmlMetaContent(html, "og:title") ?: return null
-        val posterUrl = htmlMetaContent(html, "og:image")
-        val ogUrl = htmlMetaContent(html, "og:url")
-        val alternateTitle = malEnglishSubtitle(html)?.takeIf { !it.equals(title, ignoreCase = true) }
-        return JikanMediaDetails(
-            malId = malId,
-            title = title,
-            posterUrl = posterUrl,
-            alternateTitle = alternateTitle,
-            type = if (isManga) "manga" else "anime",
-            sourceProvider = ExternalSources.MAL,
-            url = ogUrl ?: pageUrl
         )
     }
 
-    private fun htmlMetaContent(html: String, property: String): String? {
-        val prop = Regex.escape(property)
-        val patterns = listOf(
-            Regex("(?i)<meta\\s+[^>]*property\\s*=\\s*[\"']$prop[\"'][^>]*content\\s*=\\s*[\"']([^\"']*)[\"']"),
-            Regex("(?i)<meta\\s+[^>]*content\\s*=\\s*[\"']([^\"']*)[\"'][^>]*property\\s*=\\s*[\"']$prop[\"']")
-        )
-        for (pattern in patterns) {
-            val value = pattern.find(html)?.groupValues?.getOrNull(1)?.let(::decodeHtml)?.trim()
-            if (!value.isNullOrBlank()) return value
+    /**
+     * Runs [lookups] in order and returns the first result with a poster. With [mustMatchTitle],
+     * a result must also confidently match it, so anime 61049 cannot adopt manga 61049.
+     */
+    private fun firstWithPoster(lookups: List<Lookup>, mustMatchTitle: String? = null): Result<JikanMediaDetails>? {
+        for (lookup in lookups) {
+            val details = lookup.run().getOrNull() ?: continue
+            if (details.posterUrl.isNullOrBlank()) continue
+            if (mustMatchTitle != null && !TachiyomiResolverManager.isConfidentExactMatch(mustMatchTitle, details)) {
+                safeLogDebug("Rejected ${lookup.source} hit '${details.title}' for '$mustMatchTitle'")
+                continue
+            }
+            safeLogDebug("Using ${lookup.source} (${details.title})")
+            return Result.success(details)
         }
         return null
-    }
-
-    private fun malEnglishSubtitle(html: String): String? {
-        val inner = Regex("(?is)<p\\s+[^>]*class\\s*=\\s*[\"'][^\"']*title-english[^\"']*[\"'][^>]*>(.*?)</p>")
-            .find(html)
-            ?.groupValues
-            ?.getOrNull(1)
-            ?: return null
-        return decodeHtml(inner.replace(Regex("<[^>]+>"), "")).trim().takeIf { it.isNotBlank() }
-    }
-
-    private fun decodeHtml(raw: String): String {
-        val withNumeric = Regex("&#(x?[0-9A-Fa-f]+);").replace(raw) { match ->
-            val token = match.groupValues[1]
-            val codePoint = if (token.startsWith("x", ignoreCase = true)) {
-                token.substring(1).toIntOrNull(16)
-            } else {
-                token.toIntOrNull()
-            }
-            if (codePoint == null || codePoint !in 0..0x10FFFF) match.value
-            else String(Character.toChars(codePoint))
-        }
-        return withNumeric
-            .replace("&nbsp;", " ")
-            .replace("&quot;", "\"")
-            .replace("&apos;", "'")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&amp;", "&")
     }
 
     private fun queryJikan(
@@ -1880,15 +1724,10 @@ object JikanApiClient {
 
     fun cleanSynopsis(text: String?): String? {
         if (text.isNullOrBlank()) return null
-        val noHtml = text
+        val withoutTags = text
             .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), "\n")
             .replace(Regex("</?[a-zA-Z0-9]+[^>]*>"), "")
-            .replace("&quot;", "\"")
-            .replace("&#039;", "'")
-            .replace("&apos;", "'")
-            .replace("&amp;", "&")
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
+        val noHtml = decodeHtmlEntities(withoutTags)
             .replace("\r\n", "\n")
             .replace("\r", "\n")
             .trim()

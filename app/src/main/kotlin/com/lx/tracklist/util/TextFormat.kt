@@ -70,3 +70,29 @@ fun formatReleaseNotesLines(rawNotes: String): List<String> = rawNotes
             .trim()
     }
     .filter { it.isNotBlank() }
+
+private val NUMERIC_HTML_ENTITY = Regex("&#(x?[0-9A-Fa-f]+);")
+
+/**
+ * Decodes numeric entities and the named ones scraped pages and API text use. `&amp;` is
+ * decoded last so `&amp;lt;` stays the literal text `&lt;`.
+ */
+fun decodeHtmlEntities(raw: String): String {
+    val withNumeric = NUMERIC_HTML_ENTITY.replace(raw) { match ->
+        val token = match.groupValues[1]
+        val codePoint = if (token.startsWith("x", ignoreCase = true)) {
+            token.substring(1).toIntOrNull(16)
+        } else {
+            token.toIntOrNull()
+        }
+        if (codePoint == null || codePoint !in 0..0x10FFFF) match.value
+        else String(Character.toChars(codePoint))
+    }
+    return withNumeric
+        .replace("&nbsp;", " ")
+        .replace("&quot;", "\"")
+        .replace("&apos;", "'")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+}

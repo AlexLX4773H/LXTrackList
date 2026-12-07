@@ -108,6 +108,29 @@ data class GameDetails(
     }
 }
 
+/** A fetched game as a search-result row, for a lookup by IGDB or RAWG id. */
+fun GameDetails.toSearchResult() = GameSearchResult(
+    externalId = externalId,
+    title = title,
+    alternateTitle = alternateTitles.joinToString("\n").takeIf { it.isNotBlank() },
+    coverUrl = coverUrl,
+    artworkUrl = artworkUrl,
+    releaseDateMillis = releaseDateMillis,
+    releaseYear = releaseYear,
+    platforms = platforms,
+    genres = genres,
+    developers = developers,
+    publishers = publishers,
+    score = rating,
+    externalSource = externalSource,
+    summary = summary,
+    collectionId = collectionId,
+    collectionName = collectionName,
+    completionTimeMinutes = completionTimeMinutes,
+    siteUrl = siteUrl,
+    isAdult = isAdult
+)
+
 data class SteamGridPosterItem(
     val id: Long,
     val url: String,

@@ -10,6 +10,7 @@ import com.lx.tracklist.data.local.FailedCoverTracker
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaType
+import com.lx.tracklist.data.model.MetadataMergeRules
 import com.lx.tracklist.data.repository.MediaRepository
 import com.lx.tracklist.util.NotificationHelper
 import kotlinx.coroutines.CancellationException
@@ -244,7 +245,13 @@ object GameSyncManager {
         }
 
         val newTags = if ((entry.tags.isNullOrBlank() || forceRefresh) && details.genres.isNotEmpty()) details.genres.joinToString(", ") else entry.tags
-        val newIsAdult = entry.isAdult || details.isAdult || MediaEntry.hasAdultTag(newTags, entry.mediaType)
+        val newIsAdult = MetadataMergeRules.resolveAdultFlag(
+            currentIsAdult = entry.isAdult,
+            incomingIsAdult = details.isAdult,
+            appliedTags = newTags,
+            mediaType = entry.mediaType,
+            confirmedMatch = false
+        )
 
         return entry.copy(
             externalId = resolvedExtId,

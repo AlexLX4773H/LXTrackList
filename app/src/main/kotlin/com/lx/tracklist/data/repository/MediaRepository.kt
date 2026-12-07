@@ -13,6 +13,7 @@ import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaStatus
 import com.lx.tracklist.data.model.MediaType
+import com.lx.tracklist.data.model.MetadataMergeRules
 import com.lx.tracklist.data.model.Priority
 import com.lx.tracklist.data.model.RelatedMediaItem
 import com.lx.tracklist.data.model.SubCategory
@@ -1139,7 +1140,13 @@ class MediaRepository(
             customCategory = existing.customCategory?.takeIf { it.isNotBlank() } ?: imported.customCategory?.takeIf { it.isNotBlank() },
             subCategory = existing.subCategory?.takeIf { it.isNotBlank() } ?: imported.subCategory?.takeIf { it.isNotBlank() },
             isExternallyTracked = existing.isExternallyTracked || imported.isExternallyTracked,
-            isAdult = existing.isAdult || imported.isAdult || MediaEntry.hasAdultTag(mergedTags, existing.mediaType),
+            isAdult = MetadataMergeRules.resolveAdultFlag(
+                currentIsAdult = existing.isAdult,
+                incomingIsAdult = imported.isAdult,
+                appliedTags = mergedTags,
+                mediaType = existing.mediaType,
+                confirmedMatch = false
+            ),
             isAiring = if (isAuthoritativeMal) imported.isAiring else (imported.isAiring || existing.isAiring),
             broadcastTime = existing.broadcastTime?.takeIf { it.isNotBlank() } ?: imported.broadcastTime?.takeIf { it.isNotBlank() },
             nextAiringEpoch = existing.nextAiringEpoch ?: imported.nextAiringEpoch,

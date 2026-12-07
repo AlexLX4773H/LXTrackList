@@ -4,11 +4,13 @@ import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaStatus
 import com.lx.tracklist.data.model.MediaType
+import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
+import okio.Buffer
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -148,8 +150,7 @@ class Job13LookupAndConfidenceTest {
         )
         val (updated, hasChanges) = JikanSyncManager.applyJikanMetadataToFresh(
             latest = malManhwa,
-            details = mdFallbackDetails,
-            usedFallbackResolution = true
+            details = mdFallbackDetails
         )
         assertTrue(hasChanges)
         assertEquals(ExternalSources.MAL, updated.externalSource)
@@ -375,13 +376,8 @@ class Job13LookupAndConfidenceTest {
             </head></html>
         """.trimIndent()
 
-        fun htmlResponse(chain: okhttp3.Interceptor.Chain, body: String, code: Int = 200) = Response.Builder()
-            .request(chain.request())
-            .protocol(Protocol.HTTP_1_1)
-            .code(code)
-            .message(if (code == 200) "OK" else "Not Found")
-            .body(body.toResponseBody("text/html".toMediaType()))
-            .build()
+        fun htmlResponse(chain: Interceptor.Chain, body: String, code: Int = 200) =
+            stubResponse(chain, body, "text/html", code)
 
         JikanApiClient.searchOkHttpClient = OkHttpClient.Builder()
             .addInterceptor { chain ->
@@ -450,19 +446,14 @@ class Job13LookupAndConfidenceTest {
             }}
         """.trimIndent()
 
-        fun jsonResponse(chain: okhttp3.Interceptor.Chain, body: String, code: Int = 200) = Response.Builder()
-            .request(chain.request())
-            .protocol(Protocol.HTTP_1_1)
-            .code(code)
-            .message(if (code == 200) "OK" else "Not Found")
-            .body(body.toResponseBody("application/json".toMediaType()))
-            .build()
+        fun jsonResponse(chain: Interceptor.Chain, body: String, code: Int = 200) =
+            stubResponse(chain, body, "application/json", code)
 
         JikanApiClient.searchOkHttpClient = OkHttpClient.Builder()
             .addInterceptor { chain ->
                 val url = chain.request().url.toString()
                 val requestBody = chain.request().body?.let { body ->
-                    val buffer = okio.Buffer()
+                    val buffer = Buffer()
                     body.writeTo(buffer)
                     buffer.readUtf8()
                 }.orEmpty()
@@ -483,4 +474,13 @@ class Job13LookupAndConfidenceTest {
             .addInterceptor { chain -> jsonResponse(chain, "{}", code = 404) }
             .build()
     }
+
+    private fun stubResponse(chain: Interceptor.Chain, body: String, contentType: String, code: Int) =
+        Response.Builder()
+            .request(chain.request())
+            .protocol(Protocol.HTTP_1_1)
+            .code(code)
+            .message(if (code == 200) "OK" else "Not Found")
+            .body(body.toResponseBody(contentType.toMediaType()))
+            .build()
 }

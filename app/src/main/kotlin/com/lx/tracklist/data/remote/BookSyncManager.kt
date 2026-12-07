@@ -11,6 +11,7 @@ import com.lx.tracklist.data.local.FailedCoverTracker
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaType
+import com.lx.tracklist.data.model.MetadataMergeRules
 import com.lx.tracklist.data.model.TrackingUnit
 import com.lx.tracklist.data.repository.MediaRepository
 import com.lx.tracklist.util.NotificationHelper
@@ -813,7 +814,13 @@ object BookSyncManager {
             latest.originalLanguage
         }
 
-        val newIsAdult = latest.isAdult || bookDetails.isAdult || MediaEntry.hasAdultTag(newTags, latest.mediaType)
+        val newIsAdult = MetadataMergeRules.resolveAdultFlag(
+            currentIsAdult = latest.isAdult,
+            incomingIsAdult = bookDetails.isAdult,
+            appliedTags = newTags,
+            mediaType = latest.mediaType,
+            confirmedMatch = false
+        )
         if (newIsAdult != latest.isAdult) hasChanges = true
 
         val updatedEntry = latest.copy(

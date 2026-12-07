@@ -151,6 +151,21 @@ data class TmdbSearchResult(
         get() = if (isMovie) "https://www.themoviedb.org/movie/$tmdbId" else "https://www.themoviedb.org/tv/$tmdbId"
 }
 
+/** A fetched movie or show as a search-result row, for a lookup by TMDB id. */
+fun TmdbMediaDetails.toSearchResult(isMovie: Boolean) = TmdbSearchResult(
+    tmdbId = tmdbId,
+    title = title?.takeIf { it.isNotBlank() } ?: "TMDB #$tmdbId",
+    originalTitle = alternateTitle?.lineSequence()?.firstOrNull()?.trim(),
+    posterUrl = posterUrl,
+    backdropUrl = backdropUrl,
+    overview = synopsis,
+    releaseDate = airedStartDate,
+    voteAverage = externalScore,
+    isMovie = isMovie,
+    isAdult = isAdult,
+    originalLanguage = originalLanguage
+)
+
 object TmdbApiClient {
 
     private const val TAG = "TmdbApiClient"

@@ -9,6 +9,7 @@ import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaStatus
 import com.lx.tracklist.data.model.MediaType
+import com.lx.tracklist.data.model.MetadataMergeRules
 import com.lx.tracklist.data.model.RelatedMediaItem
 import com.lx.tracklist.data.model.TrackingUnit
 import com.lx.tracklist.data.model.UserProfile
@@ -701,13 +702,6 @@ class DetailViewModel(
                     if (match != null) {
                         val now = System.currentTimeMillis()
                         val latest = repository.getEntryByIdSync(cur.id) ?: cur
-                        val candidateTitle = match.title.trim()
-                        val currentAlts = (latest.alternateTitle?.split("\n") ?: emptyList()).map { it.trim() }.filter { it.isNotBlank() }
-                        val mergedAlts = if (candidateTitle.isNotBlank() && !candidateTitle.equals(latest.title, ignoreCase = true) && !currentAlts.any { it.equals(candidateTitle, ignoreCase = true) }) {
-                            currentAlts + candidateTitle
-                        } else {
-                            currentAlts
-                        }
                         val (preservedId, preservedSource) = resolveRefAfterRefresh(
                             existing = latest,
                             candidateId = match.externalId.takeIf { it.isNotBlank() },
@@ -729,7 +723,12 @@ class DetailViewModel(
                             airedStartDate = match.releaseDateMillis ?: latest.airedStartDate,
                             airedEndDate = null,
                             originalLanguage = com.lx.tracklist.ui.search.OriginalLanguageRegistry.resolveFillIfBlank(latest.originalLanguage, match.originalLanguage),
-                            alternateTitle = capAlternateTitles(mergedAlts).joinToString("\n").takeIf { it.isNotBlank() } ?: latest.alternateTitle,
+                            alternateTitle = MetadataMergeRules.mergeStoredAlternateTitles(
+                                entryTitle = latest.title,
+                                stored = latest.alternateTitle,
+                                incoming = listOf(match.title),
+                                confirmedMatch = false
+                            ),
                             updatedAt = now
                         )
                         val changed = repository.updateMetadataOnly(updated)
@@ -765,12 +764,6 @@ class DetailViewModel(
                     if (details != null) {
                         val now = System.currentTimeMillis()
                         val latest = repository.getEntryByIdSync(cur.id) ?: cur
-                        val candidateTitle = details.title.trim()
-                        val currentAlts = (latest.alternateTitle?.split("\n") ?: emptyList()).map { it.trim() }.filter { it.isNotBlank() }
-                        val gameAlts = details.alternateTitles.map { it.trim() }.filter { it.isNotBlank() }
-                        val allCandidates = (listOf(candidateTitle) + gameAlts).filter { it.isNotBlank() && !it.equals(latest.title, ignoreCase = true) }
-                        val mergedAlts = (currentAlts + allCandidates).distinct()
-
                         val remotePlatforms = details.platforms
                         val mergedPlatforms = if (latest.gamePlatforms.isNullOrBlank()) {
                             MediaEntry.formatGamePlatforms(remotePlatforms)
@@ -790,6 +783,7 @@ class DetailViewModel(
                             latestCanonical != detailsCanonical
 
                         val filteredGameRelated = filterSelfRelated(latest, details.relatedItems)
+                        val gameTags = if (details.genres.isNotEmpty()) details.genres.joinToString(", ") else latest.tags
                         val (pairedGameScore, pairedGameScoreSrc) = com.lx.tracklist.data.remote.SyncJobReadiness.resolveScorePair(
                             existingScore = latest.externalScore,
                             existingScoreSource = latest.externalScoreSource,
@@ -805,14 +799,22 @@ class DetailViewModel(
                                 ?: details.publishers.firstOrNull()?.takeIf { it.isNotBlank() }
                                 ?: latest.creator,
                             coverImageUri = details.coverUrl ?: latest.coverImageUri,
-                            alternateTitle = capAlternateTitles(mergedAlts).joinToString("\n").takeIf { it.isNotBlank() } ?: latest.alternateTitle,
+                            alternateTitle = MetadataMergeRules.mergeStoredAlternateTitles(
+                                entryTitle = latest.title,
+                                stored = latest.alternateTitle,
+                                incoming = listOf(details.title) + details.alternateTitles,
+                                confirmedMatch = false
+                            ),
                             airedStartDate = details.releaseDateMillis ?: latest.airedStartDate,
                             externalScore = pairedGameScore,
                             externalScoreSource = pairedGameScoreSrc,
-                            tags = if (details.genres.isNotEmpty()) details.genres.joinToString(", ") else latest.tags,
-                            isAdult = latest.isAdult || details.isAdult || MediaEntry.hasAdultTag(
-                                if (details.genres.isNotEmpty()) details.genres.joinToString(", ") else latest.tags,
-                                latest.mediaType
+                            tags = gameTags,
+                            isAdult = MetadataMergeRules.resolveAdultFlag(
+                                currentIsAdult = latest.isAdult,
+                                incomingIsAdult = details.isAdult,
+                                appliedTags = gameTags,
+                                mediaType = latest.mediaType,
+                                confirmedMatch = false
                             ),
                             description = details.buildDescriptionWithMetadata().takeIf { it.isNotBlank() } ?: latest.description,
                             durationMinutes = details.completionTimeMinutes ?: latest.durationMinutes,
@@ -916,12 +918,6 @@ class DetailViewModel(
                     if (bookDetails != null) {
                         val now = System.currentTimeMillis()
                         val latest = repository.getEntryByIdSync(cur.id) ?: cur
-                        val candidateTitle = bookDetails.title.trim()
-                        val candidateSubtitle = bookDetails.subtitle?.trim().orEmpty()
-                        val currentAlts = (latest.alternateTitle?.split("\n") ?: emptyList()).map { it.trim() }.filter { it.isNotBlank() }
-                        val candidates = listOf(candidateTitle, candidateSubtitle).filter { it.isNotBlank() && !it.equals(latest.title, ignoreCase = true) }
-                        val mergedAlts = (currentAlts + candidates).distinct()
-
                         val publishEpoch = bookDetails.publishedDate?.let { dateStr ->
                             com.lx.tracklist.util.DateFormats.parseFlexibleDateOnly(dateStr)
                         }
@@ -933,6 +929,7 @@ class DetailViewModel(
                             candidateSource = preferredRef?.first ?: ExternalSources.canonical(bookDetails.sourceProvider) ?: bookDetails.sourceProvider,
                             forceReLink = forceReLink
                         )
+                        val bookTags = bookDetails.buildTagsString().takeIf { it.isNotBlank() } ?: latest.tags
                         val filteredBookRelated = prefetchedBookRelated?.let { filterSelfRelated(latest, it) }?.takeIf { it.isNotEmpty() }
                         val (pairedBookScore, pairedBookScoreSrc) = com.lx.tracklist.data.remote.SyncJobReadiness.resolveScorePair(
                             existingScore = latest.externalScore,
@@ -945,7 +942,12 @@ class DetailViewModel(
                             title = latest.title,
                             coverImageUri = if (!bookDetails.coverUrl.isNullOrBlank()) bookDetails.coverUrl else latest.coverImageUri,
                             creator = bookDetails.authorString.takeIf { it.isNotBlank() } ?: latest.creator,
-                            alternateTitle = capAlternateTitles(mergedAlts).joinToString("\n").takeIf { it.isNotBlank() } ?: latest.alternateTitle,
+                            alternateTitle = MetadataMergeRules.mergeStoredAlternateTitles(
+                                entryTitle = latest.title,
+                                stored = latest.alternateTitle,
+                                incoming = listOfNotNull(bookDetails.title, bookDetails.subtitle),
+                                confirmedMatch = false
+                            ),
                             totalPages = if (bookDetails.pageCount != null && bookDetails.pageCount > 0) bookDetails.pageCount else latest.totalPages,
                             totalVolumes = if (bookDetails.totalVolumes != null && bookDetails.totalVolumes > 0) bookDetails.totalVolumes else latest.totalVolumes,
                             totalChapters = if (bookDetails.totalChapters != null && bookDetails.totalChapters > 0) bookDetails.totalChapters else latest.totalChapters,
@@ -954,10 +956,13 @@ class DetailViewModel(
                             airedEndDate = publishEpoch ?: latest.airedEndDate ?: latest.airedStartDate,
                             externalScore = pairedBookScore,
                             externalScoreSource = pairedBookScoreSrc,
-                            tags = bookDetails.buildTagsString().takeIf { it.isNotBlank() } ?: latest.tags,
-                            isAdult = latest.isAdult || bookDetails.isAdult || MediaEntry.hasAdultTag(
-                                bookDetails.buildTagsString().takeIf { it.isNotBlank() } ?: latest.tags,
-                                latest.mediaType
+                            tags = bookTags,
+                            isAdult = MetadataMergeRules.resolveAdultFlag(
+                                currentIsAdult = latest.isAdult,
+                                incomingIsAdult = bookDetails.isAdult,
+                                appliedTags = bookTags,
+                                mediaType = latest.mediaType,
+                                confirmedMatch = false
                             ),
                             description = (bookDetails.buildDescriptionWithMetadata()).takeIf { it.isNotBlank() } ?: (latest.description ?: latest.notes),
                             userComments = latest.userComments,
@@ -1054,16 +1059,7 @@ class DetailViewModel(
                         if (details != null) {
                             val now = System.currentTimeMillis()
                             val latest = repository.getEntryByIdSync(cur.id) ?: cur
-                            val candidateTitle = details.title?.trim().orEmpty()
-                            val candidateAlts = details.alternateTitle?.split("\n")?.map { it.trim() }?.filter { it.isNotBlank() } ?: emptyList()
-                            val currentAlts = (latest.alternateTitle?.split("\n") ?: emptyList()).map { it.trim() }.filter { it.isNotBlank() }
-                            val allCandidates = (listOf(candidateTitle) + candidateAlts).filter { it.isNotBlank() && !it.equals(latest.title, ignoreCase = true) }
-                            val mergedAlts = if (forceReLink) {
-                                allCandidates.distinct()
-                            } else {
-                                (currentAlts + allCandidates).distinct()
-                            }
-
+                            val tmdbTags = if (!details.tags.isNullOrBlank()) details.tags else latest.tags
                             val filteredTmdbRelated = details.relatedItems?.let { filterSelfRelated(latest, it) }
                             val hasCollectionHint = latest.mediaType == MediaType.MOVIE && !details.movieSeriesName.isNullOrBlank()
                             val skipTmdbAfterRefresh = shouldSkipRelatedFetchAfterRefresh(
@@ -1098,7 +1094,13 @@ class DetailViewModel(
                                 externalSource = finalExtSource,
                                 creator = details.resolveCreatorFor(isTv) ?: latest.creator,
                                 coverImageUri = if (!details.posterUrl.isNullOrBlank()) details.posterUrl else latest.coverImageUri,
-                                alternateTitle = capAlternateTitles(mergedAlts).joinToString("\n").takeIf { it.isNotBlank() } ?: latest.alternateTitle,
+                                // A re-link moves the entry to the fetched work, so its titles replace the old ones.
+                                alternateTitle = MetadataMergeRules.mergeStoredAlternateTitles(
+                                    entryTitle = latest.title,
+                                    stored = latest.alternateTitle,
+                                    incoming = listOfNotNull(details.title) + MetadataMergeRules.splitTitleLines(details.alternateTitle),
+                                    confirmedMatch = forceReLink
+                                ),
                                 totalEpisodes = if (isTv && details.totalEpisodes != null && details.totalEpisodes > 0) details.totalEpisodes else if (isTv) latest.totalEpisodes else 0,
                                 airedEpisodes = if (isTv && details.airedEpisodes != null && details.airedEpisodes > 0) details.airedEpisodes else latest.airedEpisodes,
                                 nextAiringEpoch = if (isTv) {
@@ -1118,10 +1120,13 @@ class DetailViewModel(
                                 airedEndDate = if (latest.mediaType == MediaType.MOVIE || details.isAiring == true) null else (details.airedEndDate ?: latest.airedEndDate),
                                 externalScore = pairedTmdbScore,
                                 externalScoreSource = pairedTmdbScoreSrc,
-                                tags = if (!details.tags.isNullOrBlank()) details.tags else latest.tags,
-                                isAdult = latest.isAdult || details.isAdult || MediaEntry.hasAdultTag(
-                                    if (!details.tags.isNullOrBlank()) details.tags else latest.tags,
-                                    latest.mediaType
+                                tags = tmdbTags,
+                                isAdult = MetadataMergeRules.resolveAdultFlag(
+                                    currentIsAdult = latest.isAdult,
+                                    incomingIsAdult = details.isAdult,
+                                    appliedTags = tmdbTags,
+                                    mediaType = latest.mediaType,
+                                    confirmedMatch = false
                                 ),
                                 description = details.buildDescriptionWithMetadata().takeIf { it.isNotBlank() } ?: (latest.description ?: latest.notes),
                                 userComments = latest.userComments,
@@ -1189,13 +1194,6 @@ class DetailViewModel(
                         if (details != null) {
                             val now = System.currentTimeMillis()
                             val latest = repository.getEntryByIdSync(cur.id) ?: cur
-                            val mergedAlts = JikanSyncManager.resolveSyncedAlternateTitles(
-                                entryTitle = latest.title,
-                                currentAlternateTitle = latest.alternateTitle,
-                                incomingTitle = details.title,
-                                incomingAlternateTitle = details.alternateTitle
-                            )
-
                             val preferredRef = details.preferredExternalRef()
                             val (newExtId, resolvedSource) = resolveRefAfterRefresh(
                                 existing = latest,
@@ -1203,67 +1201,22 @@ class DetailViewModel(
                                 candidateSource = preferredRef?.first ?: ExternalSources.canonical(details.sourceProvider),
                                 forceReLink = forceReLink
                             )
-                            val resolvedTotalEpisodes = if (details.totalEpisodes != null && details.totalEpisodes > 0) details.totalEpisodes else latest.totalEpisodes
-                            val resolvedStartDate = details.airedStartDate ?: latest.airedStartDate
-                            val resolvedIsAiring = details.isAiring ?: latest.isAiring
-                            val resolvedAiring = JikanSyncManager.resolveAiringMetadata(
-                                latest = latest,
-                                details = details,
-                                resolvedTotalEpisodes = resolvedTotalEpisodes,
-                                resolvedStartDate = resolvedStartDate,
-                                resolvedIsAiring = resolvedIsAiring,
-                                now = now
-                            )
-                            val newAiredEpisodes = resolvedAiring.airedEpisodes
-                            val newBroadcastTime = resolvedAiring.broadcastTime
-                            val newNextAiringEpoch = resolvedAiring.nextAiringEpoch
-
                             val filteredAnimeRelated = details.relatedMedia?.let { filterSelfRelated(latest, it) }
                             val skipAnimeAfterRefresh = shouldSkipRelatedFetchAfterRefresh(latest, filteredAnimeRelated)
-                            val relatedJson = if (!filteredAnimeRelated.isNullOrEmpty()) {
-                                com.google.gson.Gson().toJson(filteredAnimeRelated)
-                            } else {
-                                latest.relatedEntriesJson
-                            }
 
-                            val (pairedJikanScore, pairedJikanScoreSrc) = com.lx.tracklist.data.remote.SyncJobReadiness.resolveScorePair(
-                                existingScore = latest.externalScore,
-                                existingScoreSource = latest.externalScoreSource,
-                                incomingScore = details.externalScore,
-                                incomingScoreSource = details.externalScoreSource ?: resolvedSource,
-                                forceRefresh = true
+                            // A manual refresh is a forced sync that may also replace a custom cover.
+                            val (merged, _) = JikanSyncManager.applyJikanMetadataToFresh(
+                                latest = latest,
+                                details = details.copy(relatedMedia = filteredAnimeRelated),
+                                forceRefresh = true,
+                                replaceCustomCovers = true,
+                                now = now
                             )
-                            val updated = latest.copy(
-                                title = latest.title,
+                            // The user chose whether to re-link, and legacy rows keep their description in notes.
+                            val updated = merged.copy(
                                 externalId = newExtId,
                                 externalSource = resolvedSource,
-                                creator = details.authors?.takeIf { it.isNotBlank() } ?: latest.creator,
-                                coverImageUri = if (!details.posterUrl.isNullOrBlank()) details.posterUrl else latest.coverImageUri,
-                                alternateTitle = capAlternateTitles(mergedAlts).joinToString("\n").takeIf { it.isNotBlank() } ?: latest.alternateTitle,
-                                totalEpisodes = if (details.totalEpisodes != null && details.totalEpisodes > 0) details.totalEpisodes else latest.totalEpisodes,
-                                totalChapters = if (details.totalChapters != null && details.totalChapters > 0) details.totalChapters else latest.totalChapters,
-                                totalVolumes = if (details.totalVolumes != null && details.totalVolumes > 0) details.totalVolumes else latest.totalVolumes,
-                                airedEpisodes = newAiredEpisodes,
-                                broadcastTime = newBroadcastTime,
-                                nextAiringEpoch = newNextAiringEpoch,
-                                episodeLengthMinutes = if (details.durationMinutes != null && details.durationMinutes > 0) details.durationMinutes else latest.episodeLengthMinutes,
-                                durationMinutes = if (details.durationMinutes != null && details.durationMinutes > 0) details.durationMinutes else latest.durationMinutes,
-                                airedStartDate = details.airedStartDate ?: latest.airedStartDate,
-                                airedEndDate = if (details.isAiring == true) null else (details.airedEndDate ?: latest.airedEndDate),
-                                externalScore = pairedJikanScore,
-                                externalScoreSource = pairedJikanScoreSrc,
-                                tags = if (!details.tags.isNullOrBlank()) details.tags else latest.tags,
-                                isAdult = JikanSyncManager.resolvedIsAdult(
-                                    incomingIsAdult = details.isAdult,
-                                    appliedTags = if (!details.tags.isNullOrBlank()) details.tags else latest.tags,
-                                    mediaType = latest.mediaType
-                                ),
-                                description = if (!details.synopsis.isNullOrBlank()) details.synopsis else (latest.description ?: latest.notes),
-                                userComments = latest.userComments,
-                                isAiring = details.isAiring ?: latest.isAiring,
-                                relatedEntriesJson = relatedJson,
-                                originalLanguage = com.lx.tracklist.ui.search.OriginalLanguageRegistry.resolveFillIfBlank(latest.originalLanguage, details.originalLanguage),
-                                updatedAt = now
+                                description = merged.description ?: latest.notes
                             )
                             val changed = repository.updateMetadataOnly(updated)
                             _metadataRefreshMessage.value = detailRefreshResultMessage(changed, "${resolvedSource ?: plan.sourceDisplayName} (#${newExtId ?: ""})")
@@ -1802,17 +1755,3 @@ class DetailViewModelFactory(
 internal fun detailRefreshResultMessage(changed: Boolean, sourceLabel: String): String =
     if (changed) "Metadata refreshed from $sourceLabel" else "Already up to date: no changes from $sourceLabel"
 
-internal fun capAlternateTitles(titles: List<String>, maxCount: Int = 10): List<String> {
-    if (maxCount <= 0) return emptyList()
-    val seen = LinkedHashSet<String>()
-    val result = ArrayList<String>(minOf(titles.size, maxCount))
-    for (raw in titles) {
-        val clean = raw.trim()
-        if (clean.isEmpty()) continue
-        if (seen.add(clean.lowercase())) {
-            result.add(clean)
-            if (result.size >= maxCount) break
-        }
-    }
-    return result
-}

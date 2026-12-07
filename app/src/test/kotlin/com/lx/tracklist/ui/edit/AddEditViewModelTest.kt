@@ -13,6 +13,7 @@ import com.lx.tracklist.data.remote.TmdbSearchResult
 import com.lx.tracklist.data.repository.MediaRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -318,7 +319,7 @@ class AddEditViewModelTest {
                         Int::class.javaPrimitiveType -> 0
                         Long::class.javaPrimitiveType -> 0L
                         List::class.java -> emptyList<Any>()
-                        kotlinx.coroutines.flow.Flow::class.java -> emptyFlow<Any>()
+                        Flow::class.java -> emptyFlow<Any>()
                         else -> null
                     }
                 }
@@ -419,7 +420,7 @@ class AddEditViewModelTest {
                         Int::class.javaPrimitiveType -> 0
                         Long::class.javaPrimitiveType -> 0L
                         List::class.java -> emptyList<Any>()
-                        kotlinx.coroutines.flow.Flow::class.java -> emptyFlow<Any>()
+                        Flow::class.java -> emptyFlow<Any>()
                         else -> null
                     }
                 }
@@ -568,37 +569,49 @@ class AddEditViewModelTest {
     }
 
     @Test
-    fun `external sync query classifies a numeric id, a MAL url, and a title`() {
-        assertEquals(ExternalLookupQuery.NumericId(61049L), AddEditViewModel.parseExternalLookupQuery("61049"))
+    fun `external sync query reads a source's own ids and keeps the url's work kind`() {
+        val mal = ExternalDbSource.MAL
+        assertEquals(ExternalIdQuery("61049", isBareNumber = true), ExternalDbSearch.parseIdQuery("61049", mal))
         assertEquals(
-            ExternalLookupQuery.NumericId(61049L),
-            AddEditViewModel.parseExternalLookupQuery(
-                "https://myanimelist.net/anime/61049/Akuyaku_Reijou_Tensei_Ojisan_Mini"
-            )
+            ExternalIdQuery("61049", LinkedWorkKind.ANIME),
+            ExternalDbSearch.parseIdQuery("https://myanimelist.net/anime/61049/Akuyaku_Reijou_Tensei_Ojisan_Mini", mal)
         )
-        val title = AddEditViewModel.parseExternalLookupQuery("Akuyaku Reijou Tensei Ojisan Mini")
+        // The manga page must not turn into an anime lookup for the same number.
         assertEquals(
-            ExternalLookupQuery.Title("Akuyaku Reijou Tensei Ojisan Mini"),
-            title
+            ExternalIdQuery("61049", LinkedWorkKind.MANGA),
+            ExternalDbSearch.parseIdQuery("https://myanimelist.net/manga/61049/Butou_Shoujo-hime_Sakuraki", mal)
+        )
+        assertNull(ExternalDbSearch.parseIdQuery("Akuyaku Reijou Tensei Ojisan Mini", mal))
+        assertEquals(
+            ExternalIdQuery("1438", LinkedWorkKind.TV),
+            ExternalDbSearch.parseIdQuery("https://www.themoviedb.org/tv/1438-the-wire", ExternalDbSource.TMDB)
         )
     }
 
     @Test
+    fun `external sync query never reads another site's url or a book title as an id`() {
+        assertNull(ExternalDbSearch.parseIdQuery("https://www.themoviedb.org/movie/603", ExternalDbSource.MAL))
+        assertNull(ExternalDbSearch.parseIdQuery("https://anilist.co/anime/21", ExternalDbSource.MAL))
+        assertNull(ExternalDbSearch.parseIdQuery("1984", ExternalDbSource.GOOGLE_BOOKS))
+        assertNull(ExternalDbSearch.parseIdQuery("1984", ExternalDbSource.OPEN_LIBRARY))
+        assertNull(ExternalDbSearch.parseIdQuery("1989", ExternalDbSource.MUSICBRAINZ))
+        assertNull(ExternalDbSearch.parseIdQuery("12345", ExternalDbSource.MANGADEX))
+        assertEquals(
+            ExternalIdQuery("32d76d19-8a05-4db0-9fc2-e0b0648fe9d0"),
+            ExternalDbSearch.parseIdQuery("https://mangadex.org/title/32d76d19-8a05-4db0-9fc2-e0b0648fe9d0", ExternalDbSource.MANGADEX)
+        )
+    }
+
+    @Test
+    fun `a bare number may be an id or a title, and id hits are listed first`() {
+        val results = ExternalResults(mal = listOf(JikanMediaDetails(malId = 86L, title = "id hit"))) +
+            ExternalResults(mal = listOf(JikanMediaDetails(malId = 41457L, title = "86")))
+        assertEquals(listOf("id hit", "86"), results.mal.map { it.title })
+        assertTrue(ExternalDbSearch.parseIdQuery("86", ExternalDbSource.MAL)!!.isBareNumber)
+    }
+
+    @Test
     fun `applying a matching anime clears a latched 18+ flag and the unrelated alternate title`() {
-        val dao = Proxy.newProxyInstance(
-            MediaEntryDao::class.java.classLoader,
-            arrayOf(MediaEntryDao::class.java)
-        ) { _, method, _ ->
-            when (method.returnType) {
-                Boolean::class.javaPrimitiveType -> false
-                Int::class.javaPrimitiveType -> 0
-                Long::class.javaPrimitiveType -> 0L
-                List::class.java -> emptyList<Any>()
-                kotlinx.coroutines.flow.Flow::class.java -> emptyFlow<Any>()
-                else -> null
-            }
-        } as MediaEntryDao
-        val vm = AddEditViewModel(MediaRepository(dao = dao, userProfileDao = null), entryId = 61L)
         val current = AddEditUiState(
             title = "Akuyaku Reijou Tensei Ojisan Mini",
             mediaType = MediaType.ANIME,
@@ -616,7 +629,7 @@ class AddEditViewModelTest {
             authors = "AQUA ARIS",
             sourceProvider = ExternalSources.MAL
         )
-        val updated = vm.applyMalSelection(current, anime, entryId = 61L)
+        val updated = applyMalSelection(current, anime, entryId = 61L)
         assertFalse(updated.isAdult)
         assertEquals("Comedy", updated.tags)
         assertEquals("AQUA ARIS", updated.creator)
