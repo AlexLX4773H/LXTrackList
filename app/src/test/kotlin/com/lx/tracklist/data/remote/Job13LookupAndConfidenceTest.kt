@@ -20,12 +20,14 @@ import java.util.concurrent.CopyOnWriteArrayList
 class Job13LookupAndConfidenceTest {
 
     private lateinit var origJikanClient: OkHttpClient
+    private lateinit var origJikanPageClient: OkHttpClient
     private lateinit var origMangaDexClient: OkHttpClient
     private lateinit var origKitsuClient: OkHttpClient
 
     @Before
     fun setUp() {
         origJikanClient = JikanApiClient.searchOkHttpClient
+        origJikanPageClient = JikanApiClient.okHttpClient
         origMangaDexClient = MangaDexApiClient.okHttpClient
         origKitsuClient = KitsuApiClient.okHttpClient
     }
@@ -33,6 +35,7 @@ class Job13LookupAndConfidenceTest {
     @After
     fun tearDown() {
         JikanApiClient.searchOkHttpClient = origJikanClient
+        JikanApiClient.okHttpClient = origJikanPageClient
         MangaDexApiClient.okHttpClient = origMangaDexClient
         KitsuApiClient.okHttpClient = origKitsuClient
     }
@@ -259,6 +262,48 @@ class Job13LookupAndConfidenceTest {
     }
 
     @Test
+    fun `anime MAL id 61049 uses the anime page when AniList and Jikan miss it`() {
+        val malRequests = CopyOnWriteArrayList<String>()
+        stubMalPagesWhenCatalogsMiss(malRequests)
+        val res = JikanApiClient.fetchMediaDetails(
+            malId = 61049L,
+            isManga = false,
+            title = null
+        )
+        assertTrue(res.isSuccess)
+        val details = res.getOrThrow()
+        assertEquals("Akuyaku Reijou Tensei Ojisan Mini", details.title)
+        assertEquals(
+            "From Bureaucrat to Villainess: Dad's Been Reincarnated! Mini",
+            details.alternateTitle
+        )
+        assertEquals("https://cdn.myanimelist.net/images/anime/1108/148086.jpg", details.posterUrl)
+        assertEquals(61049L, details.malId)
+        assertFalse(details.title!!.contains("Sakuraki"))
+        assertTrue(malRequests.any { it.contains("/anime/61049") })
+        assertTrue(malRequests.none { it.contains("/manga/61049") })
+    }
+
+    @Test
+    fun `manga MAL id 61049 uses the manga page and does not adopt the anime`() {
+        val malRequests = CopyOnWriteArrayList<String>()
+        stubMalPagesWhenCatalogsMiss(malRequests)
+        val res = JikanApiClient.fetchMediaDetails(
+            malId = 61049L,
+            isManga = true,
+            title = null
+        )
+        assertTrue(res.isSuccess)
+        val details = res.getOrThrow()
+        assertEquals("Butou Shoujo-hime Sakuraki", details.title)
+        assertEquals("https://cdn.example/sakuraki.jpg", details.posterUrl)
+        assertEquals(61049L, details.malId)
+        assertFalse(details.title!!.contains("Ojisan"))
+        assertTrue(malRequests.any { it.contains("/manga/61049") })
+        assertTrue(malRequests.none { it.contains("/anime/61049") })
+    }
+
+    @Test
     fun `cross type MAL id is accepted when that record title matches`() {
         stubSharedMalId61049()
         val res = JikanApiClient.fetchMediaDetails(
@@ -310,6 +355,50 @@ class Job13LookupAndConfidenceTest {
             "From Bureaucrat to Villainess: Dad's Been Reincarnated! Mini",
             updated.alternateTitle
         )
+    }
+
+    private fun stubMalPagesWhenCatalogsMiss(malRequests: MutableList<String>) {
+        val animePage = """
+            <html><head>
+            <meta property="og:title" content="Akuyaku Reijou Tensei Ojisan Mini">
+            <meta property="og:image" content="https://cdn.myanimelist.net/images/anime/1108/148086.jpg">
+            <meta property="og:url" content="https://myanimelist.net/anime/61049/Akuyaku_Reijou_Tensei_Ojisan_Mini">
+            </head><body>
+            <p class="title-english title-inherit">From Bureaucrat to Villainess: Dad&#039;s Been Reincarnated! Mini</p>
+            </body></html>
+        """.trimIndent()
+        val mangaPage = """
+            <html><head>
+            <meta property="og:title" content="Butou Shoujo-hime Sakuraki">
+            <meta property="og:image" content="https://cdn.example/sakuraki.jpg">
+            <meta property="og:url" content="https://myanimelist.net/manga/61049/Butou_Shoujo-hime_Sakuraki">
+            </head></html>
+        """.trimIndent()
+
+        fun htmlResponse(chain: okhttp3.Interceptor.Chain, body: String, code: Int = 200) = Response.Builder()
+            .request(chain.request())
+            .protocol(Protocol.HTTP_1_1)
+            .code(code)
+            .message(if (code == 200) "OK" else "Not Found")
+            .body(body.toResponseBody("text/html".toMediaType()))
+            .build()
+
+        JikanApiClient.searchOkHttpClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                htmlResponse(chain, "{}", code = 404)
+            }
+            .build()
+        JikanApiClient.okHttpClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val url = chain.request().url.toString()
+                malRequests.add(url)
+                when {
+                    url.contains("/anime/61049") -> htmlResponse(chain, animePage)
+                    url.contains("/manga/61049") -> htmlResponse(chain, mangaPage)
+                    else -> htmlResponse(chain, "missing", code = 404)
+                }
+            }
+            .build()
     }
 
     private fun stubSharedMalId61049() {

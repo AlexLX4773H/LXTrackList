@@ -375,6 +375,20 @@ object JikanApiClient {
             return posterlessMatch
         }
 
+        // AniList and Jikan can both miss a real MAL id (anime 61049 is not on AniList).
+        // Only then read the same-type MAL page. A same-type catalog hit, even a posterless
+        // one, stays on the path above. The other type is not queried here, so a shared
+        // number cannot swap anime 61049 with manga 61049.
+        if (malId > 0 && anySameType == null) {
+            val malPage = queryMalWebPage(malId, isManga)
+            if (malPage.isSuccess && !malPage.getOrNull()?.title.isNullOrBlank()) {
+                val details = malPage.getOrNull()
+                safeLogDebug("Successfully fetched from MAL page for $primaryType #$malId (${details?.title})")
+                return malPage
+            }
+            safeLogWarn("MAL page lookup failed for $primaryType #$malId: ${malPage.exceptionOrNull()?.message}")
+        }
+
         // 6-7. Cross-type only when this entry was likely filed under the wrong media type,
         // which requires the other record's title to match. A poster alone is not enough.
         if (malId > 0 && !title.isNullOrBlank()) {
@@ -424,6 +438,110 @@ object JikanApiClient {
         }
         safeLogDebug("Successfully fetched from $source cross-type for '$requestedTitle' (${details.title})")
         return result
+    }
+
+    /**
+     * Same-type MyAnimeList page for an id AniList and Jikan did not return.
+     * Uses [okHttpClient] (15s/20s). A 200 whose final URL left `/anime/` or `/manga/` is rejected.
+     */
+    private fun queryMalWebPage(malId: Long, isManga: Boolean): Result<JikanMediaDetails> {
+        val type = if (isManga) "manga" else "anime"
+        val endpoint = "https://myanimelist.net/$type/$malId"
+        return try {
+            val request = Request.Builder()
+                .url(endpoint)
+                .header("User-Agent", USER_AGENT)
+                .header("Accept", "text/html,application/xhtml+xml")
+                .get()
+                .build()
+            okHttpClient.newCall(request).execute().use { response ->
+                val finalUrl = response.request.url.toString()
+                val body = response.body?.string().orEmpty()
+                if (response.code != 200) {
+                    return Result.failure(NotFoundException("MAL page HTTP ${response.code} for $type #$malId"))
+                }
+                if (!malPageMatchesRequestedType(finalUrl, type, malId)) {
+                    return Result.failure(
+                        Exception("MAL page for $type #$malId resolved to $finalUrl")
+                    )
+                }
+                val details = parseMalWebPage(body, malId, isManga, finalUrl)
+                    ?: return Result.failure(NotFoundException("MAL page for $type #$malId had no title"))
+                Result.success(details)
+            }
+        } catch (e: Exception) {
+            safeLogError("Exception querying MAL page $endpoint", e)
+            Result.failure(e)
+        }
+    }
+
+    private fun malPageMatchesRequestedType(url: String, type: String, malId: Long): Boolean {
+        return Regex("(?i)/${Regex.escape(type)}/$malId(?:/|\\?|#|$)").containsMatchIn(url)
+    }
+
+    private fun parseMalWebPage(
+        html: String,
+        malId: Long,
+        isManga: Boolean,
+        pageUrl: String
+    ): JikanMediaDetails? {
+        val title = htmlMetaContent(html, "og:title") ?: return null
+        val posterUrl = htmlMetaContent(html, "og:image")
+        val ogUrl = htmlMetaContent(html, "og:url")
+        val english = malEnglishSubtitle(html)
+        val alternateTitle = english
+            ?.takeIf { !it.equals(title, ignoreCase = true) }
+        return JikanMediaDetails(
+            malId = malId,
+            title = title,
+            posterUrl = posterUrl,
+            alternateTitle = alternateTitle,
+            type = if (isManga) "manga" else "anime",
+            sourceProvider = ExternalSources.MAL,
+            url = ogUrl ?: pageUrl
+        )
+    }
+
+    private fun htmlMetaContent(html: String, property: String): String? {
+        val prop = Regex.escape(property)
+        val patterns = listOf(
+            Regex("(?i)<meta\\s+[^>]*property\\s*=\\s*[\"']$prop[\"'][^>]*content\\s*=\\s*[\"']([^\"']*)[\"']"),
+            Regex("(?i)<meta\\s+[^>]*content\\s*=\\s*[\"']([^\"']*)[\"'][^>]*property\\s*=\\s*[\"']$prop[\"']")
+        )
+        for (pattern in patterns) {
+            val value = pattern.find(html)?.groupValues?.getOrNull(1)?.let(::decodeHtml)?.trim()
+            if (!value.isNullOrBlank()) return value
+        }
+        return null
+    }
+
+    private fun malEnglishSubtitle(html: String): String? {
+        val inner = Regex("(?is)<p\\s+[^>]*class\\s*=\\s*[\"'][^\"']*title-english[^\"']*[\"'][^>]*>(.*?)</p>")
+            .find(html)
+            ?.groupValues
+            ?.getOrNull(1)
+            ?: return null
+        return decodeHtml(inner.replace(Regex("<[^>]+>"), "")).trim().takeIf { it.isNotBlank() }
+    }
+
+    private fun decodeHtml(raw: String): String {
+        val withNumeric = Regex("&#(x?[0-9A-Fa-f]+);").replace(raw) { match ->
+            val token = match.groupValues[1]
+            val codePoint = if (token.startsWith("x", ignoreCase = true)) {
+                token.substring(1).toIntOrNull(16)
+            } else {
+                token.toIntOrNull()
+            }
+            if (codePoint == null || codePoint !in 0..0x10FFFF) match.value
+            else String(Character.toChars(codePoint))
+        }
+        return withNumeric
+            .replace("&nbsp;", " ")
+            .replace("&quot;", "\"")
+            .replace("&apos;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&")
     }
 
     private fun queryJikan(

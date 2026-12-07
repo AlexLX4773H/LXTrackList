@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.9.6-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-0.9.7-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -17,16 +17,14 @@
 
 ---
 
-## 🚀 What's New in v0.9.6
+## 🚀 What's New in v0.9.7
 
-v0.9.6 lets **Sync from External DB** look up a record by id when title search cannot find it. Jikan and AniList text search often miss short ONAs such as *Akuyaku Reijou Tensei Ojisan Mini*, even when the entry is already linked to MAL `61049`.
+v0.9.7 finds a MyAnimeList anime by id when AniList and Jikan do not have it. *Akuyaku Reijou Tensei Ojisan Mini* (`https://myanimelist.net/anime/61049`) was reported as missing because AniList has no anime for that id, and the same number on the manga side is a different work.
 
-- **🔎 Search Title or ID**:
-  - The Edit Entry sync field accepts a plain id (`61049`) or a provider URL (`myanimelist.net/anime/61049`, `anilist.co/anime/...`, `themoviedb.org/movie|tv/...`, or a MangaDex UUID).
-  - The selected chip decides the source: MyAnimeList, AniList, TMDB, MangaDex, IGDB, or RAWG. A MAL anime id stays on the anime with that number and does not adopt the manga that reuses it.
-  - A missing id is reported as not found on that source, instead of "no matches" for a title.
-- **🔄 Applying the chosen row replaces a bad match**:
-  - Selecting the result replaces alternate titles, tags, and the 18+ flag from that record. A previously latched adult flag and an unrelated alternate title do not stick.
+- **🔎 MAL page fallback for an id search**:
+  - After AniList and Jikan both miss the requested type, Sync from External DB reads the same-type MyAnimeList page (`/anime/{id}` or `/manga/{id}`).
+  - The row uses that page's title, poster, URL, and English subtitle.
+  - The other type is not used. Anime `61049` stays the mini anime and does not become the novel that reuses the number.
 
 ---
 
