@@ -10,7 +10,6 @@ import com.lx.tracklist.data.local.FailedCoverTracker
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaType
-import com.lx.tracklist.data.model.MetadataMergeRules
 import com.lx.tracklist.data.repository.MediaRepository
 import com.lx.tracklist.util.NotificationHelper
 import kotlinx.coroutines.CancellationException
@@ -195,6 +194,10 @@ object GameSyncManager {
         return Pair(Result.success(updated), hasChanges)
     }
 
+    /**
+     * Merges [details] into [entry] through [MetadataMerge]. The caller resolves [coverUri],
+     * [platformsStr] and [relatedJson], since the cover also needs the Steam fallback and a prefetch.
+     */
     internal fun applySyncedGameDetails(
         entry: MediaEntry,
         details: GameDetails,
@@ -210,70 +213,30 @@ object GameSyncManager {
         val keepExistingRef = existingId != null &&
             existingCanonical != null &&
             existingCanonical != detailsCanonical
-        val resolvedExtId = if (keepExistingRef) existingId else details.externalId
-        val resolvedExtSource = if (keepExistingRef) existingCanonical else detailsCanonical
 
-        val (pairedScore, pairedScoreSource) = SyncJobReadiness.resolveScorePair(
-            existingScore = entry.externalScore,
-            existingScoreSource = entry.externalScoreSource,
-            incomingScore = details.rating,
-            incomingScoreSource = details.ratingSource,
-            forceRefresh = forceRefresh
+        val incoming = IncomingMetadata(
+            title = details.title,
+            alternateTitles = details.alternateTitles,
+            creator = (details.developers.firstOrNull { it.isNotBlank() } ?: details.publishers.firstOrNull { it.isNotBlank() })?.trim(),
+            tags = details.genres.takeIf { it.isNotEmpty() }?.joinToString(", "),
+            isAdult = details.isAdult,
+            description = details.buildDescriptionWithMetadata(),
+            airedStartDate = details.releaseDateMillis,
+            score = details.rating,
+            scoreSource = details.ratingSource
         )
-
-        val candidateCreator = (details.developers.firstOrNull { it.isNotBlank() }
-            ?: details.publishers.firstOrNull { it.isNotBlank() })?.trim()
-        val newCreator = if ((entry.creator.isNullOrBlank() || forceRefresh) && !candidateCreator.isNullOrBlank()) {
-            candidateCreator
-        } else {
-            entry.creator
-        }
-
-        val currentAlts = (entry.alternateTitle?.split("\n") ?: emptyList())
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
-        val remoteAlts = (listOf(details.title) + details.alternateTitles)
-            .map { it.trim() }
-            .filter { it.isNotBlank() && !it.equals(entry.title, ignoreCase = true) }
-        val newAlternateTitle = when {
-            entry.alternateTitle.isNullOrBlank() ->
-                remoteAlts.distinct().joinToString("\n").takeIf { it.isNotBlank() }
-            forceRefresh ->
-                (currentAlts + remoteAlts).distinct().joinToString("\n").takeIf { it.isNotBlank() }
-                    ?: entry.alternateTitle
-            else -> entry.alternateTitle
-        }
-
-        val newTags = if ((entry.tags.isNullOrBlank() || forceRefresh) && details.genres.isNotEmpty()) details.genres.joinToString(", ") else entry.tags
-        val newIsAdult = MetadataMergeRules.resolveAdultFlag(
-            currentIsAdult = entry.isAdult,
-            incomingIsAdult = details.isAdult,
-            appliedTags = newTags,
-            mediaType = entry.mediaType,
-            confirmedMatch = false
-        )
-
-        return entry.copy(
-            externalId = resolvedExtId,
-            externalSource = resolvedExtSource,
-            creator = newCreator,
-            alternateTitle = newAlternateTitle,
-            externalScore = pairedScore,
-            externalScoreSource = pairedScoreSource,
+        return MetadataMerge.merge(entry, incoming, MergePolicy(overwrite = forceRefresh), now).copy(
+            externalId = if (keepExistingRef) existingId else details.externalId,
+            externalSource = if (keepExistingRef) existingCanonical else detailsCanonical,
             coverImageUri = coverUri,
             gamePlatforms = platformsStr,
             relatedEntriesJson = relatedJson,
-            durationMinutes = if (entry.durationMinutes == null || entry.durationMinutes == 0 || forceRefresh) {
-                details.completionTimeMinutes ?: entry.durationMinutes
-            } else entry.durationMinutes,
-            airedStartDate = if (forceRefresh && details.releaseDateMillis != null) details.releaseDateMillis else (entry.airedStartDate ?: details.releaseDateMillis),
-            description = if (entry.description.isNullOrBlank() || forceRefresh) {
-                details.buildDescriptionWithMetadata().takeIf { it.isNotBlank() } ?: entry.description
-            } else entry.description,
-            tags = newTags,
-            isAdult = newIsAdult,
-            lastMetadataSyncAt = now,
-            updatedAt = now
+            durationMinutes = MetadataMerge.fillOrOverwrite(
+                entry.durationMinutes,
+                details.completionTimeMinutes,
+                forceRefresh,
+                entry.durationMinutes == null || entry.durationMinutes == 0
+            )
         )
     }
 

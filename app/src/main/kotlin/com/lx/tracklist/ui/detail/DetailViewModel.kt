@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.google.gson.Gson
 import com.lx.tracklist.data.model.CustomCategory
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
@@ -11,15 +12,19 @@ import com.lx.tracklist.data.model.MediaStatus
 import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.data.model.MetadataMergeRules
 import com.lx.tracklist.data.model.RelatedMediaItem
+import com.lx.tracklist.data.model.TitleMatch
 import com.lx.tracklist.data.model.TrackingUnit
 import com.lx.tracklist.data.model.UserProfile
+import com.lx.tracklist.data.remote.BookDetails
 import com.lx.tracklist.data.remote.BookMetadataManager
 import com.lx.tracklist.data.remote.BookSyncManager
 import com.lx.tracklist.data.remote.GameMetadataManager
+import com.lx.tracklist.data.remote.GameSyncManager
 import com.lx.tracklist.data.remote.GoogleBooksApiClient
 import com.lx.tracklist.data.remote.JikanApiClient
 import com.lx.tracklist.data.remote.JikanSyncManager
 import com.lx.tracklist.data.remote.KitsuApiClient
+import com.lx.tracklist.data.remote.MalWorkKind
 import com.lx.tracklist.data.remote.MangaDexApiClient
 import com.lx.tracklist.data.remote.MusicMetadataManager
 import com.lx.tracklist.data.remote.OpenLibraryApiClient
@@ -27,8 +32,10 @@ import com.lx.tracklist.data.remote.SyncJob
 import com.lx.tracklist.data.remote.SyncRouter
 import com.lx.tracklist.data.remote.TachiyomiResolverManager
 import com.lx.tracklist.data.remote.TmdbApiClient
+import com.lx.tracklist.data.remote.TmdbSyncManager
 import com.lx.tracklist.data.remote.mal.MalSyncManager
 import com.lx.tracklist.data.repository.MediaRepository
+import com.lx.tracklist.util.DateFormats
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
@@ -461,7 +468,7 @@ class DetailViewModel(
                     _relatedErrorMessage.value = null
 
                     if (shouldPersistRelatedJson(filtered, fetchAttempted, fetchSucceeded = true)) {
-                        val json = com.google.gson.Gson().toJson(filtered)
+                        val json = Gson().toJson(filtered)
                         val latest = repository.getEntryByIdSync(cur.id) ?: return@launch
                         if (json != latest.relatedEntriesJson) {
                             repository.updateMetadataOnly(latest.copy(relatedEntriesJson = json, updatedAt = System.currentTimeMillis()))
@@ -775,52 +782,15 @@ class DetailViewModel(
                             MediaEntry.formatGamePlatforms(curList)
                         }
 
-                        val latestCanonical = ExternalSources.canonical(latest.externalSource, latest.externalId)
-                        val detailsCanonical = ExternalSources.canonical(details.externalSource) ?: details.externalSource
-                        val keepLatestRef = !forceReLink &&
-                            !latest.externalId.isNullOrBlank() &&
-                            latestCanonical != null &&
-                            latestCanonical != detailsCanonical
-
+                        // A re-link never reaches here (it has no game id), so the sync merge's link rule applies.
                         val filteredGameRelated = filterSelfRelated(latest, details.relatedItems)
-                        val gameTags = if (details.genres.isNotEmpty()) details.genres.joinToString(", ") else latest.tags
-                        val (pairedGameScore, pairedGameScoreSrc) = com.lx.tracklist.data.remote.SyncJobReadiness.resolveScorePair(
-                            existingScore = latest.externalScore,
-                            existingScoreSource = latest.externalScoreSource,
-                            incomingScore = details.rating,
-                            incomingScoreSource = details.ratingSource,
-                            forceRefresh = true
-                        )
-                        val updated = latest.copy(
-                            title = latest.title,
-                            externalId = if (keepLatestRef) latest.externalId else details.externalId,
-                            externalSource = if (keepLatestRef) latestCanonical else detailsCanonical,
-                            creator = details.developers.firstOrNull()?.takeIf { it.isNotBlank() }
-                                ?: details.publishers.firstOrNull()?.takeIf { it.isNotBlank() }
-                                ?: latest.creator,
-                            coverImageUri = details.coverUrl ?: latest.coverImageUri,
-                            alternateTitle = MetadataMergeRules.mergeStoredAlternateTitles(
-                                entryTitle = latest.title,
-                                stored = latest.alternateTitle,
-                                incoming = listOf(details.title) + details.alternateTitles,
-                                confirmedMatch = false
-                            ),
-                            airedStartDate = details.releaseDateMillis ?: latest.airedStartDate,
-                            externalScore = pairedGameScore,
-                            externalScoreSource = pairedGameScoreSrc,
-                            tags = gameTags,
-                            isAdult = MetadataMergeRules.resolveAdultFlag(
-                                currentIsAdult = latest.isAdult,
-                                incomingIsAdult = details.isAdult,
-                                appliedTags = gameTags,
-                                mediaType = latest.mediaType,
-                                confirmedMatch = false
-                            ),
-                            description = details.buildDescriptionWithMetadata().takeIf { it.isNotBlank() } ?: latest.description,
-                            durationMinutes = details.completionTimeMinutes ?: latest.durationMinutes,
-                            gamePlatforms = mergedPlatforms,
-                            relatedEntriesJson = com.google.gson.Gson().toJson(filteredGameRelated),
-                            updatedAt = now
+                        val updated = GameSyncManager.applySyncedGameDetails(
+                            entry = latest,
+                            details = details,
+                            platformsStr = mergedPlatforms,
+                            relatedJson = Gson().toJson(filteredGameRelated),
+                            forceRefresh = true,
+                            now = now
                         )
                         val changed = repository.updateMetadataOnly(updated)
                         _metadataRefreshMessage.value = detailRefreshResultMessage(changed, "${details.externalSource} (${details.title})")
@@ -838,14 +808,14 @@ class DetailViewModel(
                     val isLightNovel = cur.isLightNovel()
                     val cleanExtId = cur.externalId?.removePrefix("/works/")?.removePrefix("/")?.trim()
                     val canonSrc = ExternalSources.canonical(cur.externalSource, cleanExtId)
-                    var bookDetails: com.lx.tracklist.data.remote.BookDetails? = null
+                    var bookDetails: BookDetails? = null
                     var prefetchedBookRelated: List<RelatedMediaItem>? = null
 
                     if (isLightNovel) {
                         val numericId = cleanExtId?.toLongOrNull()?.takeIf { it > 0 }
                         val directLnItem = when {
                             !forceReLink && canonSrc == ExternalSources.MAL && numericId != null ->
-                                JikanApiClient.fetchMediaDetails(malId = numericId, isManga = true, title = cur.title).getOrNull()
+                                JikanApiClient.fetchMediaDetails(malId = numericId, kind = MalWorkKind.MANGA, title = cur.title).getOrNull()
                             !forceReLink && canonSrc == ExternalSources.ANILIST && numericId != null ->
                                 JikanApiClient.queryAniListById(aniListId = numericId, isManga = true).getOrNull()
                             else -> null
@@ -853,7 +823,7 @@ class DetailViewModel(
                         val lnItem = directLnItem ?: if (BookSyncManager.shouldAttemptBookTitleFallback(cur, forceReLink)) {
                             val lnResult = BookMetadataManager.searchLightNovels(cur.title, limit = 5)
                             lnResult.getOrNull()?.firstOrNull {
-                                TachiyomiResolverManager.isConfidentExactMatch(cur.title, it.title, it.alternateTitle, cur.alternateTitle)
+                                TitleMatch.isConfidentExactMatch(cur.title, it.title, it.alternateTitle, cur.alternateTitle)
                             } ?: lnResult.getOrNull()?.firstOrNull()
                         } else {
                             null
@@ -861,13 +831,13 @@ class DetailViewModel(
                         if (lnItem != null) {
                             prefetchedBookRelated = lnItem.relatedMedia
                             val ref = lnItem.preferredExternalRef()
-                            bookDetails = com.lx.tracklist.data.remote.BookDetails(
+                            bookDetails = BookDetails(
                                 id = ref?.second ?: cur.externalId.orEmpty(),
                                 title = lnItem.title ?: cur.title,
                                 subtitle = lnItem.alternateTitle,
                                 authors = lnItem.authors?.split(",")?.map { it.trim() } ?: emptyList(),
                                 publishedDate = lnItem.airedStartDate?.let {
-                                    com.lx.tracklist.util.DateFormats.formatIsoDateOnly(it)
+                                    DateFormats.formatIsoDateOnly(it)
                                 },
                                 description = lnItem.synopsis,
                                 pageCount = lnItem.totalPages,
@@ -918,59 +888,23 @@ class DetailViewModel(
                     if (bookDetails != null) {
                         val now = System.currentTimeMillis()
                         val latest = repository.getEntryByIdSync(cur.id) ?: cur
-                        val publishEpoch = bookDetails.publishedDate?.let { dateStr ->
-                            com.lx.tracklist.util.DateFormats.parseFlexibleDateOnly(dateStr)
-                        }
-                        val targetUnit = BookSyncManager.resolveUpdatedBookTrackingUnit(latest, bookDetails)
                         val preferredRef = bookDetails.preferredExternalRef()
-                        val (resolvedBookId, resolvedBookSource) = resolveRefAfterRefresh(
-                            existing = latest,
+                        val filteredBookRelated = prefetchedBookRelated?.let { filterSelfRelated(latest, it) }?.takeIf { it.isNotEmpty() }
+                        val (merged, _) = BookSyncManager.applyBookMetadataToFresh(
+                            latest = latest,
+                            bookDetails = bookDetails,
+                            fetchedRelatedJson = filteredBookRelated?.let { Gson().toJson(it) },
+                            forceRefresh = true,
+                            now = now,
+                            replaceCustomCovers = true
+                        )
+                        val updated = applyDetailRefreshRules(
+                            merged = merged,
+                            latest = latest,
                             candidateId = preferredRef?.second ?: bookDetails.id.takeIf { it.isNotBlank() },
                             candidateSource = preferredRef?.first ?: ExternalSources.canonical(bookDetails.sourceProvider) ?: bookDetails.sourceProvider,
-                            forceReLink = forceReLink
-                        )
-                        val bookTags = bookDetails.buildTagsString().takeIf { it.isNotBlank() } ?: latest.tags
-                        val filteredBookRelated = prefetchedBookRelated?.let { filterSelfRelated(latest, it) }?.takeIf { it.isNotEmpty() }
-                        val (pairedBookScore, pairedBookScoreSrc) = com.lx.tracklist.data.remote.SyncJobReadiness.resolveScorePair(
-                            existingScore = latest.externalScore,
-                            existingScoreSource = latest.externalScoreSource,
-                            incomingScore = bookDetails.averageScore,
-                            incomingScoreSource = bookDetails.scoreSource ?: bookDetails.sourceProvider,
-                            forceRefresh = true
-                        )
-                        val updated = latest.copy(
-                            title = latest.title,
-                            coverImageUri = if (!bookDetails.coverUrl.isNullOrBlank()) bookDetails.coverUrl else latest.coverImageUri,
-                            creator = bookDetails.authorString.takeIf { it.isNotBlank() } ?: latest.creator,
-                            alternateTitle = MetadataMergeRules.mergeStoredAlternateTitles(
-                                entryTitle = latest.title,
-                                stored = latest.alternateTitle,
-                                incoming = listOfNotNull(bookDetails.title, bookDetails.subtitle),
-                                confirmedMatch = false
-                            ),
-                            totalPages = if (bookDetails.pageCount != null && bookDetails.pageCount > 0) bookDetails.pageCount else latest.totalPages,
-                            totalVolumes = if (bookDetails.totalVolumes != null && bookDetails.totalVolumes > 0) bookDetails.totalVolumes else latest.totalVolumes,
-                            totalChapters = if (bookDetails.totalChapters != null && bookDetails.totalChapters > 0) bookDetails.totalChapters else latest.totalChapters,
-                            trackingUnit = targetUnit,
-                            airedStartDate = publishEpoch ?: latest.airedStartDate,
-                            airedEndDate = publishEpoch ?: latest.airedEndDate ?: latest.airedStartDate,
-                            externalScore = pairedBookScore,
-                            externalScoreSource = pairedBookScoreSrc,
-                            tags = bookTags,
-                            isAdult = MetadataMergeRules.resolveAdultFlag(
-                                currentIsAdult = latest.isAdult,
-                                incomingIsAdult = bookDetails.isAdult,
-                                appliedTags = bookTags,
-                                mediaType = latest.mediaType,
-                                confirmedMatch = false
-                            ),
-                            description = (bookDetails.buildDescriptionWithMetadata()).takeIf { it.isNotBlank() } ?: (latest.description ?: latest.notes),
-                            userComments = latest.userComments,
-                            originalLanguage = com.lx.tracklist.ui.search.OriginalLanguageRegistry.resolveFillIfBlank(latest.originalLanguage, bookDetails.language),
-                            externalId = resolvedBookId,
-                            externalSource = resolvedBookSource,
-                            relatedEntriesJson = filteredBookRelated?.let { com.google.gson.Gson().toJson(it) },
-                            updatedAt = now
+                            forceReLink = forceReLink,
+                            fetchedTitles = listOfNotNull(bookDetails.title, bookDetails.subtitle)
                         )
                         val changed = repository.updateMetadataOnly(updated)
                         _metadataRefreshMessage.value = detailRefreshResultMessage(changed, "${bookDetails.sourceProvider} (${bookDetails.title})")
@@ -1059,7 +993,6 @@ class DetailViewModel(
                         if (details != null) {
                             val now = System.currentTimeMillis()
                             val latest = repository.getEntryByIdSync(cur.id) ?: cur
-                            val tmdbTags = if (!details.tags.isNullOrBlank()) details.tags else latest.tags
                             val filteredTmdbRelated = details.relatedItems?.let { filterSelfRelated(latest, it) }
                             val hasCollectionHint = latest.mediaType == MediaType.MOVIE && !details.movieSeriesName.isNullOrBlank()
                             val skipTmdbAfterRefresh = shouldSkipRelatedFetchAfterRefresh(
@@ -1068,77 +1001,33 @@ class DetailViewModel(
                                 hasCollectionHint = hasCollectionHint
                             )
                             val relatedJson = when {
-                                !filteredTmdbRelated.isNullOrEmpty() -> com.google.gson.Gson().toJson(filteredTmdbRelated)
+                                !filteredTmdbRelated.isNullOrEmpty() -> Gson().toJson(filteredTmdbRelated)
                                 skipTmdbAfterRefresh -> "[]"
                                 else -> latest.relatedEntriesJson
                             }
-                            val seriesName = if (latest.mediaType == MediaType.MOVIE && !details.movieSeriesName.isNullOrBlank()) details.movieSeriesName else latest.movieSeriesName
-                            val seriesNumber = if (latest.mediaType == MediaType.MOVIE && (details.movieSeriesNumber ?: 0) > 0) details.movieSeriesNumber else latest.movieSeriesNumber
-                            val (finalExtId, finalExtSource) = resolveRefAfterRefresh(
-                                existing = latest,
+                            val (merged, _) = TmdbSyncManager.applyTmdbMetadataToFresh(
+                                latest = latest,
+                                details = details,
+                                tmdbIdWasMissing = false,
+                                fetchedRelatedJson = relatedJson,
+                                forceRefresh = true,
+                                now = now,
+                                replaceCustomCovers = true
+                            )
+                            val refreshed = applyDetailRefreshRules(
+                                merged = merged,
+                                latest = latest,
                                 candidateId = details.tmdbId.toString(),
                                 candidateSource = ExternalSources.TMDB,
-                                forceReLink = forceReLink
+                                forceReLink = forceReLink,
+                                fetchedTitles = listOfNotNull(details.title) + MetadataMergeRules.splitTitleLines(details.alternateTitle)
                             )
-
-                            val (pairedTmdbScore, pairedTmdbScoreSrc) = com.lx.tracklist.data.remote.SyncJobReadiness.resolveScorePair(
-                                existingScore = latest.externalScore,
-                                existingScoreSource = latest.externalScoreSource,
-                                incomingScore = details.externalScore,
-                                incomingScoreSource = ExternalSources.TMDB,
-                                forceRefresh = true
-                            )
-                            val updated = latest.copy(
-                                title = latest.title,
-                                externalId = finalExtId,
-                                externalSource = finalExtSource,
-                                creator = details.resolveCreatorFor(isTv) ?: latest.creator,
-                                coverImageUri = if (!details.posterUrl.isNullOrBlank()) details.posterUrl else latest.coverImageUri,
-                                // A re-link moves the entry to the fetched work, so its titles replace the old ones.
-                                alternateTitle = MetadataMergeRules.mergeStoredAlternateTitles(
-                                    entryTitle = latest.title,
-                                    stored = latest.alternateTitle,
-                                    incoming = listOfNotNull(details.title) + MetadataMergeRules.splitTitleLines(details.alternateTitle),
-                                    confirmedMatch = forceReLink
-                                ),
-                                totalEpisodes = if (isTv && details.totalEpisodes != null && details.totalEpisodes > 0) details.totalEpisodes else if (isTv) latest.totalEpisodes else 0,
-                                airedEpisodes = if (isTv && details.airedEpisodes != null && details.airedEpisodes > 0) details.airedEpisodes else latest.airedEpisodes,
-                                nextAiringEpoch = if (isTv) {
-                                    if (details.isAiring == false) null else (details.nextAiringEpoch ?: latest.nextAiringEpoch)
-                                } else {
-                                    latest.nextAiringEpoch
-                                },
-                                totalSeasons = if (isTv && details.totalSeasons != null && details.totalSeasons > 0) details.totalSeasons else if (isTv) latest.totalSeasons else 1,
-                                seasonEpisodesJson = if (latest.mediaType == MediaType.SHOW && details.seasonEpisodes != null) {
-                                    MediaEntry.formatSeasonEpisodes(details.seasonEpisodes) ?: latest.seasonEpisodesJson
-                                } else {
-                                    latest.seasonEpisodesJson
-                                },
-                                durationMinutes = if (details.durationMinutes != null && details.durationMinutes > 0) details.durationMinutes else latest.durationMinutes,
-                                episodeLengthMinutes = if (isTv && details.durationMinutes != null && details.durationMinutes > 0) details.durationMinutes else if (isTv) latest.episodeLengthMinutes else null,
-                                airedStartDate = details.airedStartDate ?: latest.airedStartDate,
-                                airedEndDate = if (latest.mediaType == MediaType.MOVIE || details.isAiring == true) null else (details.airedEndDate ?: latest.airedEndDate),
-                                externalScore = pairedTmdbScore,
-                                externalScoreSource = pairedTmdbScoreSrc,
-                                tags = tmdbTags,
-                                isAdult = MetadataMergeRules.resolveAdultFlag(
-                                    currentIsAdult = latest.isAdult,
-                                    incomingIsAdult = details.isAdult,
-                                    appliedTags = tmdbTags,
-                                    mediaType = latest.mediaType,
-                                    confirmedMatch = false
-                                ),
-                                description = details.buildDescriptionWithMetadata().takeIf { it.isNotBlank() } ?: (latest.description ?: latest.notes),
-                                userComments = latest.userComments,
-                                isAiring = details.isAiring ?: latest.isAiring,
-                                relatedEntriesJson = relatedJson,
-                                movieSeriesName = seriesName,
-                                movieSeriesNumber = seriesNumber,
-                                originalLanguage = com.lx.tracklist.ui.search.OriginalLanguageRegistry.resolveFillIfBlank(latest.originalLanguage, details.originalLanguage),
-                                updatedAt = now
-                            )
+                            // A movie has no episodes, seasons or end date, whatever the record says.
+                            val updated = if (latest.mediaType == MediaType.MOVIE) {
+                                refreshed.copy(totalEpisodes = 0, totalSeasons = 1, episodeLengthMinutes = null, airedEndDate = null)
+                            } else refreshed
                             val changed = repository.updateMetadataOnly(updated)
-                            _metadataRefreshMessage.value = detailRefreshResultMessage(changed, "${finalExtSource ?: "TMDB"} (TMDB #${details.tmdbId})")
+                            _metadataRefreshMessage.value = detailRefreshResultMessage(changed, "${updated.externalSource ?: "TMDB"} (TMDB #${details.tmdbId})")
                             if (skipTmdbAfterRefresh) {
                                 applyRefreshedRelatedItems(updated, filteredTmdbRelated.orEmpty())
                             } else {
@@ -1180,7 +1069,7 @@ class DetailViewModel(
                         else -> {
                             // MAL / unlinked Jikan path: always honor existing numeric MAL ID first (even for Manhwa).
                             if (extId != null && extId > 0) {
-                                JikanApiClient.fetchMediaDetails(malId = extId, isManga = isManga, title = cur.title, isManhwa = isManhwa)
+                                JikanApiClient.fetchMediaDetails(malId = extId, kind = MalWorkKind.of(isManga, isManhwa), title = cur.title)
                             } else if (isManhwa && cur.title.isNotBlank()) {
                                 MangaDexApiClient.searchMangaDetailsByTitle(cur.title, isManhwa = true)
                             } else {
@@ -1491,7 +1380,7 @@ class DetailViewModel(
 
         private const val REWATCH_SNAPSHOT_PREFS = "lx_rewatch_snapshots"
         private val rewatchSnapshots = java.util.concurrent.ConcurrentHashMap<Long, RewatchSnapshot>()
-        private val snapshotGson = com.google.gson.Gson()
+        private val snapshotGson = Gson()
 
         private fun rewatchPrefsOrNull(): android.content.SharedPreferences? = try {
             com.lx.tracklist.LXApplication.instance.getSharedPreferences(REWATCH_SNAPSHOT_PREFS, Context.MODE_PRIVATE)
@@ -1734,6 +1623,36 @@ class DetailViewModel(
             }
             val normalizedCandidateSrc = candidateSource?.let { ExternalSources.canonical(it) ?: it }
             return (candidateId?.takeIf { it.isNotBlank() } ?: existingId) to (normalizedCandidateSrc ?: existingCanonical)
+        }
+
+        /**
+         * What a Detail refresh adds to a provider's forced merge of [latest]: the stored link is kept
+         * unless [forceReLink]; a re-link moves the entry to the fetched work, so [fetchedTitles]
+         * replace its alternate titles; and an entry with no description shows its notes.
+         */
+        internal fun applyDetailRefreshRules(
+            merged: MediaEntry,
+            latest: MediaEntry,
+            candidateId: String?,
+            candidateSource: String?,
+            forceReLink: Boolean,
+            fetchedTitles: List<String>
+        ): MediaEntry {
+            val (externalId, externalSource) = resolveRefAfterRefresh(latest, candidateId, candidateSource, forceReLink)
+            val alternateTitle = if (forceReLink) {
+                MetadataMergeRules.mergeStoredAlternateTitles(
+                    entryTitle = latest.title,
+                    stored = latest.alternateTitle,
+                    incoming = fetchedTitles,
+                    confirmedMatch = true
+                )
+            } else merged.alternateTitle
+            return merged.copy(
+                externalId = externalId,
+                externalSource = externalSource,
+                alternateTitle = alternateTitle,
+                description = merged.description ?: latest.notes
+            )
         }
     }
 }

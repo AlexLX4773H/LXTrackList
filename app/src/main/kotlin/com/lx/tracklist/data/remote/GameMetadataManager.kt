@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
+import com.lx.tracklist.data.model.TitleMatch
 import com.lx.tracklist.ui.search.AdultMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -227,7 +228,7 @@ object GameMetadataManager {
         alternateTitle: String? = null,
         releaseYear: String? = null
     ): Boolean {
-        val titleMatched = TachiyomiResolverManager.isConfidentExactMatch(
+        val titleMatched = TitleMatch.isConfidentExactMatch(
             queryTitle = queryTitle,
             candidateTitle = candidate.title,
             candidateAltTitles = candidate.alternateTitle,

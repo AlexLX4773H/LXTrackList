@@ -156,6 +156,7 @@ import com.lx.tracklist.data.remote.ITunesApiClient
 import com.lx.tracklist.data.remote.JikanApiClient
 import com.lx.tracklist.data.remote.JikanSyncManager
 import com.lx.tracklist.data.remote.KitsuApiClient
+import com.lx.tracklist.data.remote.MalWorkKind
 import com.lx.tracklist.data.remote.MangaDexApiClient
 import com.lx.tracklist.data.remote.MusicMetadataManager
 import com.lx.tracklist.data.remote.TmdbApiClient
@@ -3408,7 +3409,7 @@ private fun RelatedItemDetailSheet(
                             if (item.externalId.isNotBlank()) KitsuApiClient.fetchDetailsById(item.externalId, isAnime = !isManga).getOrNull() else null
                         }
                         else -> {
-                            if (numericId > 0) JikanApiClient.fetchMediaDetails(numericId, isManga).getOrNull() else null
+                            if (numericId > 0) JikanApiClient.fetchMediaDetails(numericId, MalWorkKind.of(isManga)).getOrNull() else null
                         }
                     }
                     if (full == null && item.title.isNotBlank()) {

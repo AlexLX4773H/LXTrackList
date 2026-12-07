@@ -11,9 +11,11 @@ import com.lx.tracklist.data.local.FailedCoverTracker
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaType
-import com.lx.tracklist.data.model.MetadataMergeRules
+import com.lx.tracklist.data.model.TitleMatch
 import com.lx.tracklist.data.model.TrackingUnit
 import com.lx.tracklist.data.repository.MediaRepository
+import com.lx.tracklist.ui.search.OriginalLanguageRegistry
+import com.lx.tracklist.util.DateFormats
 import com.lx.tracklist.util.NotificationHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -425,7 +427,7 @@ object BookSyncManager {
 
     internal fun isAniListTitleMismatch(entry: MediaEntry, aniById: JikanMediaDetails?): Boolean {
         if (aniById == null) return true
-        return !TachiyomiResolverManager.isConfidentExactMatch(
+        return !TitleMatch.isConfidentExactMatch(
             queryTitle = entry.title,
             candidateTitle = aniById.title,
             candidateAltTitles = aniById.alternateTitle,
@@ -438,7 +440,7 @@ object BookSyncManager {
         candidates: List<JikanMediaDetails>
     ): JikanMediaDetails? {
         return candidates.firstOrNull { cand ->
-            TachiyomiResolverManager.isConfidentExactMatch(
+            TitleMatch.isConfidentExactMatch(
                 queryTitle = entry.title,
                 candidateTitle = cand.title,
                 candidateAltTitles = cand.alternateTitle,
@@ -506,7 +508,7 @@ object BookSyncManager {
             var directLnItem: JikanMediaDetails? = null
             if (existingMalNum != null) {
                 directLnItem = unwrapOrTrackRateLimit(
-                    JikanApiClient.fetchMediaDetails(malId = existingMalNum, isManga = true, title = entry.title)
+                    JikanApiClient.fetchMediaDetails(malId = existingMalNum, kind = MalWorkKind.MANGA, title = entry.title)
                 )
             } else if (existingAniNum != null) {
                 val aniCheck = JikanApiClient.queryAniListById(aniListId = existingAniNum, isManga = true)
@@ -657,6 +659,7 @@ object BookSyncManager {
         )
     }
 
+    /** Merges [bookDetails] into [latest] through [MetadataMerge]; returns the entry and whether metadata changed. */
     internal fun applyBookMetadataToFresh(
         latest: MediaEntry,
         bookDetails: BookDetails,
@@ -667,185 +670,50 @@ object BookSyncManager {
         now: Long = System.currentTimeMillis(),
         replaceCustomCovers: Boolean = false
     ): Pair<MediaEntry, Boolean> {
-        var hasChanges = false
-        var finalCoverUri: String? = latest.coverImageUri
-        var finalExternalId: String? = latest.externalId
-        val latestCanonicalSource = ExternalSources.canonical(latest.externalSource, latest.externalId)
-        var finalExternalSource: String? = latestCanonicalSource ?: latest.externalSource
-        if (latestCanonicalSource != null && latestCanonicalSource != latest.externalSource && !latest.externalId.isNullOrBlank()) {
-            hasChanges = true
-        }
-
-        val preferredRef = bookDetails.preferredExternalRef()
-        if ((latest.externalId.isNullOrBlank() || needsExternalRefRepair) && preferredRef != null) {
-            if (preferredRef.first != latest.externalSource || preferredRef.second != latest.externalId) {
-                finalExternalSource = preferredRef.first
-                finalExternalId = preferredRef.second
-                hasChanges = true
-            }
-        }
-
-        val resolvedCover = SyncJobReadiness.resolveSyncedCoverUri(
-            existingUri = latest.coverImageUri,
-            incomingUri = bookDetails.coverUrl,
+        val policy = MergePolicy(
+            overwrite = forceRefresh,
             isCoverBroken = isCoverBroken,
-            forceRefresh = forceRefresh,
             replaceCustomCovers = replaceCustomCovers
         )
-        if (resolvedCover != latest.coverImageUri && !resolvedCover.isNullOrBlank()) {
-            finalCoverUri = resolvedCover
-            hasChanges = true
-        }
+        val base = MetadataMerge.merge(latest, bookDetails.toIncomingMetadata(fetchedRelatedJson), policy, now)
+        val fill = forceRefresh
 
-        val publishEpoch = bookDetails.publishedDate?.let { dateStr ->
-            com.lx.tracklist.util.DateFormats.parseFlexibleDateOnly(dateStr)
-        }
-
-        val newAiredStart = if ((latest.airedStartDate == null || forceRefresh) && publishEpoch != null && publishEpoch != latest.airedStartDate) {
-            hasChanges = true
-            publishEpoch
+        val preferredRef = bookDetails.preferredExternalRef()
+        val (externalSource, externalId) = if ((latest.externalId.isNullOrBlank() || needsExternalRefRepair) && preferredRef != null) {
+            preferredRef
         } else {
-            latest.airedStartDate
+            (ExternalSources.canonical(latest.externalSource, latest.externalId) ?: latest.externalSource) to latest.externalId
         }
 
-        val newAiredEnd = if ((latest.airedEndDate == null || forceRefresh) && publishEpoch != null && publishEpoch != latest.airedEndDate) {
-            hasChanges = true
-            publishEpoch
-        } else {
-            latest.airedEndDate
-        }
-
-        val currentAlts = (latest.alternateTitle?.split("\n") ?: emptyList())
-            .map { it.trim() }
-            .filter { it.isNotBlank() }
-        val candidateAlts = listOfNotNull(
-            bookDetails.title.trim().takeIf { it.isNotBlank() && !it.equals(latest.title, ignoreCase = true) },
-            bookDetails.subtitle?.trim()?.takeIf { it.isNotBlank() && !it.equals(latest.title, ignoreCase = true) }
+        val merged = base.copy(
+            externalId = externalId,
+            externalSource = externalSource,
+            trackingUnit = resolveUpdatedBookTrackingUnit(latest, bookDetails),
+            totalPages = MetadataMerge.fillOrOverwrite(latest.totalPages, bookDetails.pageCount?.takeIf { it > 0 }, fill, latest.totalPages == 0),
+            totalVolumes = MetadataMerge.fillOrOverwrite(latest.totalVolumes, bookDetails.totalVolumes?.takeIf { it > 0 }, fill, latest.totalVolumes == 0),
+            totalChapters = MetadataMerge.fillOrOverwrite(latest.totalChapters, bookDetails.totalChapters?.takeIf { it > 0 }, fill, latest.totalChapters == 0)
         )
-        val newAltTitle = when {
-            latest.alternateTitle.isNullOrBlank() ->
-                candidateAlts.distinct().joinToString("\n").takeIf { it.isNotBlank() }
-            forceRefresh ->
-                (currentAlts + candidateAlts).distinct().joinToString("\n").takeIf { it.isNotBlank() }
-                    ?: latest.alternateTitle
-            else -> latest.alternateTitle
-        }
-        if (newAltTitle != latest.alternateTitle) {
-            hasChanges = true
-        }
+        return merged to SyncJobReadiness.hasMetadataChanges(latest, merged)
+    }
 
-        val candidateCreator = bookDetails.authorString.trim().takeIf { it.isNotBlank() }
-        val newCreator = if ((latest.creator.isNullOrBlank() || forceRefresh) && candidateCreator != null && candidateCreator != latest.creator) {
-            hasChanges = true
-            candidateCreator
-        } else {
-            latest.creator
-        }
-
-        val tagsStr = bookDetails.buildTagsString()
-        val newTags = if ((latest.tags.isNullOrBlank() || forceRefresh) && tagsStr.isNotBlank() && tagsStr != latest.tags) {
-            hasChanges = true
-            tagsStr
-        } else {
-            latest.tags
-        }
-
-        val curDesc = latest.description
-        val descWithMeta = bookDetails.buildDescriptionWithMetadata()
-        val newDescription = if ((curDesc.isNullOrBlank() || forceRefresh) && descWithMeta.isNotBlank() && descWithMeta != curDesc) {
-            hasChanges = true
-            descWithMeta
-        } else {
-            curDesc
-        }
-
-        val resolvedScoreSource = (bookDetails.scoreSource ?: bookDetails.sourceProvider)
-            .takeIf { it.isNotBlank() }
-            ?.let { ExternalSources.canonical(it) ?: it }
-        val (newScore, newScoreSource) = SyncJobReadiness.resolveScorePair(
-            existingScore = latest.externalScore,
-            existingScoreSource = latest.externalScoreSource,
-            incomingScore = bookDetails.averageScore,
-            incomingScoreSource = resolvedScoreSource,
-            forceRefresh = forceRefresh
+    private fun BookDetails.toIncomingMetadata(fetchedRelatedJson: String?): IncomingMetadata {
+        // A book is published on one date, so it starts and ends there.
+        val publishEpoch = publishedDate?.let { DateFormats.parseFlexibleDateOnly(it) }
+        return IncomingMetadata(
+            title = title,
+            alternateTitles = listOfNotNull(subtitle),
+            coverUrl = coverUrl,
+            creator = authorString.trim(),
+            tags = buildTagsString(),
+            isAdult = isAdult,
+            description = buildDescriptionWithMetadata(),
+            airedStartDate = publishEpoch,
+            airedEndDate = publishEpoch,
+            score = averageScore,
+            scoreSource = (scoreSource ?: sourceProvider).takeIf { it.isNotBlank() }?.let { ExternalSources.canonical(it) ?: it },
+            relatedEntriesJson = fetchedRelatedJson,
+            originalLanguage = OriginalLanguageRegistry.normalizeToIso6391(language)
         )
-        if (newScore != latest.externalScore || newScoreSource != latest.externalScoreSource) {
-            hasChanges = true
-        }
-
-        val targetUnit = resolveUpdatedBookTrackingUnit(latest, bookDetails)
-        if (targetUnit != latest.trackingUnit) {
-            hasChanges = true
-        }
-
-        val newTotalPages = if ((latest.totalPages == 0 || forceRefresh) && (bookDetails.pageCount ?: 0) > 0 && (bookDetails.pageCount ?: 0) != latest.totalPages) {
-            hasChanges = true
-            bookDetails.pageCount ?: 0
-        } else {
-            latest.totalPages
-        }
-
-        val newTotalVolumes = if ((latest.totalVolumes == 0 || forceRefresh) && (bookDetails.totalVolumes ?: 0) > 0 && (bookDetails.totalVolumes ?: 0) != latest.totalVolumes) {
-            hasChanges = true
-            bookDetails.totalVolumes ?: 0
-        } else {
-            latest.totalVolumes
-        }
-
-        val newTotalChapters = if ((latest.totalChapters == 0 || forceRefresh) && (bookDetails.totalChapters ?: 0) > 0 && (bookDetails.totalChapters ?: 0) != latest.totalChapters) {
-            hasChanges = true
-            bookDetails.totalChapters ?: 0
-        } else {
-            latest.totalChapters
-        }
-
-        val relatedJson = if ((latest.relatedEntriesJson.isNullOrBlank() || forceRefresh) && !fetchedRelatedJson.isNullOrBlank() && fetchedRelatedJson != latest.relatedEntriesJson) {
-            hasChanges = true
-            fetchedRelatedJson
-        } else {
-            latest.relatedEntriesJson
-        }
-
-        val normalizedLang = com.lx.tracklist.ui.search.OriginalLanguageRegistry.normalizeToIso6391(bookDetails.language)
-        val newOriginalLanguage = if (latest.originalLanguage.isNullOrBlank() && !normalizedLang.isNullOrBlank()) {
-            hasChanges = true
-            normalizedLang
-        } else {
-            latest.originalLanguage
-        }
-
-        val newIsAdult = MetadataMergeRules.resolveAdultFlag(
-            currentIsAdult = latest.isAdult,
-            incomingIsAdult = bookDetails.isAdult,
-            appliedTags = newTags,
-            mediaType = latest.mediaType,
-            confirmedMatch = false
-        )
-        if (newIsAdult != latest.isAdult) hasChanges = true
-
-        val updatedEntry = latest.copy(
-            coverImageUri = finalCoverUri,
-            creator = newCreator,
-            externalId = finalExternalId,
-            externalSource = finalExternalSource,
-            alternateTitle = newAltTitle,
-            tags = newTags,
-            isAdult = newIsAdult,
-            description = newDescription,
-            externalScore = newScore,
-            externalScoreSource = newScoreSource,
-            airedStartDate = newAiredStart,
-            airedEndDate = newAiredEnd,
-            totalPages = newTotalPages,
-            totalVolumes = newTotalVolumes,
-            totalChapters = newTotalChapters,
-            trackingUnit = targetUnit,
-            relatedEntriesJson = relatedJson,
-            originalLanguage = newOriginalLanguage,
-            lastMetadataSyncAt = now,
-            updatedAt = now
-        )
-        return updatedEntry to hasChanges
     }
 
     fun cancelSync(context: Context? = null) {

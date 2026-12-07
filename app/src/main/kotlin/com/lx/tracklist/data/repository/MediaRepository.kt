@@ -17,6 +17,7 @@ import com.lx.tracklist.data.model.MetadataMergeRules
 import com.lx.tracklist.data.model.Priority
 import com.lx.tracklist.data.model.RelatedMediaItem
 import com.lx.tracklist.data.model.SubCategory
+import com.lx.tracklist.data.model.TitleMatch
 import com.lx.tracklist.data.model.TrackingUnit
 import com.lx.tracklist.data.model.UserProfile
 import com.lx.tracklist.data.model.validateCustomCategoryName
@@ -27,6 +28,7 @@ import com.lx.tracklist.data.remote.ITunesApiClient
 import com.lx.tracklist.data.remote.JikanApiClient
 import com.lx.tracklist.data.remote.JikanMediaDetails
 import com.lx.tracklist.data.remote.KitsuApiClient
+import com.lx.tracklist.data.remote.MalWorkKind
 import com.lx.tracklist.data.remote.MangaDexApiClient
 import com.lx.tracklist.data.remote.MusicMetadataManager
 import com.lx.tracklist.data.remote.OpenLibraryApiClient
@@ -819,8 +821,8 @@ class MediaRepository(
                 val isSourceCompatible = existingCanon == null ||
                         (impExtSrc != null && existingCanon.equals(impExtSrc, ignoreCase = true))
                 val isTitleCompatible = byAnyId.title.equals(impTitle, ignoreCase = true) ||
-                        com.lx.tracklist.data.remote.TachiyomiResolverManager.normalizeTitle(byAnyId.title) ==
-                        com.lx.tracklist.data.remote.TachiyomiResolverManager.normalizeTitle(impTitle)
+                        TitleMatch.normalizeTitle(byAnyId.title) ==
+                        TitleMatch.normalizeTitle(impTitle)
 
                 if (isSourceCompatible && (existingCanon != null || isTitleCompatible)) {
                     return byAnyId
@@ -860,7 +862,7 @@ class MediaRepository(
         val userEntries = cachedEntries ?: dao.getAllEntriesByUserSync(targetUserId)
         if (userEntries.isEmpty()) return null
 
-        val normImpTitle = com.lx.tracklist.data.remote.TachiyomiResolverManager.normalizeTitle(impTitle)
+        val normImpTitle = TitleMatch.normalizeTitle(impTitle)
 
         for (existing in userEntries) {
             if (!isMediaTypeCompatible(existing.mediaType, impType)) continue
@@ -901,14 +903,14 @@ class MediaRepository(
             }
 
             // 5c. Normalized Title match (space & punctuation agnostic)
-            val normExistingTitle = com.lx.tracklist.data.remote.TachiyomiResolverManager.normalizeTitle(existing.title)
+            val normExistingTitle = TitleMatch.normalizeTitle(existing.title)
             if (normImpTitle.isNotBlank() && normExistingTitle == normImpTitle) {
                 return existing
             }
-            if (normImpTitle.isNotBlank() && existingAlts.any { com.lx.tracklist.data.remote.TachiyomiResolverManager.normalizeTitle(it) == normImpTitle }) {
+            if (normImpTitle.isNotBlank() && existingAlts.any { TitleMatch.normalizeTitle(it) == normImpTitle }) {
                 return existing
             }
-            if (normExistingTitle.isNotBlank() && importedAlts.any { com.lx.tracklist.data.remote.TachiyomiResolverManager.normalizeTitle(it) == normExistingTitle }) {
+            if (normExistingTitle.isNotBlank() && importedAlts.any { TitleMatch.normalizeTitle(it) == normExistingTitle }) {
                 return existing
             }
         }
@@ -1260,15 +1262,15 @@ class MediaRepository(
         }
 
         // 4. Normalized space-agnostic title match
-        val normA = com.lx.tracklist.data.remote.TachiyomiResolverManager.normalizeTitle(titleA)
-        val normB = com.lx.tracklist.data.remote.TachiyomiResolverManager.normalizeTitle(titleB)
+        val normA = TitleMatch.normalizeTitle(titleA)
+        val normB = TitleMatch.normalizeTitle(titleB)
         if (normA.isNotBlank() && normA == normB) {
             return true
         }
-        if (normA.isNotBlank() && altsB.any { com.lx.tracklist.data.remote.TachiyomiResolverManager.normalizeTitle(it) == normA }) {
+        if (normA.isNotBlank() && altsB.any { TitleMatch.normalizeTitle(it) == normA }) {
             return true
         }
-        if (normB.isNotBlank() && altsA.any { com.lx.tracklist.data.remote.TachiyomiResolverManager.normalizeTitle(it) == normB }) {
+        if (normB.isNotBlank() && altsA.any { TitleMatch.normalizeTitle(it) == normB }) {
             return true
         }
 
@@ -1560,7 +1562,7 @@ class MediaRepository(
                         KitsuApiClient.fetchDetailsById(item.externalId, isAnime = !isManga).getOrNull()
                     }
                     else -> {
-                        if (numericId > 0) JikanApiClient.fetchMediaDetails(numericId, isManga).getOrNull() else null
+                        if (numericId > 0) JikanApiClient.fetchMediaDetails(numericId, MalWorkKind.of(isManga)).getOrNull() else null
                     }
                 }
                 buildAnimeMangaRelatedMediaEntry(

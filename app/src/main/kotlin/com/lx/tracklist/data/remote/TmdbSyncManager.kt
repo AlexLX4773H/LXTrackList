@@ -13,6 +13,7 @@ import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.data.model.MetadataMergeRules
 import com.lx.tracklist.data.repository.MediaRepository
+import com.lx.tracklist.ui.search.OriginalLanguageRegistry
 import com.lx.tracklist.util.NotificationHelper
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -561,6 +562,7 @@ object TmdbSyncManager {
         return TmdbSyncItemResult(hasChanges = false, isSuccess = false, errorMessage = err, isRateLimit = isRateLimit)
     }
 
+    /** Merges [details] into [latest] through [MetadataMerge]; returns the entry and whether metadata changed. */
     internal fun applyTmdbMetadataToFresh(
         latest: MediaEntry,
         details: TmdbMediaDetails,
@@ -571,10 +573,6 @@ object TmdbSyncManager {
         now: Long = System.currentTimeMillis(),
         replaceCustomCovers: Boolean = false
     ): Pair<MediaEntry, Boolean> {
-        var hasChanges = false
-        var finalCoverUri: String? = latest.coverImageUri
-        var finalExternalId: String? = latest.externalId
-        var finalExternalSource: String? = latest.externalSource
         val isTv = when (latest.mediaType) {
             MediaType.SHOW -> true
             MediaType.MOVIE -> false
@@ -590,292 +588,90 @@ object TmdbSyncManager {
         val isMovieLike = !isTv && (latest.mediaType == MediaType.MOVIE || latest.mediaType == MediaType.ANIME)
         val isShowLike = isTv && (latest.mediaType == MediaType.SHOW || latest.mediaType == MediaType.ANIME)
 
-        if (tmdbIdWasMissing && details.tmdbId > 0) {
-            finalExternalId = details.tmdbId.toString()
-            finalExternalSource = ExternalSources.TMDB
-            hasChanges = true
-        }
-
-        val resolvedPoster = SyncJobReadiness.resolveSyncedCoverUri(
-            existingUri = latest.coverImageUri,
-            incomingUri = details.posterUrl,
+        val policy = MergePolicy(
+            overwrite = forceRefresh,
             isCoverBroken = isCoverBroken,
-            forceRefresh = forceRefresh,
             replaceCustomCovers = replaceCustomCovers
         )
-        if (resolvedPoster != latest.coverImageUri && !resolvedPoster.isNullOrBlank()) {
-            finalCoverUri = resolvedPoster
-            hasChanges = true
+        val base = MetadataMerge.merge(latest, details.toIncomingMetadata(isTv, fetchedRelatedJson), policy, now)
+        val fill = forceRefresh
+        val duration = details.durationMinutes?.takeIf { it > 0 }
+
+        val totalEpisodes = if (isShowLike) {
+            val placeholderCount = latest.totalEpisodes == 0 || (latest.totalSeasons > 1 && latest.totalEpisodes <= 1)
+            MetadataMerge.fillOrOverwrite(latest.totalEpisodes, details.totalEpisodes?.takeIf { it > 0 }, fill, placeholderCount)
+        } else latest.totalEpisodes
+
+        val airedEpisodes = when {
+            !isShowLike -> latest.airedEpisodes
+            details.airedEpisodes != null && details.airedEpisodes > 0 -> details.airedEpisodes
+            base.isAiring -> latest.copy(
+                airedStartDate = base.airedStartDate,
+                totalEpisodes = totalEpisodes,
+                isAiring = true,
+                nextAiringEpoch = details.nextAiringEpoch ?: latest.nextAiringEpoch
+            ).getEffectiveAiredEpisodes(now = now).takeIf { it > 0 } ?: latest.airedEpisodes
+            else -> latest.airedEpisodes
         }
 
-        val newDurationMinutes = if (isMovieLike) {
-            if (details.durationMinutes != null && details.durationMinutes > 0 &&
-                (latest.durationMinutes == null || latest.durationMinutes == 0 || forceRefresh) &&
-                details.durationMinutes != latest.durationMinutes
-            ) {
-                hasChanges = true
-                details.durationMinutes
-            } else {
-                latest.durationMinutes
-            }
-        } else {
-            latest.durationMinutes
-        }
+        // A finished show has no next episode; an airing one keeps its last known time until TMDB sends one.
+        val nextAiring = if (base.isAiring) details.nextAiringEpoch else null
+        val nextAiringEpoch = if (isShowLike && (nextAiring != null || !base.isAiring)) nextAiring else latest.nextAiringEpoch
 
-        val newEpisodeLength = if (isShowLike) {
-            if (details.durationMinutes != null && details.durationMinutes > 0 &&
-                (latest.episodeLengthMinutes == null || latest.episodeLengthMinutes == 0 || forceRefresh) &&
-                details.durationMinutes != latest.episodeLengthMinutes
-            ) {
-                hasChanges = true
-                details.durationMinutes
-            } else {
-                latest.episodeLengthMinutes
-            }
-        } else {
-            latest.episodeLengthMinutes
-        }
-
-        val newTotalEpisodes = if (isShowLike) {
-            if (details.totalEpisodes != null && details.totalEpisodes > 0 &&
-                (latest.totalEpisodes == 0 || (latest.totalSeasons > 1 && latest.totalEpisodes <= 1) || forceRefresh) &&
-                details.totalEpisodes != latest.totalEpisodes
-            ) {
-                hasChanges = true
-                details.totalEpisodes
-            } else {
-                latest.totalEpisodes
-            }
-        } else {
-            latest.totalEpisodes
-        }
-
-        val newTotalSeasons = if (isShowLike) {
-            if (details.totalSeasons != null && details.totalSeasons > 0 &&
-                (latest.totalSeasons <= 1 || forceRefresh) &&
-                details.totalSeasons != latest.totalSeasons
-            ) {
-                hasChanges = true
-                details.totalSeasons
-            } else {
-                latest.totalSeasons
-            }
-        } else {
-            latest.totalSeasons
-        }
-
-        val newSeasonEpisodesJson = if (isShowLike && details.seasonEpisodes != null) {
-            val formatted = MediaEntry.formatSeasonEpisodes(details.seasonEpisodes)
-            if (formatted != null && (!latest.hasSeasonEpisodeTracking() || forceRefresh) && formatted != latest.seasonEpisodesJson) {
-                hasChanges = true
-                formatted
-            } else {
-                latest.seasonEpisodesJson
-            }
-        } else {
-            latest.seasonEpisodesJson
-        }
-
-        val newAiredStartDate = if (details.airedStartDate != null &&
-            (latest.airedStartDate == null || forceRefresh) &&
-            details.airedStartDate != latest.airedStartDate
-        ) {
-            hasChanges = true
-            details.airedStartDate
-        } else {
-            latest.airedStartDate
-        }
-
-        val newAiredEndDate = if (details.airedEndDate != null &&
-            (latest.airedEndDate == null || forceRefresh) &&
-            details.airedEndDate != latest.airedEndDate
-        ) {
-            hasChanges = true
-            details.airedEndDate
-        } else {
-            latest.airedEndDate
-        }
-
-        val newAlternateTitle = if (!details.alternateTitle.isNullOrBlank() &&
-            (latest.alternateTitle.isNullOrBlank() || forceRefresh) &&
-            details.alternateTitle != latest.alternateTitle
-        ) {
-            hasChanges = true
-            details.alternateTitle
-        } else {
-            latest.alternateTitle
-        }
-
-        val newTags = if (!details.tags.isNullOrBlank() &&
-            (latest.tags.isNullOrBlank() || forceRefresh) &&
-            details.tags != latest.tags
-        ) {
-            hasChanges = true
-            details.tags
-        } else {
-            latest.tags
-        }
-
-        val curDesc = latest.description
-        val formattedDesc = details.buildDescriptionWithMetadata().takeIf { it.isNotBlank() } ?: details.synopsis
-        val newDescription = if (!formattedDesc.isNullOrBlank() &&
-            (curDesc.isNullOrBlank() || forceRefresh) &&
-            formattedDesc != curDesc
-        ) {
-            hasChanges = true
-            formattedDesc
-        } else {
-            curDesc
-        }
-
-        val newIsAiring = if (details.isAiring != null && details.isAiring != latest.isAiring) {
-            hasChanges = true
-            details.isAiring
-        } else {
-            latest.isAiring
-        }
-
-        val newAiredEpisodes = if (isShowLike) {
-            if (details.airedEpisodes != null && details.airedEpisodes > 0 &&
-                details.airedEpisodes != latest.airedEpisodes
-            ) {
-                hasChanges = true
-                details.airedEpisodes
-            } else if (newIsAiring) {
-                val effective = latest.copy(
-                    airedStartDate = newAiredStartDate,
-                    totalEpisodes = newTotalEpisodes,
-                    isAiring = newIsAiring,
-                    nextAiringEpoch = details.nextAiringEpoch ?: latest.nextAiringEpoch
-                ).getEffectiveAiredEpisodes(now = now)
-                if (effective > 0 && effective != latest.airedEpisodes) {
-                    hasChanges = true
-                    effective
-                } else {
-                    latest.airedEpisodes
-                }
-            } else {
-                latest.airedEpisodes
-            }
-        } else {
-            latest.airedEpisodes
-        }
-
-        val (newExternalScore, newExternalScoreSource) = SyncJobReadiness.resolveScorePair(
-            existingScore = latest.externalScore,
-            existingScoreSource = latest.externalScoreSource,
-            incomingScore = details.externalScore,
-            incomingScoreSource = details.externalScoreSource,
-            forceRefresh = forceRefresh
+        val merged = base.copy(
+            durationMinutes = if (isMovieLike) {
+                MetadataMerge.fillOrOverwrite(latest.durationMinutes, duration, fill, latest.durationMinutes == null || latest.durationMinutes == 0)
+            } else latest.durationMinutes,
+            episodeLengthMinutes = if (isShowLike) {
+                MetadataMerge.fillOrOverwrite(latest.episodeLengthMinutes, duration, fill, latest.episodeLengthMinutes == null || latest.episodeLengthMinutes == 0)
+            } else latest.episodeLengthMinutes,
+            totalEpisodes = totalEpisodes,
+            airedEpisodes = airedEpisodes,
+            nextAiringEpoch = nextAiringEpoch,
+            totalSeasons = if (isShowLike) {
+                MetadataMerge.fillOrOverwrite(latest.totalSeasons, details.totalSeasons?.takeIf { it > 0 }, fill, latest.totalSeasons <= 1)
+            } else latest.totalSeasons,
+            seasonEpisodesJson = if (isShowLike) {
+                MetadataMerge.fillOrOverwrite(
+                    latest.seasonEpisodesJson,
+                    details.seasonEpisodes?.let { MediaEntry.formatSeasonEpisodes(it) },
+                    fill,
+                    !latest.hasSeasonEpisodeTracking()
+                )
+            } else latest.seasonEpisodesJson,
+            movieSeriesName = if (isMovieLike) {
+                MetadataMerge.fillOrOverwrite(latest.movieSeriesName, details.movieSeriesName?.takeIf { it.isNotBlank() }, fill, latest.movieSeriesName.isNullOrBlank())
+            } else latest.movieSeriesName,
+            movieSeriesNumber = if (isMovieLike) {
+                MetadataMerge.fillOrOverwrite(
+                    latest.movieSeriesNumber,
+                    details.movieSeriesNumber?.takeIf { it > 0 },
+                    fill,
+                    latest.movieSeriesNumber == null || latest.movieSeriesNumber <= 0
+                )
+            } else latest.movieSeriesNumber,
+            externalId = if (tmdbIdWasMissing && details.tmdbId > 0) details.tmdbId.toString() else latest.externalId,
+            externalSource = if (tmdbIdWasMissing && details.tmdbId > 0) ExternalSources.TMDB else latest.externalSource
         )
-        if (newExternalScore != latest.externalScore || newExternalScoreSource != latest.externalScoreSource) {
-            hasChanges = true
-        }
-
-        val candidateRelatedJson = when {
-            !details.relatedItems.isNullOrEmpty() -> gson.toJson(details.relatedItems)
-            !fetchedRelatedJson.isNullOrBlank() -> fetchedRelatedJson
-            else -> null
-        }
-        val newRelatedJson = if ((latest.relatedEntriesJson.isNullOrBlank() || forceRefresh) &&
-            !candidateRelatedJson.isNullOrBlank() &&
-            candidateRelatedJson != latest.relatedEntriesJson
-        ) {
-            hasChanges = true
-            candidateRelatedJson
-        } else {
-            latest.relatedEntriesJson
-        }
-
-        val normalizedLang = com.lx.tracklist.ui.search.OriginalLanguageRegistry.normalizeToIso6391(details.originalLanguage)
-        val newOriginalLanguage = if (latest.originalLanguage.isNullOrBlank() && !normalizedLang.isNullOrBlank()) {
-            hasChanges = true
-            normalizedLang
-        } else {
-            latest.originalLanguage
-        }
-
-        val resolvedCreator = details.resolveCreatorFor(isTv)
-        val newCreator = if (!resolvedCreator.isNullOrBlank() && (latest.creator.isNullOrBlank() || forceRefresh) && resolvedCreator != latest.creator) {
-            hasChanges = true
-            resolvedCreator
-        } else {
-            latest.creator
-        }
-
-        val newMovieSeriesName = if (isMovieLike &&
-            !details.movieSeriesName.isNullOrBlank() &&
-            (latest.movieSeriesName.isNullOrBlank() || forceRefresh) &&
-            details.movieSeriesName != latest.movieSeriesName
-        ) {
-            hasChanges = true
-            details.movieSeriesName
-        } else {
-            latest.movieSeriesName
-        }
-
-        val newMovieSeriesNumber = if (isMovieLike &&
-            details.movieSeriesNumber != null &&
-            details.movieSeriesNumber > 0 &&
-            (latest.movieSeriesNumber == null || latest.movieSeriesNumber <= 0 || forceRefresh) &&
-            details.movieSeriesNumber != latest.movieSeriesNumber
-        ) {
-            hasChanges = true
-            details.movieSeriesNumber
-        } else {
-            latest.movieSeriesNumber
-        }
-
-        val candidateNextAiring = if (newIsAiring) details.nextAiringEpoch else null
-        val newNextAiringEpoch = if (isShowLike &&
-            candidateNextAiring != latest.nextAiringEpoch &&
-            (candidateNextAiring != null || !newIsAiring)
-        ) {
-            hasChanges = true
-            candidateNextAiring
-        } else {
-            latest.nextAiringEpoch
-        }
-
-        val newIsAdult = MetadataMergeRules.resolveAdultFlag(
-            currentIsAdult = latest.isAdult,
-            incomingIsAdult = details.isAdult,
-            appliedTags = newTags,
-            mediaType = latest.mediaType,
-            confirmedMatch = false
-        )
-        if (newIsAdult != latest.isAdult) hasChanges = true
-
-        val updatedEntry = latest.copy(
-            coverImageUri = finalCoverUri ?: latest.coverImageUri,
-            creator = newCreator,
-            durationMinutes = newDurationMinutes,
-            episodeLengthMinutes = newEpisodeLength,
-            totalEpisodes = newTotalEpisodes,
-            airedEpisodes = newAiredEpisodes,
-            nextAiringEpoch = newNextAiringEpoch,
-            totalSeasons = newTotalSeasons,
-            seasonEpisodesJson = newSeasonEpisodesJson,
-            airedStartDate = newAiredStartDate,
-            airedEndDate = newAiredEndDate,
-            alternateTitle = newAlternateTitle,
-            tags = newTags,
-            isAdult = newIsAdult,
-            description = newDescription,
-            isAiring = newIsAiring,
-            externalScore = newExternalScore,
-            externalScoreSource = newExternalScoreSource,
-            externalId = finalExternalId,
-            externalSource = finalExternalSource ?: latest.externalSource,
-            relatedEntriesJson = newRelatedJson,
-            movieSeriesName = newMovieSeriesName,
-            movieSeriesNumber = newMovieSeriesNumber,
-            originalLanguage = newOriginalLanguage,
-            lastMetadataSyncAt = now,
-            updatedAt = now
-        )
-        return updatedEntry to hasChanges
+        return merged to SyncJobReadiness.hasMetadataChanges(latest, merged)
     }
+
+    private fun TmdbMediaDetails.toIncomingMetadata(isTv: Boolean, fetchedRelatedJson: String?) = IncomingMetadata(
+        title = title,
+        alternateTitles = MetadataMergeRules.splitTitleLines(alternateTitle),
+        coverUrl = posterUrl,
+        creator = resolveCreatorFor(isTv),
+        tags = tags,
+        isAdult = isAdult,
+        description = buildDescriptionWithMetadata().takeIf { it.isNotBlank() } ?: synopsis,
+        airedStartDate = airedStartDate,
+        airedEndDate = airedEndDate,
+        isAiring = isAiring,
+        score = externalScore,
+        scoreSource = externalScoreSource,
+        relatedEntriesJson = relatedItems?.takeIf { it.isNotEmpty() }?.let(gson::toJson) ?: fetchedRelatedJson,
+        originalLanguage = OriginalLanguageRegistry.normalizeToIso6391(originalLanguage)
+    )
 
     fun cancelSync(context: Context? = null) {
         val wasRunning = _syncState.value.isRunning

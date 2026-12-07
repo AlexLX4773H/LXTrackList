@@ -13,6 +13,7 @@ import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.data.model.MetadataMergeRules
+import com.lx.tracklist.data.model.TitleMatch
 import com.lx.tracklist.data.model.TrackingUnit
 import com.lx.tracklist.data.repository.MediaRepository
 import com.lx.tracklist.util.NotificationHelper
@@ -37,7 +38,6 @@ import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.atomic.AtomicBoolean
 import java.io.File
 import java.io.FileOutputStream
-import java.text.Normalizer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -182,51 +182,6 @@ object TachiyomiResolverManager {
     }
 
     /**
-     * Normalizes a title for confident exact matching:
-     * - Converts to lowercase
-     * - Strips combining diacritics / accents
-     * - Replaces dashes, underscores, slashes with spaces
-     * - Strips all punctuation and special characters (quotes, apostrophes, commas, colons, etc.)
-     * - Collapses whitespace into single spaces and trims
-     */
-    fun normalizeTitle(title: String?): String {
-        if (title.isNullOrBlank()) return ""
-        val decomposed = Normalizer.normalize(title.lowercase(Locale.ROOT), Normalizer.Form.NFD)
-        val withoutAccents = decomposed.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
-        val withSpaceSeparators = withoutAccents.replace(Regex("[-_/]"), " ")
-        val onlyLettersDigitsAndSpace = withSpaceSeparators.replace(Regex("[^\\p{L}\\p{N}\\s]"), "")
-        return onlyLettersDigitsAndSpace.replace(Regex("\\s+"), " ").trim()
-    }
-
-    /**
-     * Strips common brackets / suffixes / quality tags like (Manhwa), [Official], (Webtoon), [4K], [1080p], (Uncensored)
-     */
-    fun stripBracketedSuffixes(title: String): String {
-        if (title.isBlank()) return ""
-        val withoutAllBrackets = title
-            .replace(Regex("[\\[\\(\\{（【［〔〈《].*?[\\]\\)\\}）】］〕〉》]"), "")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-
-        val candidate = if (withoutAllBrackets.isNotBlank()) {
-            withoutAllBrackets
-        } else {
-            title
-                .replace(Regex("(?i)\\s*[\\[\\(\\{（【［〔〈《](?:official|manhwa|webtoon|manga|novel|comic|colored|color|uncensored|censored|digital|raw|hd|hq)[\\]\\)\\}）】］〕〉》]"), "")
-                .replace(Regex("\\s*[\\[\\(\\{（【［〔〈《].*?[\\]\\)\\}）】］〕〉》]\\s*$"), "")
-                .replace(Regex("\\s+"), " ")
-                .trim()
-        }
-
-        // Also remove standalone or delimited suffix variants like "- Uncensored" or "Uncensored"
-        val withoutTrailingUncensored = candidate
-            .replace(Regex("(?i)\\s*[-–—:]?\\s*uncensored\\s*$"), "")
-            .trim()
-
-        return withoutTrailingUncensored.ifBlank { candidate.ifBlank { title.trim() } }
-    }
-
-    /**
      * Extracts the canonical external source provider ("MAL", "MangaDex", "AniList", "Kitsu")
      * and external ID from candidate metadata. Handles cases where JikanApiClient's multiple search
      * fell back to MangaDex, AniList, or Kitsu.
@@ -235,38 +190,12 @@ object TachiyomiResolverManager {
         return cand.preferredExternalRef()
     }
 
-    /**
-     * Determines whether candidate title or candidate's alternate titles exactly match the query title.
-     * Match is confident ONLY if the normalized query (or normalized clean query) matches:
-     * - the candidate's primary title
-     * - or any of the candidate's alternate titles / synonyms
-     * Checks exact normalized equality as well as space-agnostic equality (e.g. "Neverdie Extra" vs "Never Die Extra").
-     */
-    fun isConfidentExactMatch(
-        queryTitle: String,
-        candidateTitle: String?,
-        candidateAltTitles: String? = null,
-        entryAltTitles: String? = null
-    ): Boolean {
-        if (candidateTitle.isNullOrBlank()) return false
-        if (isSingleTitleConfidentMatch(queryTitle, candidateTitle, candidateAltTitles)) return true
-
-        if (!entryAltTitles.isNullOrBlank()) {
-            val entryAlts = entryAltTitles.split("\n").map { it.trim() }.filter { it.isNotBlank() }
-            for (alt in entryAlts) {
-                if (isSingleTitleConfidentMatch(alt, candidateTitle, candidateAltTitles)) return true
-            }
-        }
-
-        return false
-    }
-
     fun isConfidentExactMatch(
         queryTitle: String,
         candidate: JikanMediaDetails,
         entryAltTitles: String? = null
     ): Boolean {
-        return isConfidentExactMatch(queryTitle, candidate.title, candidate.alternateTitle, entryAltTitles)
+        return TitleMatch.isConfidentExactMatch(queryTitle, candidate.title, candidate.alternateTitle, entryAltTitles)
     }
 
     fun isConfidentExactMatch(
@@ -275,7 +204,7 @@ object TachiyomiResolverManager {
         entryAltTitles: String? = null
     ): Boolean {
         val alt = candidate.originalTitle?.takeIf { it.isNotBlank() && it != candidate.title }
-        return isConfidentExactMatch(queryTitle, candidate.title, alt, entryAltTitles)
+        return TitleMatch.isConfidentExactMatch(queryTitle, candidate.title, alt, entryAltTitles)
     }
 
     fun isConfidentExactMatch(
@@ -283,7 +212,7 @@ object TachiyomiResolverManager {
         candidate: TmdbMediaDetails,
         entryAltTitles: String? = null
     ): Boolean {
-        return isConfidentExactMatch(queryTitle, candidate.title, candidate.alternateTitle, entryAltTitles)
+        return TitleMatch.isConfidentExactMatch(queryTitle, candidate.title, candidate.alternateTitle, entryAltTitles)
     }
 
     fun isConfidentExactMatch(
@@ -292,7 +221,7 @@ object TachiyomiResolverManager {
         entryAltTitles: String? = null
     ): Boolean {
         val alt = candidate.subtitle?.takeIf { it.isNotBlank() && it != candidate.title }
-        return isConfidentExactMatch(queryTitle, candidate.title, alt, entryAltTitles)
+        return TitleMatch.isConfidentExactMatch(queryTitle, candidate.title, alt, entryAltTitles)
     }
 
     fun isConfidentExactMatch(
@@ -300,7 +229,7 @@ object TachiyomiResolverManager {
         candidate: GameSearchResult,
         entryAltTitles: String? = null
     ): Boolean {
-        return isConfidentExactMatch(queryTitle, candidate.title, candidate.alternateTitle, entryAltTitles)
+        return TitleMatch.isConfidentExactMatch(queryTitle, candidate.title, candidate.alternateTitle, entryAltTitles)
     }
 
     fun isConfidentExactMatch(
@@ -309,73 +238,7 @@ object TachiyomiResolverManager {
         entryAltTitles: String? = null
     ): Boolean {
         val alt = candidate.alternateTitles.joinToString("\n").takeIf { it.isNotBlank() }
-        return isConfidentExactMatch(queryTitle, candidate.title, alt, entryAltTitles)
-    }
-
-    private fun isSingleTitleConfidentMatch(
-        queryTitle: String,
-        candidateTitle: String,
-        candidateAltTitles: String?
-    ): Boolean {
-        val normQuery = normalizeTitle(queryTitle)
-        if (normQuery.isBlank()) return false
-
-        val cleanQuery = stripBracketedSuffixes(queryTitle)
-        val normCleanQuery = normalizeTitle(cleanQuery)
-
-        val normCandidateTitle = normalizeTitle(candidateTitle)
-        val cleanCandidateTitle = stripBracketedSuffixes(candidateTitle)
-        val normCleanCandidate = normalizeTitle(cleanCandidateTitle)
-
-        // 1. Primary title match
-        if (isExactOrSpaceAgnosticMatch(normQuery, normCleanQuery, normCandidateTitle, normCleanCandidate)) {
-            return true
-        }
-
-        // 2. Candidate alternate titles & synonyms
-        val altTitles = candidateAltTitles?.split("\n")?.map { it.trim() }?.filter { it.isNotBlank() } ?: emptyList()
-        for (alt in altTitles) {
-            val normAlt = normalizeTitle(alt)
-            val cleanAlt = stripBracketedSuffixes(alt)
-            val normCleanAlt = normalizeTitle(cleanAlt)
-            if (isExactOrSpaceAgnosticMatch(normQuery, normCleanQuery, normAlt, normCleanAlt)) {
-                return true
-            }
-        }
-
-        return false
-    }
-
-    private fun isExactOrSpaceAgnosticMatch(
-        normQuery: String,
-        normCleanQuery: String,
-        normTarget: String,
-        normCleanTarget: String
-    ): Boolean {
-        if (normTarget.isBlank() && normCleanTarget.isBlank()) return false
-
-        // Exact match
-        if (normTarget == normQuery || (normCleanQuery.isNotBlank() && normTarget == normCleanQuery)) {
-            return true
-        }
-        if (normCleanTarget.isNotBlank() && (normCleanTarget == normQuery || normCleanTarget == normCleanQuery)) {
-            return true
-        }
-
-        // Space-agnostic exact match (e.g. "Neverdie Extra" vs "Never Die Extra", "Solo-Leveling" vs "SoloLeveling")
-        val noSpaceQuery = normQuery.replace(" ", "")
-        val noSpaceCleanQuery = normCleanQuery.replace(" ", "")
-        val noSpaceTarget = normTarget.replace(" ", "")
-        val noSpaceCleanTarget = normCleanTarget.replace(" ", "")
-
-        if (noSpaceTarget.isNotBlank() && (noSpaceTarget == noSpaceQuery || (noSpaceCleanQuery.isNotBlank() && noSpaceTarget == noSpaceCleanQuery))) {
-            return true
-        }
-        if (noSpaceCleanTarget.isNotBlank() && (noSpaceCleanTarget == noSpaceQuery || (noSpaceCleanQuery.isNotBlank() && noSpaceCleanTarget == noSpaceCleanQuery))) {
-            return true
-        }
-
-        return false
+        return TitleMatch.isConfidentExactMatch(queryTitle, candidate.title, alt, entryAltTitles)
     }
 
     internal fun partitionResolutionEntries(
@@ -857,15 +720,15 @@ object TachiyomiResolverManager {
 
     fun getCombinedAlternateTitles(entry: MediaEntry): List<String> {
         val seenNorm = mutableSetOf<String>()
-        val mainNorm = normalizeTitle(entry.title)
-        val cleanMainNorm = normalizeTitle(stripBracketedSuffixes(entry.title))
+        val mainNorm = TitleMatch.normalizeTitle(entry.title)
+        val cleanMainNorm = TitleMatch.normalizeTitle(TitleMatch.stripBracketedSuffixes(entry.title))
         if (mainNorm.isNotBlank()) seenNorm.add(mainNorm)
         if (cleanMainNorm.isNotBlank()) seenNorm.add(cleanMainNorm)
 
         val combined = mutableListOf<String>()
         (entry.getAlternateTitles() + extractAlternateTitlesFromDescription(entry.description)).forEach { raw ->
             val clean = raw.trim()
-            val norm = normalizeTitle(clean)
+            val norm = TitleMatch.normalizeTitle(clean)
             if (clean.isNotBlank() && norm.isNotBlank() && seenNorm.add(norm)) {
                 combined.add(clean)
             }
@@ -933,7 +796,7 @@ object TachiyomiResolverManager {
         isManhwa: Boolean,
         evaluatedCandidateNames: MutableList<String>
     ): ResolvedJikanMatch? {
-        val cleanSearch = stripBracketedSuffixes(searchTitle).takeIf { it.isNotBlank() } ?: searchTitle.trim()
+        val cleanSearch = TitleMatch.stripBracketedSuffixes(searchTitle).takeIf { it.isNotBlank() } ?: searchTitle.trim()
         val rawSearch = searchTitle.trim()
 
         fun queryAniListSource(): ResolvedJikanMatch? {
@@ -1026,7 +889,7 @@ object TachiyomiResolverManager {
         entryAltTitles: String?,
         evaluatedCandidateNames: MutableList<String>
     ): ResolvedJikanMatch? {
-        val cleanSearch = stripBracketedSuffixes(searchTitle).takeIf { it.isNotBlank() } ?: searchTitle.trim()
+        val cleanSearch = TitleMatch.stripBracketedSuffixes(searchTitle).takeIf { it.isNotBlank() } ?: searchTitle.trim()
         val rawSearch = searchTitle.trim()
 
         // 1. AniList (Fast GraphQL, returns idMal, avoids Jikan 429 rate limit delays)
@@ -1174,7 +1037,7 @@ object TachiyomiResolverManager {
         skipExistingIdCheck: Boolean = false
     ): ResolutionOutcome {
         val queryTitle = entry.title.trim()
-        val cleanTitle = stripBracketedSuffixes(queryTitle).takeIf { it.isNotBlank() } ?: queryTitle
+        val cleanTitle = TitleMatch.stripBracketedSuffixes(queryTitle).takeIf { it.isNotBlank() } ?: queryTitle
         val isLightNovel = entry.isLightNovel()
         val evaluatedCandidateNames = mutableListOf<String>()
         val combinedAltTitlesList = getCombinedAlternateTitles(entry)
@@ -1228,7 +1091,7 @@ object TachiyomiResolverManager {
 
         // Helper to search BookDetails providers (Google Books & Open Library)
         fun searchStandardBooks(searchT: String): BookDetails? {
-            val cSearch = stripBracketedSuffixes(searchT).takeIf { it.isNotBlank() } ?: searchT.trim()
+            val cSearch = TitleMatch.stripBracketedSuffixes(searchT).takeIf { it.isNotBlank() } ?: searchT.trim()
             val rSearch = searchT.trim()
 
             // 1. Google Books
@@ -1259,7 +1122,7 @@ object TachiyomiResolverManager {
 
         // Helper to search Light Novels (AniList format: NOVEL & Jikan subType: lightnovel)
         fun searchNovelSources(searchT: String): ResolvedJikanMatch? {
-            val cSearch = stripBracketedSuffixes(searchT).takeIf { it.isNotBlank() } ?: searchT.trim()
+            val cSearch = TitleMatch.stripBracketedSuffixes(searchT).takeIf { it.isNotBlank() } ?: searchT.trim()
             val rSearch = searchT.trim()
 
             // AniList Light Novel
@@ -1345,7 +1208,7 @@ object TachiyomiResolverManager {
         // If matched via Google Books or Open Library:
         if (matchedBookDetails != null) {
             val book = matchedBookDetails!!
-            val cleanedOriginalTitle = stripBracketedSuffixes(entry.title).takeIf { it.isNotBlank() } ?: entry.title
+            val cleanedOriginalTitle = TitleMatch.stripBracketedSuffixes(entry.title).takeIf { it.isNotBlank() } ?: entry.title
             val candidateTitle = book.title.takeIf { it.isNotBlank() }
             val candidateSubtitle = book.subtitle?.takeIf { it.isNotBlank() }
             val currentAlts = entry.alternateTitle?.split("\n")?.map { it.trim() }?.filter { it.isNotBlank() } ?: emptyList()
@@ -1474,7 +1337,7 @@ object TachiyomiResolverManager {
         }
 
         val queryTitle = entry.title.trim()
-        val cleanTitle = stripBracketedSuffixes(queryTitle).takeIf { it.isNotBlank() } ?: queryTitle
+        val cleanTitle = TitleMatch.stripBracketedSuffixes(queryTitle).takeIf { it.isNotBlank() } ?: queryTitle
         val evaluatedCandidateNames = mutableListOf<String>()
         val combinedAltTitlesList = getCombinedAlternateTitles(entry)
         val combinedAltTitlesStr = combinedAltTitlesList.joinToString("\n").takeIf { it.isNotBlank() }
@@ -1507,7 +1370,7 @@ object TachiyomiResolverManager {
 
         // Helper to search Game candidates via IGDB/RAWG
         suspend fun searchGameSources(searchT: String): GameDetails? {
-            val cSearch = stripBracketedSuffixes(searchT).takeIf { it.isNotBlank() } ?: searchT.trim()
+            val cSearch = TitleMatch.stripBracketedSuffixes(searchT).takeIf { it.isNotBlank() } ?: searchT.trim()
             val rSearch = searchT.trim()
 
             val searchResults = GameMetadataManager.searchGames(context, cSearch, limit = 5).getOrDefault(emptyList())
@@ -1543,7 +1406,7 @@ object TachiyomiResolverManager {
 
         if (matchedDetails != null) {
             val game = matchedDetails
-            val cleanedOriginalTitle = stripBracketedSuffixes(entry.title).takeIf { it.isNotBlank() } ?: entry.title
+            val cleanedOriginalTitle = TitleMatch.stripBracketedSuffixes(entry.title).takeIf { it.isNotBlank() } ?: entry.title
             val candidateTitle = game.title.takeIf { it.isNotBlank() }
             val currentAlts = entry.alternateTitle?.split("\n")?.map { it.trim() }?.filter { it.isNotBlank() } ?: emptyList()
             val extraAlts = (listOfNotNull(candidateTitle, cleanedOriginalTitle.takeIf { it != entry.title }) + game.alternateTitles)
@@ -1676,7 +1539,7 @@ object TachiyomiResolverManager {
         repository: MediaRepository,
         context: Context?
     ): ResolutionOutcome.Success {
-        val cleanedOriginalTitle = stripBracketedSuffixes(entry.title).takeIf { it.isNotBlank() } ?: entry.title
+        val cleanedOriginalTitle = TitleMatch.stripBracketedSuffixes(entry.title).takeIf { it.isNotBlank() } ?: entry.title
         val candidateTitle = matchDetails.title?.takeIf { it.isNotBlank() }
 
         val candidateAlts = matchDetails.alternateTitle?.split("\n")?.map { it.trim() }?.filter { it.isNotBlank() } ?: emptyList()
@@ -1789,7 +1652,7 @@ object TachiyomiResolverManager {
         skipExistingIdCheck: Boolean = false
     ): ResolutionOutcome {
         val queryTitle = entry.title.trim()
-        val cleanTitle = stripBracketedSuffixes(queryTitle).takeIf { it.isNotBlank() } ?: queryTitle
+        val cleanTitle = TitleMatch.stripBracketedSuffixes(queryTitle).takeIf { it.isNotBlank() } ?: queryTitle
         val isManhwa = isManhwaEntry(entry)
         val evaluatedCandidateNames = mutableListOf<String>()
         val combinedAltTitlesList = getCombinedAlternateTitles(entry)
@@ -1836,7 +1699,7 @@ object TachiyomiResolverManager {
                 }
             }
         } else if (!skipExistingIdCheck && extractedMalId != null && extractedMalId > 0) {
-            val candidate = JikanApiClient.fetchMediaDetails(malId = extractedMalId, isManga = true, title = cleanTitle, isManhwa = isManhwa).getOrNull()
+            val candidate = JikanApiClient.fetchMediaDetails(malId = extractedMalId, kind = MalWorkKind.of(isManga = true, isManhwa = isManhwa), title = cleanTitle).getOrNull()
             if (candidate != null) {
                 evaluatedCandidateNames.add("MAL(ID): ${candidate.title}")
                 if (isConfidentExactMatch(queryTitle, candidate, combinedAltTitlesStr) ||
@@ -1988,7 +1851,7 @@ object TachiyomiResolverManager {
         }
 
         // High confidence match confirmed!
-        val cleanedOriginalTitle = stripBracketedSuffixes(entry.title).takeIf { it.isNotBlank() } ?: entry.title
+        val cleanedOriginalTitle = TitleMatch.stripBracketedSuffixes(entry.title).takeIf { it.isNotBlank() } ?: entry.title
         val candidateTitle = matchDetails.title?.takeIf { it.isNotBlank() }
 
         val candidateAlts = matchDetails.alternateTitle?.split("\n")?.map { it.trim() }?.filter { it.isNotBlank() } ?: emptyList()
@@ -2125,7 +1988,7 @@ object TachiyomiResolverManager {
         skipExistingIdCheck: Boolean = false
     ): ResolutionOutcome {
         val queryTitle = entry.title.trim()
-        val cleanTitle = stripBracketedSuffixes(queryTitle).takeIf { it.isNotBlank() } ?: queryTitle
+        val cleanTitle = TitleMatch.stripBracketedSuffixes(queryTitle).takeIf { it.isNotBlank() } ?: queryTitle
         val evaluatedCandidateNames = mutableListOf<String>()
         val combinedAltTitlesList = getCombinedAlternateTitles(entry)
         val combinedAltTitlesStr = combinedAltTitlesList.joinToString("\n").takeIf { it.isNotBlank() }
@@ -2158,7 +2021,7 @@ object TachiyomiResolverManager {
                 }
             }
         } else if (!skipExistingIdCheck && extractedMalId != null && extractedMalId > 0) {
-            val candidate = JikanApiClient.fetchMediaDetails(malId = extractedMalId, isManga = false, title = cleanTitle).getOrNull()
+            val candidate = JikanApiClient.fetchMediaDetails(malId = extractedMalId, kind = MalWorkKind.ANIME, title = cleanTitle).getOrNull()
             if (candidate != null) {
                 evaluatedCandidateNames.add("MAL(ID): ${candidate.title}")
                 if (isConfidentExactMatch(queryTitle, candidate, combinedAltTitlesStr) ||
@@ -2222,7 +2085,7 @@ object TachiyomiResolverManager {
             )
         }
 
-        val cleanedOriginalTitle = stripBracketedSuffixes(entry.title).takeIf { it.isNotBlank() } ?: entry.title
+        val cleanedOriginalTitle = TitleMatch.stripBracketedSuffixes(entry.title).takeIf { it.isNotBlank() } ?: entry.title
         val candidateTitle = matchDetails.title?.takeIf { it.isNotBlank() }
 
         val candidateAlts = matchDetails.alternateTitle?.split("\n")?.map { it.trim() }?.filter { it.isNotBlank() } ?: emptyList()

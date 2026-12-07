@@ -9,6 +9,7 @@ import com.lx.tracklist.data.remote.GoogleBooksApiClient
 import com.lx.tracklist.data.remote.JikanApiClient
 import com.lx.tracklist.data.remote.JikanMediaDetails
 import com.lx.tracklist.data.remote.JikanSyncManager
+import com.lx.tracklist.data.remote.MalWorkKind
 import com.lx.tracklist.data.remote.MangaDexApiClient
 import com.lx.tracklist.data.remote.MusicMetadataManager
 import com.lx.tracklist.data.remote.MusicSearchResult
@@ -57,7 +58,8 @@ internal data class ExternalResults(
     )
 }
 
-internal data class ExternalSearchOutcome(val results: ExternalResults, val emptyMessage: String)
+/** One search's rows, and the message to show instead when there are none. */
+internal data class ExternalSearchOutcome(val results: ExternalResults, val message: String?)
 
 /** Searches an external database from the Add/Edit sync dialog, by title or by id. */
 internal object ExternalDbSearch {
@@ -95,22 +97,23 @@ internal object ExternalDbSearch {
         query: String,
         source: ExternalDbSource,
         mediaType: MediaType,
-        context: Context?
+        context: Context
     ): ExternalSearchOutcome {
         val idQuery = parseIdQuery(query, source)
-            ?: return ExternalSearchOutcome(byTitle(query, source, mediaType, context), noMatches(source, query))
-        if (!idQuery.isBareNumber) {
-            return ExternalSearchOutcome(
-                byId(idQuery, source, mediaType, context),
-                "No entry found on ${source.displayName} for ID ${idQuery.id}"
-            )
+        val results = when {
+            idQuery == null -> byTitle(query, source, mediaType, context)
+            !idQuery.isBareNumber -> byId(idQuery, source, mediaType, context)
+            else -> coroutineScope {
+                val idHits = async { byId(idQuery, source, mediaType, context) }
+                val titleHits = async { byTitle(query, source, mediaType, context) }
+                idHits.await() + titleHits.await()
+            }
         }
-        val results = coroutineScope {
-            val idHits = async { byId(idQuery, source, mediaType, context) }
-            val titleHits = async { byTitle(query, source, mediaType, context) }
-            idHits.await() + titleHits.await()
-        }
-        return ExternalSearchOutcome(results, noMatches(source, query))
+        if (!results.isEmpty) return ExternalSearchOutcome(results, message = null)
+        val noneFound = if (idQuery != null && !idQuery.isBareNumber) {
+            "No entry found on ${source.displayName} for ID ${idQuery.id}"
+        } else noMatches(source, query)
+        return ExternalSearchOutcome(results, results.error ?: noneFound)
     }
 
     private fun idFromUrl(pattern: Regex, text: String): ExternalIdQuery? {
@@ -142,14 +145,14 @@ internal object ExternalDbSearch {
         query: ExternalIdQuery,
         source: ExternalDbSource,
         mediaType: MediaType,
-        context: Context?
+        context: Context
     ): ExternalResults {
         val numericId = query.id.toLongOrNull()
         return when (source) {
             ExternalDbSource.MAL -> ExternalResults(
                 mal = listOfNotNull(
                     numericId?.let {
-                        JikanApiClient.fetchMediaDetails(malId = it, isManga = isMangaLookup(query, mediaType), title = null).getOrNull()
+                        JikanApiClient.fetchMediaDetails(malId = it, kind = MalWorkKind.of(isMangaLookup(query, mediaType))).getOrNull()
                     }
                 )
             )
@@ -170,7 +173,6 @@ internal object ExternalDbSearch {
                 ExternalResults(tmdb = listOfNotNull(details?.toSearchResult(isMovie = !isTv)))
             }
             ExternalDbSource.IGDB, ExternalDbSource.RAWG -> {
-                if (context == null) return ExternalResults(error = "Context required for game search.")
                 val details = GameMetadataManager.getGameDetails(
                     context = context,
                     externalId = query.id,
@@ -188,19 +190,15 @@ internal object ExternalDbSearch {
         query: String,
         source: ExternalDbSource,
         mediaType: MediaType,
-        context: Context?
+        context: Context
     ): ExternalResults = when (source) {
         ExternalDbSource.MUSICBRAINZ -> {
             val res = MusicMetadataManager.searchMusic(query, limit = LIMIT)
             ExternalResults(music = res.getOrDefault(emptyList()), error = res.exceptionOrNull()?.message)
         }
         ExternalDbSource.IGDB, ExternalDbSource.RAWG -> {
-            if (context == null) {
-                ExternalResults(error = "Context required for game search.")
-            } else {
-                val res = GameMetadataManager.searchGames(context, query, source = source.shortName, limit = LIMIT)
-                ExternalResults(games = res.getOrDefault(emptyList()), error = res.exceptionOrNull()?.message)
-            }
+            val res = GameMetadataManager.searchGames(context, query, source = source.shortName, limit = LIMIT)
+            ExternalResults(games = res.getOrDefault(emptyList()), error = res.exceptionOrNull()?.message)
         }
         ExternalDbSource.MAL -> {
             val subType = AddEditViewModel.malSearchSubTypeFor(mediaType)

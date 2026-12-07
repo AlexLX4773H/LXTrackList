@@ -5,6 +5,7 @@ import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaStatus
 import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.data.model.Priority
+import com.lx.tracklist.data.model.TitleMatch
 import com.lx.tracklist.data.model.TrackingUnit
 import com.lx.tracklist.data.model.UserProfile
 import com.lx.tracklist.ui.library.LibrarySortOption
@@ -1414,11 +1415,11 @@ class FeaturesTest {
     @Test
     fun testTachiyomiResolverHighConfidenceMatching() {
         // Normalization testing
-        assertEquals("king of gold", com.lx.tracklist.data.remote.TachiyomiResolverManager.normalizeTitle("King of Gold"))
-        assertEquals("king of gold", com.lx.tracklist.data.remote.TachiyomiResolverManager.normalizeTitle("king-of-gold"))
-        assertEquals("kings gold", com.lx.tracklist.data.remote.TachiyomiResolverManager.normalizeTitle("King's Gold!"))
-        assertEquals("solo leveling ragnarok", com.lx.tracklist.data.remote.TachiyomiResolverManager.normalizeTitle("Solo Leveling: Ragnarok"))
-        assertEquals("solo leveling ragnarok", com.lx.tracklist.data.remote.TachiyomiResolverManager.normalizeTitle("Solo Leveling - Ragnarok"))
+        assertEquals("king of gold", TitleMatch.normalizeTitle("King of Gold"))
+        assertEquals("king of gold", TitleMatch.normalizeTitle("king-of-gold"))
+        assertEquals("kings gold", TitleMatch.normalizeTitle("King's Gold!"))
+        assertEquals("solo leveling ragnarok", TitleMatch.normalizeTitle("Solo Leveling: Ragnarok"))
+        assertEquals("solo leveling ragnarok", TitleMatch.normalizeTitle("Solo Leveling - Ragnarok"))
 
         // Confident match on primary title
         val candidate1 = com.lx.tracklist.data.remote.JikanMediaDetails(
@@ -1432,10 +1433,10 @@ class FeaturesTest {
 
         // Stripping bracketed suffixes and (Uncensored)
         val resolver = com.lx.tracklist.data.remote.TachiyomiResolverManager
-        assertEquals("Is There an Empty Room?", resolver.stripBracketedSuffixes("Is There an Empty Room? (Uncensored)"))
-        assertEquals("Is There an Empty Room?", resolver.stripBracketedSuffixes("Is There an Empty Room? [Uncensored]"))
-        assertEquals("Is There an Empty Room?", resolver.stripBracketedSuffixes("Is There an Empty Room? 【Uncensored】"))
-        assertEquals("Is There an Empty Room?", resolver.stripBracketedSuffixes("Is There an Empty Room? - Uncensored"))
+        assertEquals("Is There an Empty Room?", TitleMatch.stripBracketedSuffixes("Is There an Empty Room? (Uncensored)"))
+        assertEquals("Is There an Empty Room?", TitleMatch.stripBracketedSuffixes("Is There an Empty Room? [Uncensored]"))
+        assertEquals("Is There an Empty Room?", TitleMatch.stripBracketedSuffixes("Is There an Empty Room? 【Uncensored】"))
+        assertEquals("Is There an Empty Room?", TitleMatch.stripBracketedSuffixes("Is There an Empty Room? - Uncensored"))
         val candidateUncensored = com.lx.tracklist.data.remote.JikanMediaDetails(
             malId = 300L,
             title = "Is There an Empty Room?",
@@ -2052,7 +2053,7 @@ class FeaturesTest {
         )
         val combinedAltsStr = com.lx.tracklist.data.remote.TachiyomiResolverManager.getCombinedAlternateTitlesString(entry)
         assertTrue(
-            com.lx.tracklist.data.remote.TachiyomiResolverManager.isConfidentExactMatch(
+            TitleMatch.isConfidentExactMatch(
                 queryTitle = "Immortal Swordsman in The Reverse World",
                 candidateTitle = "Immortal Swordsman in The Reverse World",
                 candidateAltTitles = null,

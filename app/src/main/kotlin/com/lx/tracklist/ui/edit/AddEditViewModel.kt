@@ -1,5 +1,6 @@
 package com.lx.tracklist.ui.edit
 
+import com.lx.tracklist.data.model.TitleMatch
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -503,7 +504,7 @@ class AddEditViewModel(
         }
     }
 
-    fun searchExternalDb(query: String, source: ExternalDbSource, context: Context? = null) {
+    fun searchExternalDb(query: String, source: ExternalDbSource, context: Context) {
         val cleanQuery = query.trim()
         if (cleanQuery.isBlank()) {
             _syncState.update {
@@ -527,12 +528,8 @@ class AddEditViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val outcome = ExternalDbSearch.search(cleanQuery, source, _uiState.value.mediaType, context)
-                val results = outcome.results
                 _syncState.update {
-                    it.withResults(results).copy(
-                        isSearching = false,
-                        errorMessage = if (results.isEmpty) results.error ?: outcome.emptyMessage else null
-                    )
+                    it.withResults(outcome.results).copy(isSearching = false, errorMessage = outcome.message)
                 }
             } catch (e: Exception) {
                 _syncState.update {
@@ -591,7 +588,7 @@ class AddEditViewModel(
             withContext(Dispatchers.Main) {
                 _uiState.update { current ->
                     val queryTitle = current.title.trim()
-                    val cleanedOriginalTitle = TachiyomiResolverManager.stripBracketedSuffixes(queryTitle).takeIf { it.isNotBlank() } ?: queryTitle
+                    val cleanedOriginalTitle = TitleMatch.stripBracketedSuffixes(queryTitle).takeIf { it.isNotBlank() } ?: queryTitle
                     val candidateTitle = (fullDetails?.title ?: item.title).trim().takeIf { it.isNotBlank() }
                     val targetTitle = if ((entryId != null && entryId > 0) || current.title.isNotBlank()) current.title else (candidateTitle ?: cleanedOriginalTitle)
 
@@ -1320,7 +1317,7 @@ internal fun applyMalSelection(
 ): AddEditUiState {
     val isVideo = current.mediaType == MediaType.ANIME || current.mediaType == MediaType.MOVIE || current.mediaType == MediaType.SHOW
     val queryTitle = current.title.trim()
-    val cleanedOriginalTitle = TachiyomiResolverManager.stripBracketedSuffixes(queryTitle).takeIf { it.isNotBlank() } ?: queryTitle
+    val cleanedOriginalTitle = TitleMatch.stripBracketedSuffixes(queryTitle).takeIf { it.isNotBlank() } ?: queryTitle
     val candidateTitle = item.title?.trim()?.takeIf { it.isNotBlank() }
     val targetTitle = if ((entryId != null && entryId > 0) || current.title.isNotBlank()) current.title else (candidateTitle ?: cleanedOriginalTitle)
 
@@ -1430,7 +1427,7 @@ internal fun applyTmdbSelection(
 ): AddEditUiState {
     val isMovie = item.isMovie
     val queryTitle = current.title.trim()
-    val cleanedOriginalTitle = TachiyomiResolverManager.stripBracketedSuffixes(queryTitle).takeIf { it.isNotBlank() } ?: queryTitle
+    val cleanedOriginalTitle = TitleMatch.stripBracketedSuffixes(queryTitle).takeIf { it.isNotBlank() } ?: queryTitle
     val candidateTitle = (fullDetails?.title ?: item.title).trim().takeIf { it.isNotBlank() }
     val targetTitle = if ((entryId != null && entryId > 0) || current.title.isNotBlank()) current.title else (candidateTitle ?: cleanedOriginalTitle)
 

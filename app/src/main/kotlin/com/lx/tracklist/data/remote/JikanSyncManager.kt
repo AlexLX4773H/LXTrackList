@@ -582,9 +582,9 @@ object JikanSyncManager {
                 val id = plan.idOrTitle.toLong()
                 if (entry.isAiring && !isManga) {
                     val aniRes = JikanApiClient.queryAniList(malId = id, isManga = false)
-                    if (aniRes.isSuccess) aniRes else JikanApiClient.fetchMediaDetails(malId = id, isManga = false, title = entry.title, isManhwa = false)
+                    if (aniRes.isSuccess) aniRes else JikanApiClient.fetchMediaDetails(malId = id, kind = MalWorkKind.ANIME, title = entry.title)
                 } else {
-                    JikanApiClient.fetchMediaDetails(malId = id, isManga = isManga, title = entry.title, isManhwa = isManhwa)
+                    JikanApiClient.fetchMediaDetails(malId = id, kind = MalWorkKind.of(isManga, isManhwa), title = entry.title)
                 }
             }
             JikanLookupKind.TITLE_SEARCH ->
@@ -719,10 +719,9 @@ object JikanSyncManager {
     }
 
     /**
-     * Merges [details] into [latest]. A field is filled when the entry has no value, and
-     * overwritten on [forceRefresh]. A record whose title confidently matches the entry is the
-     * same work, so it also overwrites the titles, tags, creator and 18+ flag a shared MAL id
-     * may have left wrong. Returns the merged entry and whether any metadata changed.
+     * Merges [details] into [latest] through [MetadataMerge]. MAL ids are shared by an anime and
+     * a manga, so a record whose title confidently matches may repair what a wrong record left.
+     * Returns the merged entry and whether any metadata changed.
      */
     internal fun applyJikanMetadataToFresh(
         latest: MediaEntry,
@@ -733,122 +732,73 @@ object JikanSyncManager {
         now: Long = System.currentTimeMillis(),
         replaceCustomCovers: Boolean = false
     ): Pair<MediaEntry, Boolean> {
+        val policy = MergePolicy(
+            overwrite = forceRefresh,
+            repairOnTitleMatch = true,
+            isCoverBroken = isCoverBroken,
+            replaceCustomCovers = replaceCustomCovers
+        )
+        val base = MetadataMerge.merge(latest, details.toIncomingMetadata(fetchedRelatedJson), policy, now)
+
         val isManga = isMangaType(latest.mediaType)
         val isMovie = latest.mediaType == MediaType.MOVIE
         val isEpisodic = !isManga && !isMovie
-        val confirmedMatch = TachiyomiResolverManager.isConfidentExactMatch(latest.title, details)
-        val isEntryAiring = details.isAiring ?: latest.isAiring
-        val (externalSource, externalId) = resolveSyncedExternalRef(latest, details)
-
-        val coverUri = SyncJobReadiness.resolveSyncedCoverUri(
-            existingUri = latest.coverImageUri,
-            incomingUri = details.posterUrl,
-            isCoverBroken = isCoverBroken,
-            forceRefresh = forceRefresh,
-            replaceCustomCovers = replaceCustomCovers
-        ).takeUnless { it.isNullOrBlank() } ?: latest.coverImageUri
-
+        val fill = forceRefresh
         val totalEpisodes = if (isEpisodic) {
-            fillOrOverwrite(latest.totalEpisodes, details.totalEpisodes.positive(), forceRefresh, latest.totalEpisodes == 0)
+            MetadataMerge.fillOrOverwrite(latest.totalEpisodes, details.totalEpisodes.positive(), fill, latest.totalEpisodes == 0)
         } else latest.totalEpisodes
-        val episodeLength = if (isEpisodic) {
-            fillOrOverwrite(latest.episodeLengthMinutes, details.durationMinutes.positive(), forceRefresh, latest.episodeLengthMinutes.isUnset())
-        } else latest.episodeLengthMinutes
-        val movieDuration = if (isMovie) {
-            fillOrOverwrite(latest.durationMinutes, details.durationMinutes.positive(), forceRefresh, latest.durationMinutes.isUnset())
-        } else latest.durationMinutes
-
-        val totalChapters = if (isManga) {
-            fillOrOverwrite(latest.totalChapters, details.totalChapters.positive(), forceRefresh || isEntryAiring, latest.totalChapters == 0)
-        } else latest.totalChapters
-        val airedChapters = if (isManga) {
-            val candidate = details.airedChapters ?: details.totalChapters.positive()?.takeIf { isEntryAiring }
-            candidate.positive() ?: latest.airedChapters
-        } else latest.airedChapters
-        val totalVolumes = if (isManga) {
-            fillOrOverwrite(latest.totalVolumes, details.totalVolumes.positive(), forceRefresh, latest.totalVolumes == 0)
-        } else latest.totalVolumes
-
-        val airedStartDate = fillOrOverwrite(latest.airedStartDate, details.airedStartDate, forceRefresh, latest.airedStartDate == null)
-        // A work still airing or publishing has no end date yet.
-        val airedEndDate = if (details.isAiring == true) null
-        else fillOrOverwrite(latest.airedEndDate, details.airedEndDate, forceRefresh, latest.airedEndDate == null)
-
-        val alternateTitle = if (confirmedMatch || forceRefresh || latest.alternateTitle.isNullOrBlank()) {
-            MetadataMergeRules.mergeStoredAlternateTitles(
-                entryTitle = latest.title,
-                stored = latest.alternateTitle,
-                incoming = listOfNotNull(details.title) + MetadataMergeRules.splitTitleLines(details.alternateTitle),
-                confirmedMatch = confirmedMatch
-            )
-        } else latest.alternateTitle
-        val tags = fillOrOverwrite(latest.tags, details.tags.present(), forceRefresh || confirmedMatch, latest.tags.isNullOrBlank())
-        val creator = fillOrOverwrite(latest.creator, details.authors.present(), forceRefresh || confirmedMatch, latest.creator.isNullOrBlank())
-        val description = fillOrOverwrite(latest.description, details.synopsis.present(), forceRefresh, latest.description.isNullOrBlank())
-        val isAiring = details.isAiring ?: latest.isAiring
-
-        val (externalScore, externalScoreSource) = SyncJobReadiness.resolveScorePair(
-            existingScore = latest.externalScore,
-            existingScoreSource = latest.externalScoreSource,
-            incomingScore = details.externalScore,
-            incomingScoreSource = details.externalScoreSource?.let { ExternalSources.canonical(it) ?: it } ?: ExternalSources.MAL,
-            forceRefresh = forceRefresh
-        )
-
-        val incomingRelatedJson = details.relatedMedia?.takeIf { it.isNotEmpty() }?.let(gson::toJson)
-            ?: fetchedRelatedJson.present()
-        val relatedJson = fillOrOverwrite(latest.relatedEntriesJson, incomingRelatedJson, forceRefresh, latest.relatedEntriesJson.isNullOrBlank())
-
         val airing = resolveAiringMetadata(
             latest = latest,
             details = details,
             resolvedTotalEpisodes = totalEpisodes,
-            resolvedStartDate = airedStartDate,
-            resolvedIsAiring = isAiring,
+            resolvedStartDate = base.airedStartDate,
+            resolvedIsAiring = base.isAiring,
             now = now
         )
+        val (externalSource, externalId) = resolveSyncedExternalRef(latest, details)
 
-        val originalLanguage = latest.originalLanguage.present()
-            ?: OriginalLanguageRegistry.normalizeToIso6391(details.originalLanguage).present()
-            ?: latest.originalLanguage
-
-        val merged = latest.copy(
-            creator = creator,
-            coverImageUri = coverUri,
-            episodeLengthMinutes = episodeLength,
-            durationMinutes = movieDuration,
+        val merged = base.copy(
             totalEpisodes = totalEpisodes,
+            episodeLengthMinutes = if (isEpisodic) {
+                MetadataMerge.fillOrOverwrite(latest.episodeLengthMinutes, details.durationMinutes.positive(), fill, latest.episodeLengthMinutes.isUnset())
+            } else latest.episodeLengthMinutes,
+            durationMinutes = if (isMovie) {
+                MetadataMerge.fillOrOverwrite(latest.durationMinutes, details.durationMinutes.positive(), fill, latest.durationMinutes.isUnset())
+            } else latest.durationMinutes,
+            totalChapters = if (isManga) {
+                MetadataMerge.fillOrOverwrite(latest.totalChapters, details.totalChapters.positive(), fill || base.isAiring, latest.totalChapters == 0)
+            } else latest.totalChapters,
+            airedChapters = if (isManga) {
+                (details.airedChapters ?: details.totalChapters.positive()?.takeIf { base.isAiring }).positive() ?: latest.airedChapters
+            } else latest.airedChapters,
+            totalVolumes = if (isManga) {
+                MetadataMerge.fillOrOverwrite(latest.totalVolumes, details.totalVolumes.positive(), fill, latest.totalVolumes == 0)
+            } else latest.totalVolumes,
             airedEpisodes = airing.airedEpisodes,
-            airedChapters = airedChapters,
             broadcastTime = airing.broadcastTime,
             nextAiringEpoch = airing.nextAiringEpoch,
-            totalChapters = totalChapters,
-            totalVolumes = totalVolumes,
-            airedStartDate = airedStartDate,
-            airedEndDate = airedEndDate,
-            alternateTitle = alternateTitle,
-            tags = tags,
-            isAdult = MetadataMergeRules.resolveAdultFlag(
-                currentIsAdult = latest.isAdult,
-                incomingIsAdult = details.isAdult,
-                appliedTags = tags,
-                mediaType = latest.mediaType,
-                confirmedMatch = confirmedMatch
-            ),
-            description = description,
-            isAiring = isAiring,
-            externalScore = externalScore,
-            externalScoreSource = externalScoreSource?.let { ExternalSources.canonical(it) ?: it },
             externalId = externalId,
-            externalSource = externalSource?.let { ExternalSources.canonical(it, externalId) ?: it },
-            relatedEntriesJson = relatedJson,
-            originalLanguage = originalLanguage,
-            lastMetadataSyncAt = now,
-            updatedAt = now
+            externalSource = externalSource?.let { ExternalSources.canonical(it, externalId) ?: it }
         )
-        val hasChanges = merged.copy(lastMetadataSyncAt = latest.lastMetadataSyncAt, updatedAt = latest.updatedAt) != latest
-        return merged to hasChanges
+        return merged to SyncJobReadiness.hasMetadataChanges(latest, merged)
     }
+
+    private fun JikanMediaDetails.toIncomingMetadata(fetchedRelatedJson: String?) = IncomingMetadata(
+        title = title,
+        alternateTitles = MetadataMergeRules.splitTitleLines(alternateTitle),
+        coverUrl = posterUrl,
+        creator = authors,
+        tags = tags,
+        isAdult = isAdult,
+        description = synopsis,
+        airedStartDate = airedStartDate,
+        airedEndDate = airedEndDate,
+        isAiring = isAiring,
+        score = externalScore,
+        scoreSource = externalScoreSource?.let { ExternalSources.canonical(it) ?: it } ?: ExternalSources.MAL,
+        relatedEntriesJson = relatedMedia?.takeIf { it.isNotEmpty() }?.let(gson::toJson) ?: fetchedRelatedJson,
+        originalLanguage = OriginalLanguageRegistry.normalizeToIso6391(originalLanguage)
+    )
 
     /**
      * JOB-13: a valid stored external id is never replaced, even when the details came from a
@@ -865,10 +815,6 @@ object JikanSyncManager {
         }
         return latest.externalSource to latest.externalId
     }
-
-    /** [incoming] when there is one and the current value is unset or [overwrite] is on. */
-    private fun <T> fillOrOverwrite(current: T, incoming: T?, overwrite: Boolean, currentIsUnset: Boolean): T =
-        if (incoming != null && (overwrite || currentIsUnset)) incoming else current
 
     private fun Int?.positive(): Int? = this?.takeIf { it > 0 }
 
