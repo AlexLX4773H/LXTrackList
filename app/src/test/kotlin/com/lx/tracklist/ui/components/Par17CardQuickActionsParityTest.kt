@@ -26,6 +26,6 @@ class Par17CardQuickActionsParityTest {
         assertTrue(gateBranch.contains("contentDescription = stepContentDescription"))
 
         val readme = readSource("../README.md")
-        assertTrue(readme.contains("Detail-screen only"))
+        assertTrue(readme.contains("The `−` button is only on the detail screen"))
     }
 }

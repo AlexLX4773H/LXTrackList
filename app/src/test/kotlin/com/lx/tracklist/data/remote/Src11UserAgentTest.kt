@@ -35,6 +35,7 @@ class Src11UserAgentTest {
             .toList()
 
         assertTrue("Found stale User-Agent references in: $offenders", offenders.isEmpty())
-        assertFalse(MusicApiConfig.MUSICBRAINZ_USER_AGENT.contains("LXTrackList/1.0"))
+        // The old hard-coded agent was "LXTrackList/1.0 (...)"; version 1.0.0 legitimately starts the same way.
+        assertFalse(MusicApiConfig.MUSICBRAINZ_USER_AGENT.startsWith("LXTrackList/1.0 "))
     }
 }

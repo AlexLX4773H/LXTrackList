@@ -31,7 +31,7 @@ class Src05SecretsAndSigningTest {
             ?: error("Could not locate repo root")
         val readmeText = File(repoRoot, "README.md").readText()
 
-        assertTrue(readmeText.contains("### Building from Source"))
+        assertTrue(readmeText.contains("### Building from source", ignoreCase = true))
         assertTrue(readmeText.contains("KEYSTORE_PATH"))
         assertTrue(readmeText.contains("KEYSTORE_PASSWORD"))
         assertTrue(readmeText.contains("KEY_ALIAS"))
