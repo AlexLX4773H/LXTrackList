@@ -3100,7 +3100,7 @@ private fun ExternalDbSyncDialog(
                 OutlinedTextField(
                     value = searchInput,
                     onValueChange = { searchInput = it },
-                    label = { Text("Search Title") },
+                    label = { Text("Search Title or ID") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),

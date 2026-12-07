@@ -20,6 +20,7 @@ import com.lx.tracklist.data.remote.buildGameDescriptionWithMetadata
 import com.lx.tracklist.data.remote.GoogleBooksApiClient
 import com.lx.tracklist.data.remote.JikanApiClient
 import com.lx.tracklist.data.remote.JikanMediaDetails
+import com.lx.tracklist.data.remote.JikanSyncManager
 import com.lx.tracklist.data.remote.MangaDexApiClient
 import com.lx.tracklist.data.remote.MusicMetadataManager
 import com.lx.tracklist.data.remote.MusicSearchResult
@@ -59,6 +60,12 @@ enum class ExternalDbSource(val displayName: String, val shortName: String) {
     IGDB("IGDB", "IGDB"),
     RAWG("RAWG", "RAWG"),
     MUSICBRAINZ("Apple Music / MusicBrainz", "Apple Music / MusicBrainz")
+}
+
+internal sealed class ExternalLookupQuery {
+    data class Title(val text: String) : ExternalLookupQuery()
+    data class NumericId(val id: Long) : ExternalLookupQuery()
+    data class MangaDexId(val uuid: String) : ExternalLookupQuery()
 }
 
 data class ExternalSyncUiState(
@@ -514,7 +521,7 @@ class AddEditViewModel(
                     tmdbResults = emptyList(),
                     gameResults = emptyList(),
                     musicResults = emptyList(),
-                    errorMessage = "Please enter a title to search."
+                    errorMessage = "Please enter a title or ID to search."
                 )
             }
             return
@@ -531,6 +538,11 @@ class AddEditViewModel(
 
         viewModelScope.launch(Dispatchers.IO) {
             try {
+                val lookup = parseExternalLookupQuery(cleanQuery)
+                if (lookup !is ExternalLookupQuery.Title) {
+                    searchExternalDbById(lookup, source, context)
+                    return@launch
+                }
                 when (source) {
                     ExternalDbSource.MUSICBRAINZ -> {
                         val res = MusicMetadataManager.searchMusic(cleanQuery, limit = 20)
@@ -773,23 +785,197 @@ class AddEditViewModel(
         }
     }
 
+    private suspend fun searchExternalDbById(
+        lookup: ExternalLookupQuery,
+        source: ExternalDbSource,
+        context: Context?
+    ) {
+        val idLabel = when (lookup) {
+            is ExternalLookupQuery.NumericId -> lookup.id.toString()
+            is ExternalLookupQuery.MangaDexId -> lookup.uuid
+            is ExternalLookupQuery.Title -> return
+        }
+        val missing = "No entry found on ${source.displayName} for ID $idLabel"
+        fun publish(
+            malResults: List<JikanMediaDetails> = emptyList(),
+            tmdbResults: List<TmdbSearchResult> = emptyList(),
+            gameResults: List<GameSearchResult> = emptyList(),
+            errorMessage: String? = null
+        ) {
+            _syncState.update {
+                it.copy(
+                    isSearching = false,
+                    malResults = malResults,
+                    tmdbResults = tmdbResults,
+                    gameResults = gameResults,
+                    musicResults = emptyList(),
+                    errorMessage = errorMessage
+                )
+            }
+        }
+
+        val numericId = (lookup as? ExternalLookupQuery.NumericId)?.id
+        when (source) {
+            ExternalDbSource.MAL -> {
+                if (numericId == null) {
+                    publish(errorMessage = missing)
+                    return
+                }
+                val currentType = _uiState.value.mediaType
+                val isManga = currentType == MediaType.MANGA ||
+                    currentType == MediaType.MANHWA ||
+                    currentType == MediaType.BOOK
+                val details = JikanApiClient.fetchMediaDetails(
+                    malId = numericId,
+                    isManga = isManga,
+                    title = null
+                ).getOrNull()
+                publish(
+                    malResults = listOfNotNull(details),
+                    errorMessage = if (details == null) missing else null
+                )
+            }
+            ExternalDbSource.ANILIST -> {
+                if (numericId == null) {
+                    publish(errorMessage = missing)
+                    return
+                }
+                val currentType = _uiState.value.mediaType
+                val isManga = currentType == MediaType.MANGA ||
+                    currentType == MediaType.MANHWA ||
+                    currentType == MediaType.BOOK
+                val details = JikanApiClient.queryAniListById(
+                    aniListId = numericId,
+                    isManga = isManga
+                ).getOrNull()
+                publish(
+                    malResults = listOfNotNull(details),
+                    errorMessage = if (details == null) missing else null
+                )
+            }
+            ExternalDbSource.TMDB -> {
+                if (!TmdbConfig.isConfigured(context)) {
+                    publish(errorMessage = "TMDB Read Access Token is not configured. Please add your token in Settings → External Sync Jobs → API Keys.")
+                    return
+                }
+                if (numericId == null) {
+                    publish(errorMessage = missing)
+                    return
+                }
+                val isTv = _uiState.value.mediaType == MediaType.SHOW
+                val details = TmdbApiClient.fetchMediaDetails(
+                    tmdbId = numericId,
+                    isTv = isTv,
+                    context = context
+                ).getOrNull()
+                val result = details?.let { media ->
+                    TmdbSearchResult(
+                        tmdbId = media.tmdbId,
+                        title = media.title?.takeIf { it.isNotBlank() } ?: "TMDB #$numericId",
+                        originalTitle = media.alternateTitle?.lineSequence()?.firstOrNull()?.trim(),
+                        posterUrl = media.posterUrl,
+                        backdropUrl = media.backdropUrl,
+                        overview = media.synopsis,
+                        releaseDate = media.airedStartDate,
+                        voteAverage = media.externalScore,
+                        isMovie = !isTv,
+                        isAdult = media.isAdult,
+                        originalLanguage = media.originalLanguage
+                    )
+                }
+                publish(
+                    tmdbResults = listOfNotNull(result),
+                    errorMessage = if (result == null) missing else null
+                )
+            }
+            ExternalDbSource.MANGADEX -> {
+                val uuid = (lookup as? ExternalLookupQuery.MangaDexId)?.uuid
+                if (uuid == null) {
+                    publish(errorMessage = missing)
+                    return
+                }
+                val details = MangaDexApiClient.fetchMangaDetails(uuid).getOrNull()
+                publish(
+                    malResults = listOfNotNull(details),
+                    errorMessage = if (details == null) missing else null
+                )
+            }
+            ExternalDbSource.IGDB, ExternalDbSource.RAWG -> {
+                if (context == null) {
+                    publish(errorMessage = "Context required for game search.")
+                    return
+                }
+                if (numericId == null) {
+                    publish(errorMessage = missing)
+                    return
+                }
+                val details = GameMetadataManager.getGameDetails(
+                    context = context,
+                    externalId = numericId.toString(),
+                    externalSource = source.shortName
+                ).getOrNull()
+                val result = details?.let { game ->
+                    GameSearchResult(
+                        externalId = game.externalId,
+                        title = game.title,
+                        alternateTitle = game.alternateTitles.joinToString("\n").takeIf { it.isNotBlank() },
+                        coverUrl = game.coverUrl,
+                        artworkUrl = game.artworkUrl,
+                        releaseDateMillis = game.releaseDateMillis,
+                        releaseYear = game.releaseYear,
+                        platforms = game.platforms,
+                        genres = game.genres,
+                        developers = game.developers,
+                        publishers = game.publishers,
+                        score = game.rating,
+                        externalSource = game.externalSource,
+                        summary = game.summary,
+                        collectionId = game.collectionId,
+                        collectionName = game.collectionName,
+                        completionTimeMinutes = game.completionTimeMinutes,
+                        siteUrl = game.siteUrl,
+                        isAdult = game.isAdult
+                    )
+                }
+                publish(
+                    gameResults = listOfNotNull(result),
+                    errorMessage = if (result == null) missing else null
+                )
+            }
+            ExternalDbSource.GOOGLE_BOOKS,
+            ExternalDbSource.OPEN_LIBRARY,
+            ExternalDbSource.MUSICBRAINZ -> publish(errorMessage = missing)
+        }
+    }
+
     fun applySelectedMalResult(item: JikanMediaDetails) {
-        _uiState.update { current ->
+        _uiState.update { current -> applyMalSelection(current, item, entryId) }
+        val sourceLabel = resolveAppliedSourceDisplayName(item.sourceProvider, _syncState.value.selectedSource)
+        _syncState.update { it.copy(successMessage = "Applied '${item.title}' from $sourceLabel!") }
+    }
+
+    internal fun applyMalSelection(
+        current: AddEditUiState,
+        item: JikanMediaDetails,
+        entryId: Long?
+    ): AddEditUiState {
             val isVideo = current.mediaType == MediaType.ANIME || current.mediaType == MediaType.MOVIE || current.mediaType == MediaType.SHOW
             val queryTitle = current.title.trim()
             val cleanedOriginalTitle = TachiyomiResolverManager.stripBracketedSuffixes(queryTitle).takeIf { it.isNotBlank() } ?: queryTitle
             val candidateTitle = item.title?.trim()?.takeIf { it.isNotBlank() }
             val targetTitle = if ((entryId != null && entryId > 0) || current.title.isNotBlank()) current.title else (candidateTitle ?: cleanedOriginalTitle)
 
-            val candidateAlts = item.alternateTitle?.split("\n")?.map { it.trim() }?.filter { it.isNotBlank() } ?: emptyList()
-            val currentAlts = (current.alternateTitle?.split("\n") ?: emptyList()).map { it.trim() }.filter { it.isNotBlank() } + current.alternateTitles
-
-            val extraAlts = (listOfNotNull(candidateTitle, cleanedOriginalTitle.takeIf { it != targetTitle }) + candidateAlts)
-                .filter { it.isNotBlank() && !it.equals(targetTitle, ignoreCase = true) }
-
-            val allAlts = (extraAlts + currentAlts)
+            val storedAlts = (listOf(current.alternateTitle) + current.alternateTitles)
+                .flatMap { it.split("\n") }
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
                 .distinct()
-                .filter { !it.equals(targetTitle, ignoreCase = true) }
+            val allAlts = JikanSyncManager.resolveSyncedAlternateTitles(
+                entryTitle = targetTitle,
+                currentAlternateTitle = storedAlts.joinToString("\n").takeIf { it.isNotBlank() },
+                incomingTitle = item.title,
+                incomingAlternateTitle = item.alternateTitle
+            )
 
             // Preserve original Tachiyomi ID in description so future backup reimports match seamlessly
             val originalTachiId = current.externalId?.takeIf {
@@ -845,9 +1031,10 @@ class AddEditViewModel(
                 ?: if (isBookSource || item.isAiring == false) resolvedStartDate
                 else current.airedEndDate
 
-            current.copy(
+            val appliedTags = if (!item.tags.isNullOrBlank()) item.tags else current.tags
+            return current.copy(
                 title = targetTitle,
-                alternateTitle = allAlts.joinToString("\n").takeIf { it.isNotBlank() } ?: current.alternateTitle,
+                alternateTitle = allAlts.joinToString("\n").ifBlank { current.alternateTitle },
                 alternateTitles = allAlts,
                 creator = item.authors?.takeIf { it.isNotBlank() } ?: current.creator,
                 mediaType = targetMediaType,
@@ -857,11 +1044,8 @@ class AddEditViewModel(
                 externalScore = item.externalScore ?: current.externalScore,
                 externalScoreSource = scoreSrc,
                 description = finalDesc,
-                tags = (if (current.tags.isBlank() && !item.tags.isNullOrBlank()) item.tags else current.tags) ?: "",
-                isAdult = current.isAdult || (item.isAdult == true) || MediaEntry.hasAdultTag(
-                    if (current.tags.isBlank() && !item.tags.isNullOrBlank()) item.tags else current.tags,
-                    targetMediaType
-                ),
+                tags = appliedTags,
+                isAdult = JikanSyncManager.resolvedIsAdult(item.isAdult, appliedTags, targetMediaType),
                 airedStartDate = resolvedStartDate,
                 airedEndDate = resolvedEndDate,
                 isAiring = if (isBookSource) false else (item.isAiring ?: current.isAiring),
@@ -875,9 +1059,6 @@ class AddEditViewModel(
                 originalLanguage = item.originalLanguage ?: current.originalLanguage,
                 trackingUnit = resolvedUnit
             )
-        }
-        val sourceLabel = resolveAppliedSourceDisplayName(item.sourceProvider, _syncState.value.selectedSource)
-        _syncState.update { it.copy(successMessage = "Applied '${item.title}' from $sourceLabel!") }
     }
 
     fun applySelectedTmdbResult(item: TmdbSearchResult, context: Context? = null) {
@@ -1037,6 +1218,24 @@ class AddEditViewModel(
     }
 
     companion object {
+        private val MAL_ID_IN_URL = Regex("(?i)myanimelist\\.net/(?:anime|manga)/(\\d+)")
+        private val ANILIST_ID_IN_URL = Regex("(?i)anilist\\.co/(?:anime|manga)/(\\d+)")
+        private val TMDB_ID_IN_URL = Regex("(?i)themoviedb\\.org/(?:movie|tv)/(\\d+)")
+
+        internal fun parseExternalLookupQuery(raw: String): ExternalLookupQuery {
+            val trimmed = raw.trim()
+            if (trimmed.isBlank()) return ExternalLookupQuery.Title(trimmed)
+            trimmed.toLongOrNull()?.takeIf { it > 0L }?.let { return ExternalLookupQuery.NumericId(it) }
+            JikanSyncManager.extractMangaDexUuid(trimmed)?.let { return ExternalLookupQuery.MangaDexId(it) }
+            val fromUrl = MAL_ID_IN_URL.find(trimmed)
+                ?: ANILIST_ID_IN_URL.find(trimmed)
+                ?: TMDB_ID_IN_URL.find(trimmed)
+            fromUrl?.groupValues?.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0L }?.let {
+                return ExternalLookupQuery.NumericId(it)
+            }
+            return ExternalLookupQuery.Title(trimmed)
+        }
+
         fun malSearchSubTypeFor(mediaType: MediaType): String? = when (mediaType) {
             MediaType.MANHWA -> "manhwa"
             MediaType.BOOK -> "lightnovel"

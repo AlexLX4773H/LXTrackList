@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.9.5-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-0.9.6-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -17,16 +17,16 @@
 
 ---
 
-## 🚀 What's New in v0.9.5
+## 🚀 What's New in v0.9.6
 
-v0.9.5 stops a shared MyAnimeList number from attaching the wrong work's poster, tags, studio, and 18+ flag. Open the affected entry and tap refresh on the detail screen to rewrite the saved row.
+v0.9.6 lets **Sync from External DB** look up a record by id when title search cannot find it. Jikan and AniList text search often miss short ONAs such as *Akuyaku Reijou Tensei Ojisan Mini*, even when the entry is already linked to MAL `61049`.
 
-- **🎌 Shared MAL IDs no longer cross types**:
-  - MAL reuses the same number for unrelated anime and manga. Anime `61049` (*Akuyaku Reijou Tensei Ojisan Mini*, PG-13) collided with manga `61049` (*Butou Shoujo-hime Sakuraki*, hentai light novel). When the anime record had no poster, lookup treated that as a miss and accepted the manga because it had a cover.
-  - A same-type hit is kept even without a poster. The other type is used only when its title actually matches the entry, so a mislabeled type can still resolve and a different work cannot.
-- **🔄 Refresh clears a poisoned match**:
-  - Detail refresh and metadata sync recompute 18+ from the incoming record and the tags just applied, instead of latching a previous adult flag.
-  - When the fetched title matches the entry, alternate titles, tags, and studio are replaced with that record. A later refresh drops the other work's name, cover metadata, and 18+ chip.
+- **🔎 Search Title or ID**:
+  - The Edit Entry sync field accepts a plain id (`61049`) or a provider URL (`myanimelist.net/anime/61049`, `anilist.co/anime/...`, `themoviedb.org/movie|tv/...`, or a MangaDex UUID).
+  - The selected chip decides the source: MyAnimeList, AniList, TMDB, MangaDex, IGDB, or RAWG. A MAL anime id stays on the anime with that number and does not adopt the manga that reuses it.
+  - A missing id is reported as not found on that source, instead of "no matches" for a title.
+- **🔄 Applying the chosen row replaces a bad match**:
+  - Selecting the result replaces alternate titles, tags, and the 18+ flag from that record. A previously latched adult flag and an unrelated alternate title do not stick.
 
 ---
 

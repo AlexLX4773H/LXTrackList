@@ -6,6 +6,7 @@ import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaStatus
 import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.data.model.TrackingUnit
+import com.lx.tracklist.data.remote.JikanMediaDetails
 import com.lx.tracklist.data.remote.SyncJob
 import com.lx.tracklist.data.remote.SyncRouter
 import com.lx.tracklist.data.remote.TmdbSearchResult
@@ -564,5 +565,65 @@ class AddEditViewModelTest {
 
         val switchedToBook = applyCategorySwitch(animeState, MediaType.BOOK)
         assertNull(switchedToBook.currentTimeSeconds)
+    }
+
+    @Test
+    fun `external sync query classifies a numeric id, a MAL url, and a title`() {
+        assertEquals(ExternalLookupQuery.NumericId(61049L), AddEditViewModel.parseExternalLookupQuery("61049"))
+        assertEquals(
+            ExternalLookupQuery.NumericId(61049L),
+            AddEditViewModel.parseExternalLookupQuery(
+                "https://myanimelist.net/anime/61049/Akuyaku_Reijou_Tensei_Ojisan_Mini"
+            )
+        )
+        val title = AddEditViewModel.parseExternalLookupQuery("Akuyaku Reijou Tensei Ojisan Mini")
+        assertEquals(
+            ExternalLookupQuery.Title("Akuyaku Reijou Tensei Ojisan Mini"),
+            title
+        )
+    }
+
+    @Test
+    fun `applying a matching anime clears a latched 18+ flag and the unrelated alternate title`() {
+        val dao = Proxy.newProxyInstance(
+            MediaEntryDao::class.java.classLoader,
+            arrayOf(MediaEntryDao::class.java)
+        ) { _, method, _ ->
+            when (method.returnType) {
+                Boolean::class.javaPrimitiveType -> false
+                Int::class.javaPrimitiveType -> 0
+                Long::class.javaPrimitiveType -> 0L
+                List::class.java -> emptyList<Any>()
+                kotlinx.coroutines.flow.Flow::class.java -> emptyFlow<Any>()
+                else -> null
+            }
+        } as MediaEntryDao
+        val vm = AddEditViewModel(MediaRepository(dao = dao, userProfileDao = null), entryId = 61L)
+        val current = AddEditUiState(
+            title = "Akuyaku Reijou Tensei Ojisan Mini",
+            mediaType = MediaType.ANIME,
+            isAdult = true,
+            tags = "Hentai",
+            creator = "SHIUN, Tanuki Ookuma",
+            alternateTitle = "From Bureaucrat to Villainess: Dad's Been Reincarnated! Mini\nButou Shoujo-hime Sakuraki"
+        )
+        val anime = JikanMediaDetails(
+            malId = 61049L,
+            title = "Akuyaku Reijou Tensei Ojisan Mini",
+            alternateTitle = "From Bureaucrat to Villainess: Dad's Been Reincarnated! Mini",
+            tags = "Comedy",
+            isAdult = false,
+            authors = "AQUA ARIS",
+            sourceProvider = ExternalSources.MAL
+        )
+        val updated = vm.applyMalSelection(current, anime, entryId = 61L)
+        assertFalse(updated.isAdult)
+        assertEquals("Comedy", updated.tags)
+        assertEquals("AQUA ARIS", updated.creator)
+        assertEquals(
+            "From Bureaucrat to Villainess: Dad's Been Reincarnated! Mini",
+            updated.alternateTitle
+        )
+        assertFalse(updated.alternateTitle.contains("Sakuraki"))
     }
 }
