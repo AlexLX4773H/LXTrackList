@@ -1,6 +1,7 @@
 package com.lx.tracklist
 
 import com.lx.tracklist.data.exporter.JsonExporter
+import com.lx.tracklist.data.importer.CsvImporter
 import com.lx.tracklist.data.importer.JsonImporter
 import com.lx.tracklist.data.model.GameSeriesItem
 import com.lx.tracklist.data.model.GameSeriesItemStatus
@@ -8,6 +9,8 @@ import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaStatus
 import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.data.model.TrackingUnit
+import com.lx.tracklist.ui.detail.DetailViewModel
+import com.lx.tracklist.ui.detail.resolveDetailProgressInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -85,6 +88,55 @@ class GameEntryTest {
         val lowEntry = entry.copy(gameProgressPercent = 3)
         val decZero = lowEntry.decrementProgress()
         assertEquals(0, decZero.gameProgressPercent)
+    }
+
+    @Test
+    fun `legacy game entry without PERCENTAGE trackingUnit still uses percentage stepper and progress`() {
+        // Reproduces the legacy bug where a Game saved with default CHAPTERS unit and leftover customUnitCurrent
+        // showed "0 / 100 %" with a "+1" button and jumped to 50% instead of increasing percentage.
+        val legacyGame = MediaEntry(
+            title = "Hitman: Contracts",
+            mediaType = MediaType.GAME,
+            status = MediaStatus.WATCHING,
+            trackingUnit = TrackingUnit.CHAPTERS,
+            gameProgressPercent = 0,
+            customUnitCurrent = 2.0
+        )
+
+        assertEquals(TrackingUnit.PERCENTAGE, legacyGame.effectiveGameTrackingUnit())
+        assertEquals("+5%", legacyGame.progressStepLabel())
+        assertEquals("0%", legacyGame.displayProgress)
+        assertEquals(0f, legacyGame.progressFraction, 0.001f)
+        assertEquals(0.0, resolveDetailProgressInfo(legacyGame).current, 0.001)
+        assertEquals("100", resolveDetailProgressInfo(legacyGame).totalStr)
+        assertEquals("%", resolveDetailProgressInfo(legacyGame).unit)
+
+        val stepped = legacyGame.incrementProgress()
+        assertEquals(TrackingUnit.PERCENTAGE, stepped.trackingUnit)
+        assertEquals(5, stepped.gameProgressPercent)
+        assertEquals("5%", stepped.displayProgress)
+        assertEquals(0.05f, stepped.progressFraction, 0.001f)
+
+        val decremented = stepped.decrementProgress()
+        assertEquals(0, decremented.gameProgressPercent)
+        assertEquals(0f, decremented.progressFraction, 0.001f)
+
+        val setManual = DetailViewModel.applySetProgress(legacyGame, 45.0, now = 1_000L)
+        assertEquals(TrackingUnit.PERCENTAGE, setManual.trackingUnit)
+        assertEquals(45, setManual.gameProgressPercent)
+        assertEquals(2.0, setManual.customUnitCurrent, 0.001)
+
+        // CSV & JSON importers default Game entries to PERCENTAGE (or coerce legacy CHAPTERS)
+        val csvGame = CsvImporter.parse("title,mediaType,status,progress\nHitman: Contracts,GAME,PLAYING,25".byteInputStream()).single()
+        assertEquals(TrackingUnit.PERCENTAGE, csvGame.trackingUnit)
+        assertEquals(25, csvGame.gameProgressPercent)
+
+        val jsonGame = JsonImporter.parse(
+            """[{"title":"Hitman: Contracts","mediaType":"GAME","status":"WATCHING","trackingUnit":"CHAPTERS","gameProgressPercent":10}]"""
+                .byteInputStream()
+        ).single()
+        assertEquals(TrackingUnit.PERCENTAGE, jsonGame.trackingUnit)
+        assertEquals(10, jsonGame.gameProgressPercent)
     }
 
     @Test

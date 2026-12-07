@@ -171,19 +171,24 @@ class AddEditViewModel(
     private val initialStatus: MediaStatus? = null
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(
-        run {
-            val status = initialStatus ?: MediaStatus.WATCHING
-            AddEditUiState(
-                userId = repository.activeUser.value.id,
-                mediaType = initialMediaType ?: MediaType.ANIME,
-                customCategory = initialCustomCategory,
-                subCategory = initialSubCategory,
-                status = status,
-                startDate = if (status == MediaStatus.WATCHING) todayStartTimestamp() else null
-            )
-        }
-    )
+    private fun createBlankUiState(): AddEditUiState {
+        val startMediaType = initialMediaType ?: MediaType.ANIME
+        val status = initialStatus ?: MediaStatus.WATCHING
+        return AddEditUiState(
+            userId = repository.activeUser.value.id,
+            mediaType = startMediaType,
+            customCategory = initialCustomCategory,
+            subCategory = initialSubCategory,
+            trackingUnit = defaultTrackingUnitFor(startMediaType),
+            status = status,
+            startDate = if (status == MediaStatus.WATCHING) todayStartTimestamp() else null,
+            isSaving = false,
+            isSaved = false,
+            errorMessage = null
+        )
+    }
+
+    private val _uiState = MutableStateFlow(createBlankUiState())
     val uiState: StateFlow<AddEditUiState> = _uiState.asStateFlow()
 
     private val _syncState = MutableStateFlow(
@@ -298,18 +303,7 @@ class AddEditViewModel(
             }
         } else {
             originalEntry = null
-            val status = initialStatus ?: MediaStatus.WATCHING
-            _uiState.value = AddEditUiState(
-                userId = repository.activeUser.value.id,
-                mediaType = initialMediaType ?: MediaType.ANIME,
-                customCategory = initialCustomCategory,
-                subCategory = initialSubCategory,
-                status = status,
-                startDate = if (status == MediaStatus.WATCHING) todayStartTimestamp() else null,
-                isSaving = false,
-                isSaved = false,
-                errorMessage = null
-            )
+            _uiState.value = createBlankUiState()
             initialSnapshot = _uiState.value.normalizedForDirtyCheck()
         }
     }

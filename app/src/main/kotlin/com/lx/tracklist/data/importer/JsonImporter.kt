@@ -153,9 +153,10 @@ data class MediaEntryImportDto(
             ?.let { Priority.fromString(it) }
             ?: Priority.MEDIUM
 
-        val resolvedTrackingUnit = trackingUnit?.trim()?.takeIf { it.isNotEmpty() }
+        val rawTrackingUnit = trackingUnit?.trim()?.takeIf { it.isNotEmpty() }
             ?.let { TrackingUnit.fromString(it) }
-            ?: TrackingUnit.CHAPTERS
+            ?: if (resolvedType == MediaType.GAME) TrackingUnit.PERCENTAGE else TrackingUnit.CHAPTERS
+        val resolvedTrackingUnit = TrackingUnit.sanitizeForMediaType(rawTrackingUnit, resolvedType)
 
         val cleanExternalId = externalId?.trim()?.takeIf { it.isNotEmpty() }
         val canonicalSource = ExternalSources.canonical(externalSource, cleanExternalId)

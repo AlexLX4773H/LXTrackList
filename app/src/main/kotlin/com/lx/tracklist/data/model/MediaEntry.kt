@@ -594,6 +594,13 @@ data class MediaEntry(
             else -> TrackingUnit.CHAPTERS
         }
 
+    /**
+     * Canonical tracking unit for [MediaType.GAME] entries. Legacy or uninitialized non-custom units
+     * (such as [TrackingUnit.CHAPTERS]) resolve to [TrackingUnit.PERCENTAGE], matching Detail and Add/Edit UI.
+     */
+    fun effectiveGameTrackingUnit(): TrackingUnit =
+        TrackingUnit.sanitizeForMediaType(trackingUnit, MediaType.GAME)
+
     val displayProgress: String
         get() = when (mediaType) {
             MediaType.ANIME, MediaType.SHOW -> {
@@ -683,7 +690,7 @@ data class MediaEntry(
                     .ifBlank { status.getDisplayLabel(mediaType) }
             }
             MediaType.GAME -> {
-                if (trackingUnit == TrackingUnit.PERCENTAGE) {
+                if (effectiveGameTrackingUnit() == TrackingUnit.PERCENTAGE) {
                     "$gameProgressPercent%"
                 } else {
                     val label = customUnitLabel?.takeIf { it.isNotBlank() } ?: "Units"
@@ -756,7 +763,7 @@ data class MediaEntry(
             } else null
         }
         MediaType.GAME -> {
-            if (trackingUnit == TrackingUnit.PERCENTAGE) {
+            if (effectiveGameTrackingUnit() == TrackingUnit.PERCENTAGE) {
                 (gameProgressPercent / 100f).coerceIn(0f, 1f)
             } else {
                 val effTotal = getEffectiveCustomUnitTotal()
@@ -779,7 +786,7 @@ data class MediaEntry(
             else -> currentChapters > 0 || (trackingUnit == TrackingUnit.COMBINED && currentVolumes > 0)
         }
         MediaType.MOVIE -> getEffectiveCurrentTimeSeconds() != null
-        MediaType.GAME -> trackingUnit != TrackingUnit.PERCENTAGE && customUnitCurrent > 0.0
+        MediaType.GAME -> effectiveGameTrackingUnit() == TrackingUnit.CUSTOM && customUnitCurrent > 0.0
         MediaType.MUSIC -> false
     }
 
@@ -810,7 +817,7 @@ data class MediaEntry(
         MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK ->
             if (effectivePrimaryReadingUnit() == TrackingUnit.PAGES) "+10 Pg" else "+1"
         MediaType.GAME ->
-            if (trackingUnit == TrackingUnit.PERCENTAGE) "+5%" else "+1"
+            if (effectiveGameTrackingUnit() == TrackingUnit.PERCENTAGE) "+5%" else "+1"
         else -> "+1"
     }
 
@@ -880,10 +887,15 @@ data class MediaEntry(
                 applyIncrementCompletion(isDone = true, now = now)
             }
             MediaType.GAME -> {
-                if (trackingUnit == TrackingUnit.PERCENTAGE) {
+                if (effectiveGameTrackingUnit() == TrackingUnit.PERCENTAGE) {
                     val nextPercent = (gameProgressPercent + 5).coerceAtMost(100)
                     val isDone = nextPercent >= 100
-                    applyIncrementCompletion(isDone, now) { copy(gameProgressPercent = nextPercent) }
+                    applyIncrementCompletion(isDone, now) {
+                        copy(
+                            trackingUnit = TrackingUnit.PERCENTAGE,
+                            gameProgressPercent = nextPercent
+                        )
+                    }
                 } else {
                     val effTotal = getEffectiveCustomUnitTotal()
                     val nextVal = if (effTotal > 0.0) (customUnitCurrent + 1.0).coerceAtMost(effTotal) else customUnitCurrent + 1.0
@@ -941,9 +953,10 @@ data class MediaEntry(
                 }
             }
             MediaType.GAME -> {
-                if (trackingUnit == TrackingUnit.PERCENTAGE) {
+                if (effectiveGameTrackingUnit() == TrackingUnit.PERCENTAGE) {
                     val nextPercent = (gameProgressPercent - 5).coerceAtLeast(0)
                     copy(
+                        trackingUnit = TrackingUnit.PERCENTAGE,
                         gameProgressPercent = nextPercent,
                         status = if (status == MediaStatus.COMPLETED && nextPercent < 100) MediaStatus.WATCHING else status,
                         updatedAt = now

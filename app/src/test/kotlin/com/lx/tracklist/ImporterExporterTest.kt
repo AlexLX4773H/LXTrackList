@@ -1118,7 +1118,12 @@ class ImporterExporterTest {
         assertEquals(4, readmeResult.entries.size)
         readmeResult.entries.forEach { entry ->
             assertEquals(Priority.MEDIUM, entry.priority)
-            assertEquals(TrackingUnit.CHAPTERS, entry.trackingUnit)
+            val expectedUnit = if (entry.mediaType == MediaType.GAME) {
+                TrackingUnit.PERCENTAGE
+            } else {
+                TrackingUnit.CHAPTERS
+            }
+            assertEquals(expectedUnit, entry.trackingUnit)
             assertEquals(1, entry.totalSeasons)
             assertEquals(1, entry.currentSeasons)
             assertEquals(1, entry.seasonNumber)

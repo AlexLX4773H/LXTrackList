@@ -1365,10 +1365,11 @@ class DetailViewModel(
                     )
                 }
                 MediaType.GAME -> {
-                    if (cur.trackingUnit == TrackingUnit.PERCENTAGE) {
+                    if (cur.effectiveGameTrackingUnit() == TrackingUnit.PERCENTAGE) {
                         val isDone = clampedInt >= 100
                         val newStatus = if (isDone) MediaStatus.COMPLETED else cur.status
                         cur.copy(
+                            trackingUnit = TrackingUnit.PERCENTAGE,
                             gameProgressPercent = clampedInt.coerceIn(0, 100),
                             status = newStatus,
                             finishDate = if (newStatus == MediaStatus.COMPLETED && cur.finishDate == null) now else cur.finishDate,

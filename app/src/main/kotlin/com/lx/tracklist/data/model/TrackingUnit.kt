@@ -12,12 +12,18 @@ enum class TrackingUnit(val displayName: String) {
         /** Tracking units supported for reading media types (Manga, Manhwa, Books/Light Novels). */
         val READING_UNITS: List<TrackingUnit> = listOf(CHAPTERS, VOLUMES, PAGES, COMBINED)
 
+        /** Tracking units supported for video games. */
+        val GAME_UNITS: List<TrackingUnit> = listOf(PERCENTAGE, CUSTOM)
+
         /**
-         * Coerces legacy unsupported reading units ([PERCENTAGE], [CUSTOM]) to [CHAPTERS]
-         * when [mediaType] is a reading type.
+         * Coerces legacy or unsupported units to the default unit for [mediaType]
+         * ([CHAPTERS] for reading types, [PERCENTAGE] for games).
          */
-        fun sanitizeForMediaType(unit: TrackingUnit, mediaType: MediaType): TrackingUnit =
-            if (mediaType.isReadType && unit !in READING_UNITS) CHAPTERS else unit
+        fun sanitizeForMediaType(unit: TrackingUnit, mediaType: MediaType): TrackingUnit = when {
+            mediaType.isReadType && unit !in READING_UNITS -> CHAPTERS
+            mediaType == MediaType.GAME && unit !in GAME_UNITS -> PERCENTAGE
+            else -> unit
+        }
 
         fun fromString(value: String): TrackingUnit {
             return entries.firstOrNull { 

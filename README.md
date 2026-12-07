@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-0.9.3-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-0.9.4-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -17,15 +17,13 @@
 
 ---
 
-## 🚀 What's New in v0.9.3
+## 🚀 What's New in v0.9.4
 
-v0.9.3 adds subcategory-level filtering to **Custom Export Options** and updates progress bars for entries with unknown total and aired counts.
+v0.9.4 fixes Game percentage progress stepping (`+5%` / `-5%`) and ensures all Game creation and import paths default to Percentage tracking.
 
-- **📤 Subcategory Selection in Custom Export Options**:
-  - **Settings → Backup & Restore → Export** (**Custom Export Options**) now lets you select individual subcategories and **No Subcategory** items nested under expandable category cards (with tri-state parent checkboxes, subcategory color dots, and per-group entry counts), in addition to top-level categories.
-  - Includes defined subcategories from the library even when empty, deduplicates category/subcategory keys case-insensitively, and scopes exported `subCategories` metadata strictly by matching category key and name in `JsonExporter`.
-- **📊 Half-Full Progress Bars for Unknown Totals**:
-  - Entries where both total and aired/released counts (or duration / custom goal) are unknown and current progress is non-zero (such as ongoing entries like `Ch 34/?`, `Ep 5/?`, watch positions mid-episode, or open-ended custom goals) now display their progress bar in the middle (`50%`) instead of empty, while `Completed` entries keep a full bar (`100%`) and zero-progress entries remain empty.
+- **🎮 Reliable Game Percentage Stepping (`+5%` / `-5%`)**:
+  - Fixed an issue where Game entries created via **Add/Edit**, added from **Related Media**, or imported via `JSON` / `CSV` without an explicit `trackingUnit` retained a `CHAPTERS` unit instead of `PERCENTAGE`—causing **Media Details** to display `0 / 100 %` with a `+1` button that failed to increment percentage and jumped progress bars to `50%`.
+  - Normalized `MediaType.GAME` tracking via `TrackingUnit.GAME_UNITS` (`PERCENTAGE`, `CUSTOM`) and `MediaEntry.effectiveGameTrackingUnit()`, repairing existing entries across cards, details, steppers, quick-edits, and estimated completion stats, and defaulting new/imported Games to `PERCENTAGE`.
 
 ---
 

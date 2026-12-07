@@ -273,12 +273,14 @@ object CsvImporter {
             val explicitTrackingUnit = if (trackingUnitIdx in cols.indices && cols[trackingUnitIdx].isNotBlank()) {
                 TrackingUnit.fromString(cols[trackingUnitIdx].trim())
             } else null
-            val resolvedTrackingUnit = explicitTrackingUnit ?: when {
+            val rawResolvedTrackingUnit = explicitTrackingUnit ?: when {
+                mediaType == MediaType.GAME -> TrackingUnit.PERCENTAGE
                 mediaType == MediaType.BOOK && !isBookLightNovel && (currentPages > 0 || totalPages > 0 || rawProgress != null) -> TrackingUnit.PAGES
                 currentVol > 0 && currentCh > 0 -> TrackingUnit.COMBINED
                 currentVol > 0 -> TrackingUnit.VOLUMES
                 else -> TrackingUnit.CHAPTERS
             }
+            val resolvedTrackingUnit = TrackingUnit.sanitizeForMediaType(rawResolvedTrackingUnit, mediaType)
 
             val explicitDesc = if (descIdx in cols.indices) cols[descIdx].takeIf { it.isNotBlank() } else null
             val explicitUserComments = if (userCommentsIdx in cols.indices) cols[userCommentsIdx].takeIf { it.isNotBlank() } else null

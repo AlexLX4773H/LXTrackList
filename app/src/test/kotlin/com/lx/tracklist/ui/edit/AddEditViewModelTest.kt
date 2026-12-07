@@ -265,7 +265,9 @@ class AddEditViewModelTest {
         assertEquals(TrackingUnit.CHAPTERS, TrackingUnit.sanitizeForMediaType(TrackingUnit.PERCENTAGE, MediaType.BOOK))
         assertEquals(TrackingUnit.PAGES, TrackingUnit.sanitizeForMediaType(TrackingUnit.PAGES, MediaType.BOOK))
         assertEquals(TrackingUnit.PERCENTAGE, TrackingUnit.sanitizeForMediaType(TrackingUnit.PERCENTAGE, MediaType.GAME))
+        assertEquals(TrackingUnit.PERCENTAGE, TrackingUnit.sanitizeForMediaType(TrackingUnit.CHAPTERS, MediaType.GAME))
         assertEquals(TrackingUnit.CUSTOM, TrackingUnit.sanitizeForMediaType(TrackingUnit.CUSTOM, MediaType.GAME))
+        assertEquals(listOf(TrackingUnit.PERCENTAGE, TrackingUnit.CUSTOM), TrackingUnit.GAME_UNITS)
 
         val original = MediaEntry(
             id = 88L,
@@ -350,6 +352,13 @@ class AddEditViewModelTest {
             advanceUntilIdle()
             assertEquals(1, insertCount.get())
             assertEquals(1, events.size)
+
+            val gameVm = AddEditViewModel(
+                repository = MediaRepository(dao = dao, userProfileDao = null),
+                entryId = null,
+                initialMediaType = MediaType.GAME
+            )
+            assertEquals(TrackingUnit.PERCENTAGE, gameVm.uiState.value.trackingUnit)
 
             collector.cancel()
         } finally {

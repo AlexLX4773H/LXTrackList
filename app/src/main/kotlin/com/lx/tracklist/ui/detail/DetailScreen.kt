@@ -818,7 +818,7 @@ internal fun resolveDetailProgressInfo(entry: MediaEntry): ProgressInfo {
             ProgressInfo(if (isDone) 1 else 0, 1, "1", "Film", "Film watched")
         }
         MediaType.GAME -> {
-            if (entry.trackingUnit == TrackingUnit.CUSTOM) {
+            if (entry.effectiveGameTrackingUnit() == TrackingUnit.CUSTOM) {
                 val label = entry.customUnitLabel?.takeIf { it.isNotBlank() } ?: "Units"
                 val effTotal = entry.getEffectiveCustomUnitTotal()
                 val totalStr = if (effTotal > 0.0) MediaEntry.formatCustomUnitValue(effTotal) else "?"
@@ -1103,12 +1103,13 @@ private fun DetailProgressCard(
                     } else if (entry.mediaType == MediaType.GAME && entry.durationMinutes != null && entry.durationMinutes > 0) {
                         Spacer(modifier = Modifier.height(3.dp))
                         val durStr = DurationFormatter.formatMinutes(entry.durationMinutes)
-                        val isHours = entry.trackingUnit == TrackingUnit.CUSTOM &&
+                        val effectiveGameUnit = entry.effectiveGameTrackingUnit()
+                        val isHours = effectiveGameUnit == TrackingUnit.CUSTOM &&
                             entry.customUnitLabel?.trim()?.equals("Hours", ignoreCase = true) == true
                         val effTotal = entry.getEffectiveCustomUnitTotal()
                         val timeSpentHours = if (isHours) {
                             entry.customUnitCurrent
-                        } else if (entry.trackingUnit == TrackingUnit.PERCENTAGE) {
+                        } else if (effectiveGameUnit == TrackingUnit.PERCENTAGE) {
                             (entry.gameProgressPercent.coerceIn(0, 100) / 100.0) * (entry.durationMinutes / 60.0)
                         } else {
                             if (effTotal > 0.0) {
@@ -1117,8 +1118,8 @@ private fun DetailProgressCard(
                         }
                         val spentStr = DurationFormatter.formatHours(timeSpentHours)
                         val isDone = entry.status == MediaStatus.COMPLETED ||
-                            (entry.trackingUnit == TrackingUnit.PERCENTAGE && entry.gameProgressPercent >= 100) ||
-                            (entry.trackingUnit == TrackingUnit.CUSTOM && effTotal > 0.0 && entry.customUnitCurrent >= effTotal)
+                            (effectiveGameUnit == TrackingUnit.PERCENTAGE && entry.gameProgressPercent >= 100) ||
+                            (effectiveGameUnit == TrackingUnit.CUSTOM && effTotal > 0.0 && entry.customUnitCurrent >= effTotal)
                         val label = if (isDone && !isHours) {
                             "⏱️ 100% Avg: ~$durStr (in stats)"
                         } else if (isDone && isHours) {
@@ -1543,7 +1544,7 @@ private fun DetailProgressCard(
                             )
                         }
                     } else {
-                        val isCustomGame = entry.mediaType == MediaType.GAME && entry.trackingUnit == TrackingUnit.CUSTOM
+                        val isCustomGame = entry.mediaType == MediaType.GAME && entry.effectiveGameTrackingUnit() == TrackingUnit.CUSTOM
                         OutlinedTextField(
                             value = editInput,
                             onValueChange = { input ->
@@ -1575,7 +1576,7 @@ private fun DetailProgressCard(
             confirmButton = {
                 Button(
                     onClick = {
-                        val isCustomGame = entry.mediaType == MediaType.GAME && entry.trackingUnit == TrackingUnit.CUSTOM
+                        val isCustomGame = entry.mediaType == MediaType.GAME && entry.effectiveGameTrackingUnit() == TrackingUnit.CUSTOM
                         if (isShowWithSeasons) {
                             val parsedEp = editInput.toIntOrNull()
                             val parsedSeason = editSeasonInput.toIntOrNull() ?: entry.currentSeasons

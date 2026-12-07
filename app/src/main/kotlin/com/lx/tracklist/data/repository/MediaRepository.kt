@@ -1420,6 +1420,7 @@ class MediaRepository(
                     externalScoreSource = relGameScoreSrc,
                     coverImageUri = fullGame?.coverUrl ?: item.posterUrl,
                     airedStartDate = releaseMillis,
+                    trackingUnit = TrackingUnit.PERCENTAGE,
                     gamePlatforms = MediaEntry.formatGamePlatforms(platformsList),
                     tags = fullGame?.genres?.joinToString(", "),
                     isAdult = (fullGame?.isAdult == true) || MediaEntry.hasAdultTag(fullGame?.genres?.joinToString(", "), MediaType.GAME),
