@@ -306,7 +306,6 @@ object JikanApiClient {
         var anySameType: Result<JikanMediaDetails>? = null
 
         fun absorbSameType(result: Result<JikanMediaDetails>, source: String): Result<JikanMediaDetails>? {
-            if (!result.isSuccess) return null
             val details = result.getOrNull() ?: return null
             if (anySameType == null) anySameType = result
             val matches = title.isNullOrBlank() || TachiyomiResolverManager.isConfidentExactMatch(title, details)
@@ -366,8 +365,7 @@ object JikanApiClient {
             }
         }
 
-        // A title-matching same-type record wins even without a poster. Shared MAL numbers
-        // (anime 61049 vs manga 61049) must not donate the other work's cover.
+        // A title-matching same-type record wins even without a poster.
         val posterlessMatch = matchingSameType
         if (posterlessMatch != null) {
             val details = posterlessMatch.getOrNull()
@@ -376,9 +374,7 @@ object JikanApiClient {
         }
 
         // AniList and Jikan can both miss a real MAL id (anime 61049 is not on AniList).
-        // Only then read the same-type MAL page. A same-type catalog hit, even a posterless
-        // one, stays on the path above. The other type is not queried here, so a shared
-        // number cannot swap anime 61049 with manga 61049.
+        // Only then read the same-type MAL page.
         if (malId > 0 && anySameType == null) {
             val malPage = queryMalWebPage(malId, isManga)
             if (malPage.isSuccess && !malPage.getOrNull()?.title.isNullOrBlank()) {
@@ -389,8 +385,7 @@ object JikanApiClient {
             safeLogWarn("MAL page lookup failed for $primaryType #$malId: ${malPage.exceptionOrNull()?.message}")
         }
 
-        // 6-7. Cross-type only when this entry was likely filed under the wrong media type,
-        // which requires the other record's title to match. A poster alone is not enough.
+        // 6. Cross-type fallback for a misclassified entry; requires the other record's title to match.
         if (malId > 0 && !title.isNullOrBlank()) {
             val anilistCrossResult = acceptCrossTypeIdHit(
                 queryAniList(malId, !isManga),
@@ -429,7 +424,6 @@ object JikanApiClient {
         requestedTitle: String,
         source: String
     ): Result<JikanMediaDetails>? {
-        if (!result.isSuccess) return null
         val details = result.getOrNull() ?: return null
         if (details.posterUrl.isNullOrBlank()) return null
         if (!TachiyomiResolverManager.isConfidentExactMatch(requestedTitle, details)) {
@@ -442,7 +436,7 @@ object JikanApiClient {
 
     /**
      * Same-type MyAnimeList page for an id AniList and Jikan did not return.
-     * Uses [okHttpClient] (15s/20s). A 200 whose final URL left `/anime/` or `/manga/` is rejected.
+     * A 200 whose final URL left `/anime/` or `/manga/` is rejected.
      */
     private fun queryMalWebPage(malId: Long, isManga: Boolean): Result<JikanMediaDetails> {
         val type = if (isManga) "manga" else "anime"
@@ -456,15 +450,13 @@ object JikanApiClient {
                 .build()
             okHttpClient.newCall(request).execute().use { response ->
                 val finalUrl = response.request.url.toString()
-                val body = response.body?.string().orEmpty()
                 if (response.code != 200) {
                     return Result.failure(NotFoundException("MAL page HTTP ${response.code} for $type #$malId"))
                 }
                 if (!malPageMatchesRequestedType(finalUrl, type, malId)) {
-                    return Result.failure(
-                        Exception("MAL page for $type #$malId resolved to $finalUrl")
-                    )
+                    return Result.failure(Exception("MAL page for $type #$malId resolved to $finalUrl"))
                 }
+                val body = response.body?.string().orEmpty()
                 val details = parseMalWebPage(body, malId, isManga, finalUrl)
                     ?: return Result.failure(NotFoundException("MAL page for $type #$malId had no title"))
                 Result.success(details)
@@ -488,9 +480,7 @@ object JikanApiClient {
         val title = htmlMetaContent(html, "og:title") ?: return null
         val posterUrl = htmlMetaContent(html, "og:image")
         val ogUrl = htmlMetaContent(html, "og:url")
-        val english = malEnglishSubtitle(html)
-        val alternateTitle = english
-            ?.takeIf { !it.equals(title, ignoreCase = true) }
+        val alternateTitle = malEnglishSubtitle(html)?.takeIf { !it.equals(title, ignoreCase = true) }
         return JikanMediaDetails(
             malId = malId,
             title = title,

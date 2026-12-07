@@ -821,13 +821,9 @@ class AddEditViewModel(
                     publish(errorMessage = missing)
                     return
                 }
-                val currentType = _uiState.value.mediaType
-                val isManga = currentType == MediaType.MANGA ||
-                    currentType == MediaType.MANHWA ||
-                    currentType == MediaType.BOOK
                 val details = JikanApiClient.fetchMediaDetails(
                     malId = numericId,
-                    isManga = isManga,
+                    isManga = JikanSyncManager.isMangaType(_uiState.value.mediaType),
                     title = null
                 ).getOrNull()
                 publish(
@@ -840,13 +836,9 @@ class AddEditViewModel(
                     publish(errorMessage = missing)
                     return
                 }
-                val currentType = _uiState.value.mediaType
-                val isManga = currentType == MediaType.MANGA ||
-                    currentType == MediaType.MANHWA ||
-                    currentType == MediaType.BOOK
                 val details = JikanApiClient.queryAniListById(
                     aniListId = numericId,
-                    isManga = isManga
+                    isManga = JikanSyncManager.isMangaType(_uiState.value.mediaType)
                 ).getOrNull()
                 publish(
                     malResults = listOfNotNull(details),
@@ -959,106 +951,106 @@ class AddEditViewModel(
         item: JikanMediaDetails,
         entryId: Long?
     ): AddEditUiState {
-            val isVideo = current.mediaType == MediaType.ANIME || current.mediaType == MediaType.MOVIE || current.mediaType == MediaType.SHOW
-            val queryTitle = current.title.trim()
-            val cleanedOriginalTitle = TachiyomiResolverManager.stripBracketedSuffixes(queryTitle).takeIf { it.isNotBlank() } ?: queryTitle
-            val candidateTitle = item.title?.trim()?.takeIf { it.isNotBlank() }
-            val targetTitle = if ((entryId != null && entryId > 0) || current.title.isNotBlank()) current.title else (candidateTitle ?: cleanedOriginalTitle)
+        val isVideo = current.mediaType == MediaType.ANIME || current.mediaType == MediaType.MOVIE || current.mediaType == MediaType.SHOW
+        val queryTitle = current.title.trim()
+        val cleanedOriginalTitle = TachiyomiResolverManager.stripBracketedSuffixes(queryTitle).takeIf { it.isNotBlank() } ?: queryTitle
+        val candidateTitle = item.title?.trim()?.takeIf { it.isNotBlank() }
+        val targetTitle = if ((entryId != null && entryId > 0) || current.title.isNotBlank()) current.title else (candidateTitle ?: cleanedOriginalTitle)
 
-            val storedAlts = (listOf(current.alternateTitle) + current.alternateTitles)
-                .flatMap { it.split("\n") }
-                .map { it.trim() }
-                .filter { it.isNotBlank() }
-                .distinct()
-            val allAlts = JikanSyncManager.resolveSyncedAlternateTitles(
-                entryTitle = targetTitle,
-                currentAlternateTitle = storedAlts.joinToString("\n").takeIf { it.isNotBlank() },
-                incomingTitle = item.title,
-                incomingAlternateTitle = item.alternateTitle
-            )
+        val storedAlts = (listOf(current.alternateTitle) + current.alternateTitles)
+            .flatMap { it.split("\n") }
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+        val allAlts = JikanSyncManager.resolveSyncedAlternateTitles(
+            entryTitle = targetTitle,
+            currentAlternateTitle = storedAlts.joinToString("\n").takeIf { it.isNotBlank() },
+            incomingTitle = item.title,
+            incomingAlternateTitle = item.alternateTitle
+        )
 
-            // Preserve original Tachiyomi ID in description so future backup reimports match seamlessly
-            val originalTachiId = current.externalId?.takeIf {
-                !it.isNullOrBlank() && (current.externalSource?.contains("TACHIYOMI", ignoreCase = true) == true || it.startsWith("/"))
-            }
-            val tachiNoteMarker = if (originalTachiId != null) "[Tachiyomi ID: $originalTachiId]" else null
-            val baseDesc = if (current.description.isBlank() && !item.synopsis.isNullOrBlank()) (item.synopsis ?: "") else current.description
-            val finalDesc = if (tachiNoteMarker != null && !baseDesc.contains(tachiNoteMarker)) {
-                if (baseDesc.isBlank()) tachiNoteMarker else "$baseDesc\n\n$tachiNoteMarker"
-            } else baseDesc
+        // Preserve original Tachiyomi ID in description so future backup reimports match seamlessly
+        val originalTachiId = current.externalId?.takeIf {
+            !it.isNullOrBlank() && (current.externalSource?.contains("TACHIYOMI", ignoreCase = true) == true || it.startsWith("/"))
+        }
+        val tachiNoteMarker = if (originalTachiId != null) "[Tachiyomi ID: $originalTachiId]" else null
+        val baseDesc = if (current.description.isBlank() && !item.synopsis.isNullOrBlank()) (item.synopsis ?: "") else current.description
+        val finalDesc = if (tachiNoteMarker != null && !baseDesc.contains(tachiNoteMarker)) {
+            if (baseDesc.isBlank()) tachiNoteMarker else "$baseDesc\n\n$tachiNoteMarker"
+        } else baseDesc
 
-            // Align media type if current is generic or incompatible
-            val targetMediaType = if (!isVideo && (item.type.equals("TV", ignoreCase = true) || item.type.equals("Movie", ignoreCase = true))) {
-                if (item.type.equals("Movie", ignoreCase = true)) MediaType.MOVIE else MediaType.ANIME
-            } else if (item.type.equals("Manhwa", ignoreCase = true)) {
-                MediaType.MANHWA
-            } else if (item.type.equals("Book", ignoreCase = true)) {
-                MediaType.BOOK
-            } else {
-                current.mediaType
-            }
+        // Align media type if current is generic or incompatible
+        val targetMediaType = if (!isVideo && (item.type.equals("TV", ignoreCase = true) || item.type.equals("Movie", ignoreCase = true))) {
+            if (item.type.equals("Movie", ignoreCase = true)) MediaType.MOVIE else MediaType.ANIME
+        } else if (item.type.equals("Manhwa", ignoreCase = true)) {
+            MediaType.MANHWA
+        } else if (item.type.equals("Book", ignoreCase = true)) {
+            MediaType.BOOK
+        } else {
+            current.mediaType
+        }
 
-            val preferredRef = item.preferredExternalRef()
-            val canonProvider = ExternalSources.canonical(item.sourceProvider)
-            val externalSrc = preferredRef?.first ?: canonProvider ?: ExternalSources.MAL
-            val scoreSrc = item.externalScoreSource?.let { ExternalSources.canonical(it) ?: it } ?: externalSrc
+        val preferredRef = item.preferredExternalRef()
+        val canonProvider = ExternalSources.canonical(item.sourceProvider)
+        val externalSrc = preferredRef?.first ?: canonProvider ?: ExternalSources.MAL
+        val scoreSrc = item.externalScoreSource?.let { ExternalSources.canonical(it) ?: it } ?: externalSrc
 
-            val resolvedExtId = preferredRef?.second ?: current.externalId
+        val resolvedExtId = preferredRef?.second ?: current.externalId
 
-            val isBookSource = targetMediaType == MediaType.BOOK ||
-                    item.type.equals("Book", ignoreCase = true) ||
-                    canonProvider == ExternalSources.GOOGLE_BOOKS ||
-                    canonProvider == ExternalSources.OPEN_LIBRARY
+        val isBookSource = targetMediaType == MediaType.BOOK ||
+                item.type.equals("Book", ignoreCase = true) ||
+                canonProvider == ExternalSources.GOOGLE_BOOKS ||
+                canonProvider == ExternalSources.OPEN_LIBRARY
 
-            val hasPages = item.totalPages != null && item.totalPages > 0
-            val hasVolumes = item.totalVolumes != null && item.totalVolumes > 0
-            val hasChapters = item.totalChapters != null && item.totalChapters > 0
+        val hasPages = item.totalPages != null && item.totalPages > 0
+        val hasVolumes = item.totalVolumes != null && item.totalVolumes > 0
+        val hasChapters = item.totalChapters != null && item.totalChapters > 0
 
-            val resolvedUnit = when {
-                hasPages -> TrackingUnit.PAGES
-                hasVolumes -> TrackingUnit.VOLUMES
-                hasChapters -> TrackingUnit.CHAPTERS
-                isBookSource -> TrackingUnit.PAGES
-                else -> current.trackingUnit
-            }
+        val resolvedUnit = when {
+            hasPages -> TrackingUnit.PAGES
+            hasVolumes -> TrackingUnit.VOLUMES
+            hasChapters -> TrackingUnit.CHAPTERS
+            isBookSource -> TrackingUnit.PAGES
+            else -> current.trackingUnit
+        }
 
-            val newTotalPages = if (hasPages) (item.totalPages ?: current.totalPages) else current.totalPages
-            val newTotalVolumes = if (!isVideo && hasVolumes) (item.totalVolumes ?: current.totalVolumes) else current.totalVolumes
-            val newTotalChapters = if (!isVideo && hasChapters) (item.totalChapters ?: current.totalChapters) else current.totalChapters
+        val newTotalPages = if (hasPages) (item.totalPages ?: current.totalPages) else current.totalPages
+        val newTotalVolumes = if (!isVideo && hasVolumes) (item.totalVolumes ?: current.totalVolumes) else current.totalVolumes
+        val newTotalChapters = if (!isVideo && hasChapters) (item.totalChapters ?: current.totalChapters) else current.totalChapters
 
-            val resolvedStartDate = item.airedStartDate ?: current.airedStartDate
-            val resolvedEndDate = item.airedEndDate
-                ?: if (isBookSource || item.isAiring == false) resolvedStartDate
-                else current.airedEndDate
+        val resolvedStartDate = item.airedStartDate ?: current.airedStartDate
+        val resolvedEndDate = item.airedEndDate
+            ?: if (isBookSource || item.isAiring == false) resolvedStartDate
+            else current.airedEndDate
 
-            val appliedTags = if (!item.tags.isNullOrBlank()) item.tags else current.tags
-            return current.copy(
-                title = targetTitle,
-                alternateTitle = allAlts.joinToString("\n").ifBlank { current.alternateTitle },
-                alternateTitles = allAlts,
-                creator = item.authors?.takeIf { it.isNotBlank() } ?: current.creator,
-                mediaType = targetMediaType,
-                coverImageUri = item.posterUrl ?: current.coverImageUri,
-                externalId = resolvedExtId,
-                externalSource = externalSrc,
-                externalScore = item.externalScore ?: current.externalScore,
-                externalScoreSource = scoreSrc,
-                description = finalDesc,
-                tags = appliedTags,
-                isAdult = JikanSyncManager.resolvedIsAdult(item.isAdult, appliedTags, targetMediaType),
-                airedStartDate = resolvedStartDate,
-                airedEndDate = resolvedEndDate,
-                isAiring = if (isBookSource) false else (item.isAiring ?: current.isAiring),
-                totalEpisodes = if (isVideo && item.totalEpisodes != null && item.totalEpisodes > 0 && current.totalEpisodes == 0) item.totalEpisodes else current.totalEpisodes,
-                episodeLengthMinutes = if (isVideo && item.durationMinutes != null && item.durationMinutes > 0 && (current.episodeLengthMinutes == null || current.episodeLengthMinutes == 0)) item.durationMinutes else current.episodeLengthMinutes,
-                durationMinutes = if (current.mediaType == MediaType.MOVIE && item.durationMinutes != null && item.durationMinutes > 0 && (current.durationMinutes == null || current.durationMinutes == 0)) item.durationMinutes else current.durationMinutes,
-                totalChapters = newTotalChapters,
-                airedChapters = if (!isVideo && item.airedChapters != null && item.airedChapters > 0 && current.airedChapters == 0) item.airedChapters else current.airedChapters,
-                totalVolumes = newTotalVolumes,
-                totalPages = newTotalPages,
-                originalLanguage = item.originalLanguage ?: current.originalLanguage,
-                trackingUnit = resolvedUnit
-            )
+        val appliedTags = if (!item.tags.isNullOrBlank()) item.tags else current.tags
+        return current.copy(
+            title = targetTitle,
+            alternateTitle = allAlts.joinToString("\n").ifBlank { current.alternateTitle },
+            alternateTitles = allAlts,
+            creator = item.authors?.takeIf { it.isNotBlank() } ?: current.creator,
+            mediaType = targetMediaType,
+            coverImageUri = item.posterUrl ?: current.coverImageUri,
+            externalId = resolvedExtId,
+            externalSource = externalSrc,
+            externalScore = item.externalScore ?: current.externalScore,
+            externalScoreSource = scoreSrc,
+            description = finalDesc,
+            tags = appliedTags,
+            isAdult = JikanSyncManager.resolvedIsAdult(item.isAdult, appliedTags, targetMediaType),
+            airedStartDate = resolvedStartDate,
+            airedEndDate = resolvedEndDate,
+            isAiring = if (isBookSource) false else (item.isAiring ?: current.isAiring),
+            totalEpisodes = if (isVideo && item.totalEpisodes != null && item.totalEpisodes > 0 && current.totalEpisodes == 0) item.totalEpisodes else current.totalEpisodes,
+            episodeLengthMinutes = if (isVideo && item.durationMinutes != null && item.durationMinutes > 0 && (current.episodeLengthMinutes == null || current.episodeLengthMinutes == 0)) item.durationMinutes else current.episodeLengthMinutes,
+            durationMinutes = if (current.mediaType == MediaType.MOVIE && item.durationMinutes != null && item.durationMinutes > 0 && (current.durationMinutes == null || current.durationMinutes == 0)) item.durationMinutes else current.durationMinutes,
+            totalChapters = newTotalChapters,
+            airedChapters = if (!isVideo && item.airedChapters != null && item.airedChapters > 0 && current.airedChapters == 0) item.airedChapters else current.airedChapters,
+            totalVolumes = newTotalVolumes,
+            totalPages = newTotalPages,
+            originalLanguage = item.originalLanguage ?: current.originalLanguage,
+            trackingUnit = resolvedUnit
+        )
     }
 
     fun applySelectedTmdbResult(item: TmdbSearchResult, context: Context? = null) {
