@@ -696,15 +696,21 @@ object SyncJobReadiness {
             after.copy(lastMetadataSyncAt = 0L, updatedAt = 0L)
     }
 
+    /** 429 as a number of its own, so "port 42920" or "1.429s" in an error is not a rate limit. */
+    private val HTTP_429 = Regex("(?<![\\w.])429(?!\\w)")
+
+    /** True if [message] names HTTP 429 as a number of its own. */
+    private fun mentionsHttp429(message: String?): Boolean = message != null && HTTP_429.containsMatchIn(message)
+
     /**
      * True if [throwable] or any cause in its chain is an HTTP 429 / rate-limit error.
      */
     fun isRateLimitError(throwable: Throwable?): Boolean {
         var cur = throwable
         while (cur != null) {
-            if (cur is RateLimitException) return true
+            if (cur is RateLimitException || cur is HostRateLimitedException) return true
             val msg = cur.message.orEmpty()
-            if (msg.contains("429") ||
+            if (mentionsHttp429(msg) ||
                 msg.contains("rate limit", ignoreCase = true) ||
                 msg.contains("quota", ignoreCase = true)
             ) {

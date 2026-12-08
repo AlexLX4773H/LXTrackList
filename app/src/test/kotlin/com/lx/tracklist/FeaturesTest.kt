@@ -1278,7 +1278,8 @@ class FeaturesTest {
         // 1. Cycle test
         assertEquals(com.lx.tracklist.ui.library.CoverImageFilterOption.HAS_COVER, com.lx.tracklist.ui.library.CoverImageFilterOption.ALL.next())
         assertEquals(com.lx.tracklist.ui.library.CoverImageFilterOption.BROKEN_COVER, com.lx.tracklist.ui.library.CoverImageFilterOption.HAS_COVER.next())
-        assertEquals(com.lx.tracklist.ui.library.CoverImageFilterOption.NO_COVER, com.lx.tracklist.ui.library.CoverImageFilterOption.BROKEN_COVER.next())
+        assertEquals(com.lx.tracklist.ui.library.CoverImageFilterOption.MAL_PLACEHOLDER, com.lx.tracklist.ui.library.CoverImageFilterOption.BROKEN_COVER.next())
+        assertEquals(com.lx.tracklist.ui.library.CoverImageFilterOption.NO_COVER, com.lx.tracklist.ui.library.CoverImageFilterOption.MAL_PLACEHOLDER.next())
         assertEquals(com.lx.tracklist.ui.library.CoverImageFilterOption.ALL, com.lx.tracklist.ui.library.CoverImageFilterOption.NO_COVER.next())
 
         // 2. HAS_COVER (Any entry with a cover URL)

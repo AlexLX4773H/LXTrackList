@@ -238,21 +238,30 @@ class LibraryFilterTest {
     }
 
     @Test
-    fun `MAL's placeholder tile is listed under Broken URL`() {
-        val placeholder = MediaEntry(
+    fun `MAL's stand-in images have their own cover option and are not listed under Broken URL`() {
+        val tile = MediaEntry(
             id = 10L,
-            title = "Placeholder Poster",
+            title = "Placeholder Tile",
             mediaType = MediaType.ANIME,
             status = MediaStatus.COMPLETED,
             coverImageUri = "https://cdn.myanimelist.net/img/sp/icon/apple-touch-icon-256.png"
         )
-        val realPoster = placeholder.copy(id = 11L, coverImageUri = "https://cdn.myanimelist.net/images/anime/8/4038l.jpg")
-        val noPoster = placeholder.copy(id = 12L, coverImageUri = null)
+        val banner = tile.copy(id = 13L, title = "Placeholder Banner", coverImageUri = "https://cdn.myanimelist.net/img/sp/icon/twitter-card.png")
+        val realPoster = tile.copy(id = 11L, coverImageUri = "https://cdn.myanimelist.net/images/anime/8/4038l.jpg")
+        val noPoster = tile.copy(id = 12L, coverImageUri = null)
+        val malformed = tile.copy(id = 14L, coverImageUri = "/data/user/0/com.lx.tracklist/files/c1.png")
+        val entries = listOf(tile, realPoster, noPoster, banner, malformed)
+
+        val placeholders = filterLibraryEntries(
+            entries,
+            LibraryFilterState(coverImageFilter = CoverImageFilterOption.MAL_PLACEHOLDER)
+        )
+        assertEquals(listOf(10L, 13L), placeholders.map { it.id })
 
         val broken = filterLibraryEntries(
-            listOf(placeholder, realPoster, noPoster),
+            entries,
             LibraryFilterState(coverImageFilter = CoverImageFilterOption.BROKEN_COVER)
         )
-        assertEquals(listOf(10L), broken.map { it.id })
+        assertEquals(listOf(14L), broken.map { it.id })
     }
 }

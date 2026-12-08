@@ -60,6 +60,7 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Explicit
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.HideImage
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Image as ImageFill
 import androidx.compose.foundation.Image
@@ -1867,6 +1868,7 @@ private fun CoverImageFilterRow(
     val accent = when (state) {
         CoverImageFilterOption.HAS_COVER -> LXPrimaryGreen
         CoverImageFilterOption.BROKEN_COVER -> LXWarningAmber
+        CoverImageFilterOption.MAL_PLACEHOLDER -> LXWarningAmber
         CoverImageFilterOption.NO_COVER -> LXWarningAmber
         CoverImageFilterOption.ALL -> LXTextSecondary
     }
@@ -1875,6 +1877,7 @@ private fun CoverImageFilterRow(
         subtitle = formatCoverImageFilterSubtitle(state),
         icon = when (state) {
             CoverImageFilterOption.BROKEN_COVER -> Icons.Default.BrokenImage
+            CoverImageFilterOption.MAL_PLACEHOLDER -> Icons.Default.HideImage
             CoverImageFilterOption.NO_COVER -> Icons.Default.Close
             else -> Icons.Default.ImageFill
         },
@@ -1882,6 +1885,7 @@ private fun CoverImageFilterRow(
         iconBackground = when (state) {
             CoverImageFilterOption.HAS_COVER -> LXPrimaryGreen.copy(alpha = 0.2f)
             CoverImageFilterOption.BROKEN_COVER -> LXErrorRed.copy(alpha = 0.2f)
+            CoverImageFilterOption.MAL_PLACEHOLDER -> amber.copy(alpha = 0.2f)
             CoverImageFilterOption.NO_COVER -> amber.copy(alpha = 0.2f)
             CoverImageFilterOption.ALL -> LXSurfaceBlack
         },
@@ -1889,6 +1893,7 @@ private fun CoverImageFilterRow(
             CoverImageFilterOption.ALL -> null
             CoverImageFilterOption.HAS_COVER -> FilterRowBadge("Has Cover", LXPrimaryGreen, Icons.Default.Check, LXBackgroundBlack, "Has Cover")
             CoverImageFilterOption.BROKEN_COVER -> FilterRowBadge("Broken URL", LXErrorRed, Icons.Default.BrokenImage, Color.White, "Broken URL")
+            CoverImageFilterOption.MAL_PLACEHOLDER -> FilterRowBadge("MAL Placeholder", amber, Icons.Default.HideImage, LXBackgroundBlack, "MAL Placeholder")
             CoverImageFilterOption.NO_COVER -> FilterRowBadge("No Cover", amber, Icons.Default.Close, Color.White, "No Cover")
         },
         onClick = onClick

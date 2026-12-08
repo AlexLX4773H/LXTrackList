@@ -46,7 +46,9 @@ private data class JikanSyncItemResult(
     val errorMessage: String? = null,
     val isRateLimit: Boolean = false,
     /** What the sync changed, for the run log. */
-    val changes: String? = null
+    val changes: String? = null,
+    /** Time spent waiting out an AniList or Jikan 429 before the entry's lookup was retried. */
+    val rateLimitWaitMs: Long = 0L
 )
 
 data class JikanSyncProgress(
@@ -71,6 +73,15 @@ object JikanSyncManager {
 
     private const val TAG = "JikanSync"
     private val gson = Gson()
+
+    /** Hosts whose 429 pause an entry's lookup waits out before it is retried. */
+    private val RATE_LIMITED_HOSTS = listOf(HostRateLimiter.ANILIST_HOST, HostRateLimiter.JIKAN_HOST)
+
+    /** Times an entry's lookup is retried after waiting out a 429. */
+    private const val MAX_RATE_LIMIT_RETRIES = 2
+
+    /** Shortest wait before such a retry, as before pauses were tracked. */
+    private const val MIN_RATE_LIMIT_RETRY_WAIT_MS = 1_500L
 
     private val _syncState = MutableStateFlow(JikanSyncProgress())
     val syncState: StateFlow<JikanSyncProgress> = _syncState.asStateFlow()
@@ -385,6 +396,12 @@ object JikanSyncManager {
                                     replaceCustomCovers = replaceCustomCovers
                                 )
                                 activeTitles.remove(entry.title)
+                                if (outcome.rateLimitWaitMs > 0L) {
+                                    runLog.note(
+                                        "${SyncJobLogs.label(entry)}: waited ${(outcome.rateLimitWaitMs + 999L) / 1000L}s " +
+                                            "for the AniList/Jikan rate limit (HTTP 429) before retrying"
+                                    )
+                                }
                                 when {
                                     !outcome.isSuccess -> runLog.entry(entry, SyncLogOutcome.FAILED, outcome.errorMessage)
                                     outcome.hasChanges -> runLog.entry(entry, SyncLogOutcome.UPDATED, outcome.changes)
@@ -425,7 +442,7 @@ object JikanSyncManager {
                                     completed++
                                     failed++
                                     lastError = err
-                                    if (err.contains("429", ignoreCase = true)) hadRateLimit = true
+                                    if (SyncJobReadiness.isRateLimitError(e)) hadRateLimit = true
                                     val pending = total - completed
                                     _syncState.update {
                                         it.copy(
@@ -618,8 +635,15 @@ object JikanSyncManager {
 
         var detailsResult: Result<JikanMediaDetails> = fetchPrimary()
 
-        if (detailsResult.isFailure && (detailsResult.exceptionOrNull() is RateLimitException || detailsResult.exceptionOrNull()?.message?.contains("429") == true)) {
-            delay(1500L)
+        // A 429 pauses AniList or Jikan for as long as the server asks (up to about a minute).
+        // Wait that out here, where the delay is cancellable, and look the entry up again.
+        var rateLimitWaitMs = 0L
+        var rateLimitRetries = 0
+        while (rateLimitRetries < MAX_RATE_LIMIT_RETRIES && SyncJobReadiness.isRateLimitError(detailsResult.exceptionOrNull())) {
+            val waitMs = HostRateLimiter.retryWaitMs(RATE_LIMITED_HOSTS, floorMs = MIN_RATE_LIMIT_RETRY_WAIT_MS)
+            delay(waitMs)
+            rateLimitWaitMs += waitMs
+            rateLimitRetries++
             detailsResult = fetchPrimary()
         }
 
@@ -739,7 +763,8 @@ object JikanSyncManager {
                 return JikanSyncItemResult(
                     hasChanges = hasChanges,
                     isSuccess = true,
-                    changes = SyncLogDiff.describe(latest, updatedEntry)
+                    changes = SyncLogDiff.describe(latest, updatedEntry),
+                    rateLimitWaitMs = rateLimitWaitMs
                 )
             }
         }
@@ -748,8 +773,14 @@ object JikanSyncManager {
         try {
             Log.e(TAG, "Failed to sync entry ${entry.title} (malId=$malId): $err", detailsResult.exceptionOrNull())
         } catch (_: RuntimeException) {}
-        val isRateLimit = detailsResult.exceptionOrNull() is RateLimitException || err.contains("429", ignoreCase = true)
-        return JikanSyncItemResult(hasChanges = false, isSuccess = false, errorMessage = err, isRateLimit = isRateLimit)
+        val isRateLimit = SyncJobReadiness.isRateLimitError(detailsResult.exceptionOrNull())
+        return JikanSyncItemResult(
+            hasChanges = false,
+            isSuccess = false,
+            errorMessage = err,
+            isRateLimit = isRateLimit,
+            rateLimitWaitMs = rateLimitWaitMs
+        )
     }
 
     /**

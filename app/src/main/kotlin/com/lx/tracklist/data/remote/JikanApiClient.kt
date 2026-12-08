@@ -21,6 +21,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.Response
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.time.LocalDate
@@ -220,6 +221,39 @@ object JikanApiClient {
     // Per-host throttling is enforced centrally by HostRateLimitInterceptor on okHttpClient/searchOkHttpClient.
     private fun throttleJikan() {}
 
+    /** Longest pause after a 429 that a call sleeps through before its one retry. */
+    private const val SHORT_RATE_LIMIT_RETRY_MS = 2_000L
+
+    /** Wait before the one retry after a 429 from a host that [HostRateLimiter] does not pause. */
+    private const val UNTRACKED_HOST_RETRY_MS = 1_000L
+
+    /**
+     * Runs [request] on [client] and retries once after HTTP 429 when the wait is short.
+     *
+     * [HostRateLimitInterceptor] pauses Jikan and AniList for as long as a 429 asks. A short
+     * pause (Jikan's usual) is slept through before the retry. A long one (AniList blocks for
+     * about a minute) returns the 429 at once: the caller reports it, and a sync job waits the
+     * pause out with a cancellable delay instead of holding this thread.
+     */
+    private fun executeWithShortRetry(client: OkHttpClient, request: Request): Response {
+        val response = client.newCall(request).execute()
+        if (response.code != 429) return response
+        val host = request.url.host
+        val waitMs = if (HostRateLimiter.pausesOn429(host)) HostRateLimiter.pausedForMs(host) else UNTRACKED_HOST_RETRY_MS
+        if (waitMs > SHORT_RATE_LIMIT_RETRY_MS) {
+            safeLogWarn("$host answered HTTP 429; not retrying during its ${waitMs}ms pause")
+            return response
+        }
+        response.close()
+        safeLogWarn("$host answered HTTP 429; retrying in ${waitMs}ms")
+        if (waitMs > 0L) {
+            try {
+                HostRateLimiter.sleepFn(waitMs)
+            } catch (_: InterruptedException) {}
+        }
+        return client.newCall(request).execute()
+    }
+
     fun JsonObject.getSafeJsonArray(key: String): JsonArray? =
         get(key)?.takeIf { it.isJsonArray }?.asJsonArray
 
@@ -408,29 +442,19 @@ object JikanApiClient {
                 .get()
                 .build()
 
-            var response = try {
-                searchOkHttpClient.newCall(request).execute()
+            val response = try {
+                executeWithShortRetry(searchOkHttpClient, request)
+            } catch (e: HostRateLimitedException) {
+                throw e
             } catch (e: java.io.IOException) {
                 Log.w(TAG, "Connection failed to Jikan ($endpoint): ${e.message}. Retrying in 1.2s...")
                 try {
                     Thread.sleep(1200)
                 } catch (_: InterruptedException) {}
                 throttleJikan()
-                searchOkHttpClient.newCall(request.newBuilder().build()).execute()
+                executeWithShortRetry(searchOkHttpClient, request)
             }
-            var code = response.code
-
-            // If rate limited (429), wait 1s and retry once
-            if (code == 429) {
-                Log.w(TAG, "Jikan request rate limited (429), waiting 1s before retry...")
-                try {
-                    Thread.sleep(1000)
-                } catch (_: InterruptedException) {}
-                response.close()
-                throttleJikan()
-                response = searchOkHttpClient.newCall(request.newBuilder().build()).execute()
-                code = response.code
-            }
+            val code = response.code
             val bodyString = response.body?.string() ?: ""
 
             safeLogDebug("Jikan HTTP $code for $endpoint")
@@ -556,19 +580,8 @@ object JikanApiClient {
             .build()
 
         return try {
-            var response = searchOkHttpClient.newCall(request).execute()
-            var code = response.code
-
-            // If rate limited (429), wait 1s and retry once
-            if (code == 429) {
-                Log.w(TAG, "Jikan request rate limited (429), waiting 1s before retry...")
-                try {
-                    Thread.sleep(1000)
-                } catch (_: InterruptedException) {}
-                response.close()
-                response = searchOkHttpClient.newCall(request.newBuilder().build()).execute()
-                code = response.code
-            }
+            val response = executeWithShortRetry(searchOkHttpClient, request)
+            val code = response.code
             val bodyString = response.body?.string() ?: ""
 
             safeLogDebug("AniList HTTP $code for $label ($type)")
@@ -864,18 +877,8 @@ object JikanApiClient {
                 .get()
                 .build()
 
-            var response = searchOkHttpClient.newCall(request).execute()
-            var code = response.code
-
-            // If rate limited (429), wait 1s and retry once
-            if (code == 429) {
-                Log.w(TAG, "Jikan search rate limited (429) for '$cleanTitle', waiting 1s before retry...")
-                try {
-                    Thread.sleep(1000)
-                } catch (_: InterruptedException) {}
-                response = searchOkHttpClient.newCall(request.newBuilder().build()).execute()
-                code = response.code
-            }
+            val response = executeWithShortRetry(searchOkHttpClient, request)
+            val code = response.code
 
             val bodyString = response.body?.string() ?: ""
 
@@ -1056,19 +1059,8 @@ object JikanApiClient {
             .build()
 
         return try {
-            var response = searchOkHttpClient.newCall(request).execute()
-            var code = response.code
-
-            // If rate limited (429), wait 1s and retry once
-            if (code == 429) {
-                Log.w(TAG, "Jikan request rate limited (429), waiting 1s before retry...")
-                try {
-                    Thread.sleep(1000)
-                } catch (_: InterruptedException) {}
-                response.close()
-                response = searchOkHttpClient.newCall(request.newBuilder().build()).execute()
-                code = response.code
-            }
+            val response = executeWithShortRetry(searchOkHttpClient, request)
+            val code = response.code
             val bodyString = response.body?.string() ?: ""
 
             Log.d(TAG, "AniList multiple search HTTP $code for '$cleanTitle' ($type, country=$country)")
@@ -1292,19 +1284,8 @@ object JikanApiClient {
             .build()
 
         return try {
-            var response = searchOkHttpClient.newCall(request).execute()
-            var code = response.code
-
-            // If rate limited (429), wait 1s and retry once
-            if (code == 429) {
-                Log.w(TAG, "Jikan request rate limited (429), waiting 1s before retry...")
-                try {
-                    Thread.sleep(1000)
-                } catch (_: InterruptedException) {}
-                response.close()
-                response = searchOkHttpClient.newCall(request.newBuilder().build()).execute()
-                code = response.code
-            }
+            val response = executeWithShortRetry(searchOkHttpClient, request)
+            val code = response.code
             val bodyString = response.body?.string() ?: ""
 
             safeLogDebug("AniList title search HTTP $code for '$searchTitle' ($type, isManhwa=$isManhwa)")
@@ -2014,19 +1995,8 @@ object JikanApiClient {
             .build()
 
         return try {
-            var response = searchOkHttpClient.newCall(request).execute()
-            var code = response.code
-
-            // If rate limited (429), wait 1s and retry once
-            if (code == 429) {
-                Log.w(TAG, "Jikan request rate limited (429), waiting 1s before retry...")
-                try {
-                    Thread.sleep(1000)
-                } catch (_: InterruptedException) {}
-                response.close()
-                response = searchOkHttpClient.newCall(request.newBuilder().build()).execute()
-                code = response.code
-            }
+            val response = executeWithShortRetry(searchOkHttpClient, request)
+            val code = response.code
             val bodyString = response.body?.string() ?: ""
 
             Log.d(TAG, "AniList relations HTTP $code for MAL ID $malId / AniList ID $aniListId ($type)")
@@ -2104,19 +2074,8 @@ object JikanApiClient {
             .build()
 
         return try {
-            var response = searchOkHttpClient.newCall(request).execute()
-            var code = response.code
-
-            // If rate limited (429), wait 1s and retry once
-            if (code == 429) {
-                Log.w(TAG, "Jikan request rate limited (429), waiting 1s before retry...")
-                try {
-                    Thread.sleep(1000)
-                } catch (_: InterruptedException) {}
-                response.close()
-                response = searchOkHttpClient.newCall(request.newBuilder().build()).execute()
-                code = response.code
-            }
+            val response = executeWithShortRetry(searchOkHttpClient, request)
+            val code = response.code
             val bodyString = response.body?.string() ?: ""
 
             Log.d(TAG, "AniList relations by title HTTP $code for '$searchTitle' ($type)")
@@ -2497,19 +2456,8 @@ object JikanApiClient {
             .build()
 
         return try {
-            var response = searchOkHttpClient.newCall(request).execute()
-            var code = response.code
-
-            // If rate limited (429), wait 1s and retry once
-            if (code == 429) {
-                Log.w(TAG, "Jikan request rate limited (429), waiting 1s before retry...")
-                try {
-                    Thread.sleep(1000)
-                } catch (_: InterruptedException) {}
-                response.close()
-                response = searchOkHttpClient.newCall(request.newBuilder().build()).execute()
-                code = response.code
-            }
+            val response = executeWithShortRetry(searchOkHttpClient, request)
+            val code = response.code
             val bodyString = response.body?.string() ?: ""
 
             Log.d(TAG, "AniList discovery HTTP $code for mode=$mode (sort=$sort, search=$search, adultMode=$adultMode, tags=+${includedTags.size}/-${excludedTags.size})")
@@ -2590,17 +2538,8 @@ object JikanApiClient {
                 .get()
                 .build()
 
-            var response = searchOkHttpClient.newCall(request).execute()
-            var code = response.code
-
-            if (code == 429) {
-                Log.w(TAG, "Jikan seasonal rate limited (429) for $cleanSeason $year, waiting 1s...")
-                try {
-                    Thread.sleep(1000)
-                } catch (_: InterruptedException) {}
-                response = searchOkHttpClient.newCall(request.newBuilder().build()).execute()
-                code = response.code
-            }
+            val response = executeWithShortRetry(searchOkHttpClient, request)
+            val code = response.code
 
             val bodyString = response.body?.string() ?: ""
 
@@ -2709,17 +2648,8 @@ object JikanApiClient {
                 .get()
                 .build()
 
-            var response = searchOkHttpClient.newCall(request).execute()
-            var code = response.code
-
-            if (code == 429) {
-                Log.w(TAG, "Jikan discovery rate limited (429), waiting 1s...")
-                try {
-                    Thread.sleep(1000)
-                } catch (_: InterruptedException) {}
-                response = searchOkHttpClient.newCall(request.newBuilder().build()).execute()
-                code = response.code
-            }
+            val response = executeWithShortRetry(searchOkHttpClient, request)
+            val code = response.code
 
             val bodyString = response.body?.string() ?: ""
 
@@ -3032,19 +2962,8 @@ object JikanApiClient {
                 .post(requestBody)
                 .build()
 
-            var response = searchOkHttpClient.newCall(request).execute()
-            var code = response.code
-
-            // If rate limited (429), wait 1s and retry once
-            if (code == 429) {
-                Log.w(TAG, "Jikan request rate limited (429), waiting 1s before retry...")
-                try {
-                    Thread.sleep(1000)
-                } catch (_: InterruptedException) {}
-                response.close()
-                response = searchOkHttpClient.newCall(request.newBuilder().build()).execute()
-                code = response.code
-            }
+            val response = executeWithShortRetry(searchOkHttpClient, request)
+            val code = response.code
             val bodyString = response.body?.string().orEmpty()
 
             if (!response.isSuccessful) {
@@ -3128,17 +3047,8 @@ object JikanApiClient {
                 .get()
                 .build()
 
-            var response = searchOkHttpClient.newCall(request).execute()
-            var code = response.code
-
-            if (code == 429) {
-                Log.w(TAG, "Jikan manga discovery rate limited (429), waiting 1s...")
-                try {
-                    Thread.sleep(1000)
-                } catch (_: InterruptedException) {}
-                response = searchOkHttpClient.newCall(request.newBuilder().build()).execute()
-                code = response.code
-            }
+            val response = executeWithShortRetry(searchOkHttpClient, request)
+            val code = response.code
 
             val bodyString = response.body?.string() ?: ""
 
