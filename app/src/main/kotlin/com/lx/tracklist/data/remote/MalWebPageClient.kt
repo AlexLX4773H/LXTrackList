@@ -1,5 +1,6 @@
 package com.lx.tracklist.data.remote
 
+import com.lx.tracklist.data.local.PlaceholderCovers
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.util.decodeHtmlEntities
 import okhttp3.OkHttpClient
@@ -59,7 +60,8 @@ internal object MalWebPageClient {
         val page = JikanMediaDetails(
             malId = malId,
             title = title,
-            posterUrl = metaContent(html, "og:image"),
+            // A guest sees MAL's site icon as the picture of an 18+ title, not its poster.
+            posterUrl = PlaceholderCovers.realPosterOrNull(metaContent(html, "og:image")),
             alternateTitle = englishTitle(html)?.takeIf { !it.equals(title, ignoreCase = true) },
             type = typeSegment(isManga),
             sourceProvider = ExternalSources.MAL,

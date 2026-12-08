@@ -25,6 +25,7 @@ import com.lx.tracklist.data.remote.JikanApiClient
 import com.lx.tracklist.data.remote.JikanSyncManager
 import com.lx.tracklist.data.remote.KitsuApiClient
 import com.lx.tracklist.data.remote.MalAnimeFacts
+import com.lx.tracklist.data.remote.MalPoster
 import com.lx.tracklist.data.remote.MalWorkKind
 import com.lx.tracklist.data.remote.MangaDexApiClient
 import com.lx.tracklist.data.remote.MusicMetadataManager
@@ -1081,8 +1082,10 @@ class DetailViewModel(
 
                     if (result.isSuccess) {
                         // AniList lags on new and adult anime; MAL's status, episodes and dates win when it does.
+                        // An 18+ title often has no poster but MAL's own picture.
                         val details = result.getOrNull()?.let { fetched ->
-                            if (cur.mediaType == MediaType.ANIME) MalAnimeFacts.enrichAnime(fetched) else fetched
+                            val enriched = if (cur.mediaType == MediaType.ANIME) MalAnimeFacts.enrichAnime(fetched) else fetched
+                            MalPoster.fillMissing(enriched, isManga)
                         }
                         if (details != null) {
                             val now = System.currentTimeMillis()

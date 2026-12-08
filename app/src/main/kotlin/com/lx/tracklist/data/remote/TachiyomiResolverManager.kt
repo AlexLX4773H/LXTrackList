@@ -9,6 +9,7 @@ import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.lx.tracklist.data.local.FailedCoverTracker
 import com.lx.tracklist.data.local.StorageHelper
+import com.lx.tracklist.data.local.SyncJobLogs
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaType
@@ -98,6 +99,7 @@ data class FailedItemReport(
 object TachiyomiResolverManager {
 
     private const val TAG = "TachiyomiResolver"
+    private const val REPORT_FILE_STEM = "ID_Resolution_Report"
     private val gson: Gson = GsonBuilder().setPrettyPrinting().create()
 
     private val _resolveState = MutableStateFlow(TachiyomiResolveProgress())
@@ -2300,21 +2302,16 @@ object TachiyomiResolverManager {
             failedItems = failedItems,
             timeStr = timeStr
         )
-        val textFileName = "ID_Resolution_Report_$fileTimeStr.txt"
-        val jsonFileName = "ID_Resolution_Report_$fileTimeStr.json"
-        val legacyTextFileName = "Tachiyomi_Resolution_Report_$fileTimeStr.txt"
+        val textFileName = "${REPORT_FILE_STEM}_$fileTimeStr.txt"
+        val jsonFileName = "${REPORT_FILE_STEM}_$fileTimeStr.json"
 
         var savedPath = ""
 
-        // Write to primary /storage/emulated/0/LXTrackList/data/
+        // With the sync job logs: /storage/emulated/0/LXTrackList/data/sync job logs/
         try {
-            val dataFolder = StorageHelper.getDataFolder()
-            val textFile = File(dataFolder, textFileName)
+            val logsFolder = StorageHelper.getSyncLogsFolder()
+            val textFile = File(logsFolder, textFileName)
             FileOutputStream(textFile).use { it.write(reportText.toByteArray(Charsets.UTF_8)) }
-
-            // Also keep legacy name so existing file references remain valid
-            val legacyFile = File(dataFolder, legacyTextFileName)
-            FileOutputStream(legacyFile).use { it.write(reportText.toByteArray(Charsets.UTF_8)) }
 
             val jsonReport = mapOf(
                 "timestamp" to timeStr,
@@ -2328,13 +2325,18 @@ object TachiyomiResolverManager {
                 "skipped" to skippedItems,
                 "failed" to failedItems
             )
-            val jsonFile = File(dataFolder, jsonFileName)
+            val jsonFile = File(logsFolder, jsonFileName)
             FileOutputStream(jsonFile).use { it.write(gson.toJson(jsonReport).toByteArray(Charsets.UTF_8)) }
 
             savedPath = textFile.absolutePath
             Log.i(TAG, "ID resolution report written to $savedPath")
+            SyncJobLogs.prune(
+                folder = logsFolder,
+                pattern = SyncJobLogs.runFilePattern(REPORT_FILE_STEM, "txt", "json"),
+                keep = SyncJobLogs.MAX_RUNS_PER_JOB
+            )
         } catch (e: Exception) {
-            Log.e(TAG, "Could not write to external data folder", e)
+            Log.e(TAG, "Could not write to the sync job logs folder", e)
         }
 
         // Always also save backup in context.filesDir/data/
@@ -2342,8 +2344,6 @@ object TachiyomiResolverManager {
             val internalDataDir = File(context.filesDir, "data").apply { if (!exists()) mkdirs() }
             val internalTextFile = File(internalDataDir, textFileName)
             FileOutputStream(internalTextFile).use { it.write(reportText.toByteArray(Charsets.UTF_8)) }
-            val internalLegacyFile = File(internalDataDir, legacyTextFileName)
-            FileOutputStream(internalLegacyFile).use { it.write(reportText.toByteArray(Charsets.UTF_8)) }
             if (savedPath.isBlank()) {
                 savedPath = internalTextFile.absolutePath
             }

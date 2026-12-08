@@ -42,6 +42,7 @@ object StorageHelper {
     internal const val MAX_AUTO_SNAPSHOTS = 5
     internal const val SNAPSHOT_FILE_PREFIX = "LX_PreImport_"
     private const val AUTO_BACKUP_FOLDER_NAME = "autobackup"
+    internal const val SYNC_LOGS_FOLDER_NAME = "sync job logs"
 
     /** `LX_PreImport_<profile name>_<stamp>[_Encrypted].json`, saved before each import. */
     private val SNAPSHOT_FILE_PATTERN = Regex("""^LX_PreImport_.+_(\d{8}_\d{6}_\d{3})(?:_Encrypted)?\.json$""")
@@ -184,6 +185,19 @@ object StorageHelper {
         return folder
     }
 
+    /** `<root>/data/sync job logs`: one log per sync job run, and the ID resolution reports. Created if missing. */
+    fun getSyncLogsFolder(): File {
+        val folder = File(getDataFolder(), SYNC_LOGS_FOLDER_NAME)
+        if (!folder.exists()) {
+            folder.mkdirs()
+        }
+        return folder
+    }
+
+    /** The sync logs folder inside [dataFolderPath], a path as [getDisplayDataFolderPath] gives it. */
+    fun formatDisplaySyncLogsFolderPath(dataFolderPath: String): String =
+        "${dataFolderPath.trimEnd('/', '\\')}/$SYNC_LOGS_FOLDER_NAME"
+
     fun getBackupFolder(): File {
         val folder = File(getBaseDir(), "backup")
         if (!folder.exists()) {
@@ -282,7 +296,7 @@ object StorageHelper {
     fun buildResolveIdsDescription(dataFolderPath: String): String {
         return "Links entries without a database ID (Anime, Manga, Manhwa, Books, Movies, TV Shows, Games) " +
             "to MyAnimeList, AniList, MangaDex, Kitsu, TMDB, Google Books, Open Library, IGDB or RAWG. " +
-            "Music isn't supported. A report is saved in your data folder ($dataFolderPath)."
+            "Music isn't supported. A report is saved with the sync job logs (${formatDisplaySyncLogsFolderPath(dataFolderPath)})."
     }
 
     fun listDataFiles(): List<StorageFileInfo> {

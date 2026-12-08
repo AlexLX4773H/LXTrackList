@@ -120,4 +120,25 @@ class MalIdResolutionOrderTest {
         assertTrue(res.isFailure)
         assertEquals("AniList id: not found; Jikan id: not found", res.exceptionOrNull()?.message)
     }
+
+    @Test
+    fun `an id hit carrying MAL's placeholder tile counts as having no poster`() {
+        val placeholderHit = Lookup("Jikan id") {
+            ran += "Jikan id"
+            Result.success(
+                JikanMediaDetails(
+                    malId = 61049L,
+                    title = "Frieren",
+                    posterUrl = "https://cdn.myanimelist.net/img/sp/icon/apple-touch-icon-256.png",
+                    sourceProvider = "Jikan id"
+                )
+            )
+        }
+        val res = resolve(
+            requestedTitle = "Frieren",
+            sameType = listOf(miss("AniList id"), placeholderHit),
+            byTitle = listOf(hit("AniList by title", "Frieren"))
+        )
+        assertEquals("AniList by title", res.source)
+    }
 }

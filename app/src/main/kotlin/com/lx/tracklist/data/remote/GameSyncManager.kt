@@ -7,6 +7,9 @@ import coil.request.CachePolicy
 import coil.request.ImageRequest
 import com.google.gson.Gson
 import com.lx.tracklist.data.local.FailedCoverTracker
+import com.lx.tracklist.data.local.SyncJobLogs
+import com.lx.tracklist.data.local.SyncLogDiff
+import com.lx.tracklist.data.local.SyncLogOutcome
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaType
@@ -263,6 +266,11 @@ object GameSyncManager {
                 lastErrorMessage = missingMsg
             )
             _lastResult.value = SyncJobReadiness.buildSyncResult(lastError = missingMsg)
+            val missingKeyResult = _lastResult.value
+            scope.launch {
+                SyncJobLogs.start(SyncJob.GAMES, SyncJobLogs.modeLabel(forceRefresh, replaceCustomCovers, targetEntryIds?.size), effectiveProfileName)
+                    .finish(missingKeyResult)
+            }
             NotificationHelper.showGameSyncComplete(
                 context = context,
                 completed = 0,
@@ -296,6 +304,11 @@ object GameSyncManager {
         syncJob = scope.launch {
             SyncForegroundService.start(context, effectiveProfileName)
             NotificationHelper.initNotificationChannels(context)
+            val runLog = SyncJobLogs.start(
+                job = SyncJob.GAMES,
+                mode = SyncJobLogs.modeLabel(forceRefresh, replaceCustomCovers, targetEntryIds?.size),
+                profileName = effectiveProfileName
+            )
             try {
                 val allEntries = repository.getAllEntriesForUserSync(effectiveProfileId)
                 val hasExplicitTargets = targetEntryIds != null
@@ -308,6 +321,10 @@ object GameSyncManager {
                     pool = gamePool,
                     hasExplicitTargets = hasExplicitTargets,
                     needsSyncPredicate = { needsSync(it, forceRefresh) }
+                )
+                runLog.note(
+                    if (targetEntryIds != null) "Eligible: ${targetEntries.size} of ${targetEntryIds.size} selected entries"
+                    else "Eligible: ${targetEntries.size} of ${gamePool.size} game entries"
                 )
                 if (targetEntries.isEmpty()) {
                     val msg = if (gamePool.isEmpty()) {
@@ -323,6 +340,7 @@ object GameSyncManager {
                         statusMessage = msg
                     )
                     _lastResult.value = SyncJobReadiness.buildSyncResult(emptyOrInfoMessage = msg)
+                    runLog.finish(_lastResult.value)
                     NotificationHelper.showGameSyncComplete(
                         context = context,
                         completed = 0,
@@ -361,6 +379,12 @@ object GameSyncManager {
                     }
 
                     val (res, hasChanges) = syncSingleEntryWithOutcome(context, entry, repository, effectiveForce, replaceCustomCovers)
+                    val synced = res.getOrNull()
+                    when {
+                        synced == null -> runLog.entry(entry, SyncLogOutcome.FAILED, res.exceptionOrNull()?.message)
+                        hasChanges -> runLog.entry(entry, SyncLogOutcome.UPDATED, SyncLogDiff.describe(entry, synced))
+                        else -> runLog.entry(entry, SyncLogOutcome.UNCHANGED)
+                    }
                     if (res.isSuccess) {
                         if (hasChanges) updated++
                     } else {
@@ -395,6 +419,7 @@ object GameSyncManager {
                     total = targetEntries.size,
                     lastError = lastError
                 )
+                runLog.finish(_lastResult.value)
                 NotificationHelper.showGameSyncComplete(
                     context = context,
                     completed = completed,
@@ -406,6 +431,7 @@ object GameSyncManager {
                     profileName = effectiveProfileName
                 )
             } catch (e: CancellationException) {
+                runLog.finish(SyncJobReadiness.buildSyncResult(isCancelled = true))
                 val snap = _syncState.value
                 _syncState.update { it.copy(isRunning = false, statusMessage = "Sync canceled") }
                 _lastResult.value = SyncJobReadiness.buildSyncResult(
@@ -438,6 +464,7 @@ object GameSyncManager {
                     message = e.message ?: "Game sync error",
                     isError = true
                 )
+                runLog.finish(_lastResult.value)
                 NotificationHelper.showGameSyncComplete(
                     context = context,
                     completed = _syncState.value.completedCount,
@@ -449,6 +476,7 @@ object GameSyncManager {
                     profileName = effectiveProfileName
                 )
             } finally {
+                runLog.finish(null)
                 SyncForegroundService.checkAndStop(context)
             }
         }

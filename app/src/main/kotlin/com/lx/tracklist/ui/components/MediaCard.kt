@@ -67,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
 import com.lx.tracklist.R
+import com.lx.tracklist.data.local.PlaceholderCovers
 import com.lx.tracklist.data.model.CustomCategory
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.RelatedMediaItem
@@ -230,7 +231,10 @@ fun MediaCard(
                                 ),
                             contentAlignment = Alignment.Center
                         ) {
-                            if (!entry.coverImageUri.isNullOrBlank()) {
+                            if (PlaceholderCovers.isPlaceholder(entry.coverImageUri)) {
+                                // MAL's stand-in tile is not the poster: show it as a broken cover.
+                                SmallLogoPlaceholder(size = 40.dp, isError = true)
+                            } else if (!entry.coverImageUri.isNullOrBlank()) {
                                 SubcomposeAsyncImage(
                                     model = entry.coverImageUri,
                                     contentDescription = entry.title,

@@ -3891,6 +3891,11 @@ private fun SyncJobsContent(
                     style = MaterialTheme.typography.bodySmall,
                     color = LXTextSecondary
                 )
+                Text(
+                    text = "Each run's log is saved in ${StorageHelper.formatDisplaySyncLogsFolderPath(dataFolderPath)}.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LXTextSecondary
+                )
             }
         }
 

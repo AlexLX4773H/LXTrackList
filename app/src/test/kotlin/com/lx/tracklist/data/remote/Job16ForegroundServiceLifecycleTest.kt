@@ -118,4 +118,30 @@ class Job16ForegroundServiceLifecycleTest {
         assertEquals(emptyList<String?>(), recordingContext.startServiceActions)
         assertNull(SyncForegroundService.serviceStartFailure.value)
     }
+
+    /**
+     * Android kills the app when a service started with startForegroundService stops before it
+     * calls startForeground. A sync with nothing to do finishes inside that window, so stop()
+     * must leave such a service to its own observer, which stops it once it is in the foreground.
+     */
+    @Test
+    fun stopLeavesAServiceThatHasNotGoneForegroundYetRunning() {
+        val starting = SyncForegroundService()
+        setServiceStatic("activeInstance", starting)
+        setServiceStatic("lastRequestedProfileName", "Main Profile")
+        try {
+            SyncForegroundService.stop(RecordingContext())
+            assertEquals("Main Profile", getServiceStatic("lastRequestedProfileName"))
+        } finally {
+            setServiceStatic("activeInstance", null)
+            setServiceStatic("lastRequestedProfileName", null)
+        }
+    }
+
+    private fun serviceStatic(name: String): Field =
+        SyncForegroundService::class.java.getDeclaredField(name).apply { isAccessible = true }
+
+    private fun setServiceStatic(name: String, value: Any?) = serviceStatic(name).set(null, value)
+
+    private fun getServiceStatic(name: String): Any? = serviceStatic(name).get(null)
 }

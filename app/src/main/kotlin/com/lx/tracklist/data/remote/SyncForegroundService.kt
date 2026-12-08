@@ -100,9 +100,15 @@ class SyncForegroundService : Service() {
         /**
          * Explicitly stops the foreground service directly when it is running, without starting
          * the service solely to stop it.
+         *
+         * A service that has not called startForeground yet is left running: Android kills the
+         * app when a service started with startForegroundService stops before that call, and a
+         * sync with nothing to do finishes inside that window. The service's own observer stops
+         * it once it is in the foreground and no sync is running.
          */
         fun stop(context: Context? = null) {
             val running = activeInstance ?: return
+            if (!running.isForegroundStarted) return
             try {
                 running.stopForegroundAndFinish()
             } catch (e: Exception) {

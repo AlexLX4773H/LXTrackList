@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-1.0.2-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-1.0.3-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -15,13 +15,14 @@
   <img src="https://img.shields.io/badge/Privacy-100%25_Local_&_Offline_First-success?style=flat-square" alt="Privacy" />
 </p>
 
-## What's new in 1.0.2
+## What's new in 1.0.3
 
-1.0.2 fixes anime that stayed on AniList's out-of-date data. New and 18+ titles were hit most often: *Mujikaku na Osananajimi to Kyoumi Honi de Yatte Mitara THE ANIMATION* (`https://myanimelist.net/anime/64530`) showed as airing with `0 / ?` episodes and no end date, while MyAnimeList lists it as finished with 3 episodes, aired Sep 25 – Oct 30, 2026.
+1.0.3 replaces MyAnimeList's placeholder poster, keeps a log of every sync job run, and fixes a crash when a sync job had nothing to do.
 
-- **MyAnimeList fills in what AniList is missing.** When AniList lists an anime with no episode count, as airing with no schedule, or as finished with no end date, Refresh Metadata and the sync jobs check MyAnimeList by the entry's MAL id. MAL's episode count, airing status, start and end dates, and broadcast time replace AniList's.
-- **Nothing else changes.** The score, poster, and title still come from AniList, and titles AniList has complete data for aren't checked at all.
-- **No login needed.** The app asks the official MyAnimeList API first, using the build's `MAL_CLIENT_ID`. Builds without one, such as public APKs, read the title's MyAnimeList page instead, at most one page a second.
+- **MyAnimeList's placeholder is no longer a poster.** For 18+ titles, MyAnimeList shows visitors who aren't logged in its blue "MyAnimeList" site icon instead of the poster, and some entries saved that tile as their cover. It now counts as a broken cover: cards and the detail screen show the app's own placeholder, Library → Advanced Filters → Cover Image → Broken URL lists those entries, and Fetch Missing or Refresh Metadata replaces the tile with the real poster, even for an entry synced moments ago. The poster comes from AniList or Kitsu, or from the official MyAnimeList API when the build has a `MAL_CLIENT_ID`.
+- **Every sync job run is logged.** Each run of Anime & Manga, Movies & TV, Books, Games, and Music writes a text file to `/LXTrackList/data/sync job logs/`: the mode and profile, one line per entry (what changed, or why it failed), and how the run ended. Each job keeps its newest 20 logs.
+- **Resolve IDs reports moved.** They're saved to the same `sync job logs` folder instead of `/LXTrackList/data/`, and the duplicate `Tachiyomi_Resolution_Report_*` copy is no longer written.
+- **No crash when there's nothing to sync.** Tapping Fetch Missing for a category with nothing to update could close the app, because the background sync service was stopped before it had finished starting. The service now waits until it has started, then stops itself.
 
 ## Overview
 
@@ -235,6 +236,8 @@ Metadata providers fill in covers, runtimes, episode counts, scores, and synopse
 - MyAnimeList through Jikan and AniList GraphQL: search and metadata for anime and manga, no key needed.
 - When an entry already has a MAL id, background and batch syncs fetch it by that id (`fetchAnimeDetailsById`, `fetchMangaDetailsById`) through Jikan API v4 and official MyAnimeList OAuth, so those titles don't fail to sync.
 - When AniList's record for an anime is out of date (no episode count, airing with no schedule, or finished with no end date), Refresh Metadata and the sync jobs check MyAnimeList by the entry's MAL id (`MalAnimeFacts`): the official MAL API with the build's `MAL_CLIENT_ID` first, then the title's MyAnimeList page. MAL's episode count, airing status, dates, and broadcast time replace AniList's; the score, poster, and title stay AniList's.
+- MyAnimeList shows visitors who aren't logged in its site icon (the blue "MyAnimeList" tile) in place of an 18+ title's poster, and Jikan and the MAL page pass that tile on. The app never saves it as a poster (`PlaceholderCovers`). An entry that already has it counts as a broken cover: cards and the detail screen show the app's placeholder instead, the Broken URL cover filter lists it, and Fetch Missing replaces it even if the entry was synced moments ago. When no source has a real poster, Refresh Metadata and the sync jobs take the title's picture from the official MAL API (`MalPoster`, with the build's `MAL_CLIENT_ID`).
+- Every sync job run (Anime & Manga, Movies & TV, Books, Games, Music) writes a text log to `/LXTrackList/data/sync job logs/`, such as `Anime_Manga_Sync_20261208_125102.txt`. It records the mode, profile, and start time, then one line per entry (updated and what changed, no change, or failed and why), then how the run ended. Each job keeps its newest 20 logs.
 - Two-way MyAnimeList sync: log in with OAuth2 (it's opt-in) and your progress, scores, and watch/read statuses sync with your MAL account in both directions.
 - `SyncForegroundService` runs the heavy batch jobs (MAL, TMDB, MangaDex, Books, Games, Music, and ID resolution) as an Android foreground service, with progress notifications and battery optimization settings.
 - TMDB (movies and TV): search, seasonal discovery, high-resolution posters, release dates, runtimes, and season and episode breakdowns.
@@ -253,7 +256,7 @@ Resolve IDs links unlinked entries, custom records, and Tachiyomi/Mihon imports 
 - It also compares against original titles (Japanese kanji/romaji, Korean Hangul) and alternate titles.
 - For games it queries IGDB and RAWG, pulls completion times, platforms, genres, ratings, and release dates, and fetches high-resolution cover art, falling back to the Steam CDN library poster.
 - Your own title is kept. Official names and synonyms go into `alternateTitle`.
-- Each run writes `.txt` and `.json` reports to `/LXTrackList/data/` listing resolved, skipped, and unmatched entries.
+- Each run writes `.txt` and `.json` reports to `/LXTrackList/data/sync job logs/` listing resolved, skipped, and unmatched entries. The newest 20 reports are kept.
 - Start it from Library multi-select (`[ 🔍 Resolve IDs ]`) or from Settings.
 
 ### Re-importing backups without duplicates
@@ -285,7 +288,7 @@ Tap the avatar in the top bar to switch profiles. Each profile keeps its own lib
   - Delete them, after a confirmation.
 - The Library and Home search boxes match titles, alternate titles, tags, album and movie series names, and every credited name (Director, Developer, Author, Artist, Studio, Publisher, Network). Home also matches subcategory names.
 - There are 10 sort options: Recently Updated, Title (A–Z / Z–A), Highest / Lowest Score, Highest / Lowest Progress, Most Rewatched / Reread / Replayed / Relistened, Most Time Watched / Read / Played / Listened, and Most Time to Watch / Read / Play / Listen. Recently Updated moves an entry only when its data changes; a refresh that returns the same data leaves it where it was. The labels follow the selected category; with no category selected they read *Most Repeated*, *Most Time Spent*, and *Most Time Remaining*.
-- Advanced Filters combine Status, Score / Rating, Tags, Game Platforms (include/exclude, for games), and Original Language (native scripts and flags) with the Extra Options toggles: release state (Airing / Publishing / Unreleased), Favorites, Repeating (Rewatching / Rereading / Replaying / Relistening), External Tracking, Valid External ID, 18+ Content (Any / Only / Exclude), and Cover Image (Has Cover / Broken URL / No Cover). The category chips above the list pick the media type or custom category.
+- Advanced Filters combine Status, Score / Rating, Tags, Game Platforms (include/exclude, for games), and Original Language (native scripts and flags) with the Extra Options toggles: release state (Airing / Publishing / Unreleased), Favorites, Repeating (Rewatching / Rereading / Replaying / Relistening), External Tracking, Valid External ID, 18+ Content (Any / Only / Exclude), and Cover Image (Has Cover / Broken URL / No Cover; MyAnimeList's placeholder tile counts as a broken URL). The category chips above the list pick the media type or custom category.
 
 ### Sync from External DB
 
@@ -337,7 +340,7 @@ You can export or import your whole collection whenever you want. The app's file
 - `input/`: put backup files here and the app finds them for a one-tap import.
 - `output/`: full database JSON exports.
 - `autobackup/`: automatic backups, one file per backed-up profile, named after the profile, e.g. `LX_AutoBackup_Main Profile_20261201_001829_P1.json`. By default the newest 7 per profile are kept, and each profile can change its folder and count. Older versions saved them to `output/autobackup/`; those files are moved here automatically.
-- `data/`: ID resolution audit reports (`ID_Resolution_Report_*.txt/json`).
+- `data/sync job logs/`: one log per sync job run (e.g. `Anime_Manga_Sync_20261208_125102.txt`) and the ID resolution audit reports (`ID_Resolution_Report_*.txt/json`). Each job keeps its newest 20.
 - `backup/`: a copy of a profile's library taken right before each import, e.g. `LX_PreImport_Main Profile_20261201_001829_081.json`. The 5 most recent are kept. These are separate from the automatic backups.
 
 #### Automatic backups
@@ -381,7 +384,7 @@ app/src/main/kotlin/com/lx/tracklist/
 ├── data/
 │   ├── exporter/          # JSON data exporter
 │   ├── importer/          # MAL XML, Tachiyomi, Jellyfin backup, CSV, and JSON parsers
-│   ├── local/             # Room Database, DAOs, TypeConverters, Cover Cache, StorageHelper
+│   ├── local/             # Room Database, DAOs, TypeConverters, Cover Cache, StorageHelper, SyncJobLogs, PlaceholderCovers
 │   ├── model/             # MediaEntry, UserProfile, CustomCategory, Enums
 │   ├── remote/            # Jikan, TMDB, MangaDex, AniList, Kitsu, Books, IGDB, RAWG, Music, MAL OAuth clients
 │   │   ├── mal/           # MyAnimeList OAuth2 token store & 2-way sync manager
@@ -398,6 +401,7 @@ app/src/main/kotlin/com/lx/tracklist/
 │   │   ├── JikanApiClient.kt       # Jikan v4 & AniList GraphQL seasonal client
 │   │   ├── KitsuApiClient.kt       # Kitsu JSON:API client & slug resolver
 │   │   ├── MalAnimeFacts.kt        # Checks out-of-date AniList anime against the MAL API or MAL page
+│   │   ├── MalPoster.kt            # Fetches an anime or manga poster from the MAL API when no source has one
 │   │   ├── MangaDexApiClient.kt
 │   │   ├── MusicBrainzApiClient.kt # MusicBrainz recording, album release & URL relationship client
 │   │   ├── MusicMetadataManager.kt # Unified Apple Music / iTunes & MusicBrainz music manager
@@ -482,7 +486,7 @@ app/src/main/kotlin/com/lx/tracklist/
    RAWG_API_KEY=your_rawg_api_key_here
    STEAMGRIDDB_API_KEY=your_steamgriddb_api_key_here
    ```
-   Every key is optional. Blank values are ignored, and if `.env` doesn't set a key, an environment variable with the same name is used instead (handy for CI). `TMDB_API_KEY` (the v3 key) is only used when `TMDB_READ_ACCESS_TOKEN` is blank, and you only need `JIKAN_BASE_URL` for a self-hosted Jikan instance. `MAL_CLIENT_ID` is used for MAL OAuth and for reading episode counts and dates from the MAL API when AniList is out of date; without it the app reads MyAnimeList pages instead. The `KEYSTORE_*` signing values below are **not** read from `.env`.
+   Every key is optional. Blank values are ignored, and if `.env` doesn't set a key, an environment variable with the same name is used instead (handy for CI). `TMDB_API_KEY` (the v3 key) is only used when `TMDB_READ_ACCESS_TOKEN` is blank, and you only need `JIKAN_BASE_URL` for a self-hosted Jikan instance. `MAL_CLIENT_ID` is used for MAL OAuth, for reading episode counts and dates from the MAL API when AniList is out of date, and for fetching a title's poster from the MAL API when no other source has one; without it the app reads MyAnimeList pages instead, which show 18+ titles without their poster. The `KEYSTORE_*` signing values below are **not** read from `.env`.
 
    Jikan, AniList, MangaDex, Kitsu, Open Library, Apple Music / iTunes, MusicBrainz, the Cover Art Archive, and Odesli all work without any API key. If you're building an APK to share publicly, leave the API secrets in `.env` empty or pass `PUBLIC_RELEASE=true` / `-PPUBLIC_RELEASE=true`, so secrets like `IGDB_CLIENT_SECRET` don't get compiled into `BuildConfig`. Users can add their own keys in Settings → External Sync Jobs → API Keys.
 

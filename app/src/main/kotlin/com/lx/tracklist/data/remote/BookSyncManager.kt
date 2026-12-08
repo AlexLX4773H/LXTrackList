@@ -8,6 +8,9 @@ import coil.request.ImageRequest
 import com.google.gson.Gson
 import com.lx.tracklist.LXApplication
 import com.lx.tracklist.data.local.FailedCoverTracker
+import com.lx.tracklist.data.local.SyncJobLogs
+import com.lx.tracklist.data.local.SyncLogDiff
+import com.lx.tracklist.data.local.SyncLogOutcome
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaType
@@ -41,7 +44,9 @@ private data class BookSyncItemResult(
     val hasChanges: Boolean,
     val isSuccess: Boolean,
     val errorMessage: String? = null,
-    val isRateLimit: Boolean = false
+    val isRateLimit: Boolean = false,
+    /** What the sync changed, for the run log. */
+    val changes: String? = null
 )
 
 data class BookSyncProgress(
@@ -145,6 +150,11 @@ object BookSyncManager {
         syncJob = scope.launch {
             SyncForegroundService.start(context, profileName)
             NotificationHelper.initNotificationChannels(context)
+            val runLog = SyncJobLogs.start(
+                job = SyncJob.BOOKS,
+                mode = SyncJobLogs.modeLabel(forceRefresh, replaceCustomCovers, targetEntryIds?.size),
+                profileName = profileName
+            )
             try {
 
             val allEntries = repository.getAllEntriesForUserSync(profileId)
@@ -169,6 +179,10 @@ object BookSyncManager {
 
             val eligible = if (targetEntryIds != null) bookEntries else bookEntries.filter { needsSync(it, forceRefresh) }
             val total = eligible.size
+            runLog.note(
+                if (targetEntryIds != null) "Eligible: $total of ${targetEntryIds.size} selected entries"
+                else "Eligible: $total of ${bookEntries.size} book entries"
+            )
 
             if (total == 0) {
                 val msg = if (targetEntryIds != null) {
@@ -205,6 +219,7 @@ object BookSyncManager {
                 }
 
                 _lastResult.value = SyncJobReadiness.buildSyncResult(emptyOrInfoMessage = msg)
+                runLog.finish(_lastResult.value)
                 NotificationHelper.showBookSyncComplete(
                     context = context,
                     completed = 0,
@@ -285,6 +300,11 @@ object BookSyncManager {
                                     forceRefresh = forceRefresh,
                                     replaceCustomCovers = replaceCustomCovers
                                 )
+                                when {
+                                    !outcome.isSuccess -> runLog.entry(entry, SyncLogOutcome.FAILED, outcome.errorMessage)
+                                    outcome.hasChanges -> runLog.entry(entry, SyncLogOutcome.UPDATED, outcome.changes)
+                                    else -> runLog.entry(entry, SyncLogOutcome.UNCHANGED)
+                                }
                                 mutex.withLock {
                                     completed++
                                     if (outcome.isSuccess) {
@@ -311,6 +331,7 @@ object BookSyncManager {
                                 throw e
                             } catch (e: Exception) {
                                 val err = e.message ?: "Unknown error"
+                                runLog.entry(entry, SyncLogOutcome.FAILED, err)
                                 mutex.withLock {
                                     completed++
                                     failed++
@@ -376,6 +397,7 @@ object BookSyncManager {
                 lastError = lastError,
                 isCancelled = isCancelled
             )
+            runLog.finish(_lastResult.value)
             if (!isCancelled || cancelNotified.compareAndSet(false, true)) {
                 NotificationHelper.showBookSyncComplete(
                     context = context,
@@ -389,6 +411,7 @@ object BookSyncManager {
                 )
             }
             } catch (e: CancellationException) {
+                runLog.finish(SyncJobReadiness.buildSyncResult(isCancelled = true))
                 val wasRunning = _syncState.value.isRunning
                 val snap = _syncState.value
                 _syncState.update {
@@ -420,6 +443,7 @@ object BookSyncManager {
                 }
                 throw e
             } finally {
+                runLog.finish(null)
                 SyncForegroundService.checkAndStop(context)
             }
         }
@@ -640,7 +664,11 @@ object BookSyncManager {
                 } catch (_: Exception) {}
             }
             repository.updateMetadataOnly(updatedEntry)
-            return BookSyncItemResult(hasChanges = hasChanges, isSuccess = true)
+            return BookSyncItemResult(
+                hasChanges = hasChanges,
+                isSuccess = true,
+                changes = SyncLogDiff.describe(latest, updatedEntry)
+            )
         }
 
         if (rateLimitFailure != null) {

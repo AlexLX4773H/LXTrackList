@@ -5,6 +5,7 @@ import androidx.room.RoomDatabase
 import androidx.room.withTransaction
 import com.lx.tracklist.data.local.CustomCategoryDao
 import com.lx.tracklist.data.local.MediaEntryDao
+import com.lx.tracklist.data.local.PlaceholderCovers
 import com.lx.tracklist.data.local.StatusCount
 import com.lx.tracklist.data.local.SubCategoryDao
 import com.lx.tracklist.data.local.UserProfileDao
@@ -1041,10 +1042,13 @@ class MediaRepository(
 
         val finalUserComments = if (!imported.userComments.isNullOrBlank()) imported.userComments else existing.userComments
 
-        // Cover: prefer web cover over local file: covers
+        // Cover: prefer a web cover over a local file: one, and any real cover over a placeholder
+        // (MAL's stand-in tile).
+        fun isWebPoster(uri: String?) = uri != null && !uri.startsWith("file:") && !PlaceholderCovers.isPlaceholder(uri)
         val finalCover = when {
-            existing.coverImageUri != null && !existing.coverImageUri.startsWith("file:") -> existing.coverImageUri
-            imported.coverImageUri != null && !imported.coverImageUri.startsWith("file:") -> imported.coverImageUri
+            isWebPoster(existing.coverImageUri) -> existing.coverImageUri
+            isWebPoster(imported.coverImageUri) -> imported.coverImageUri
+            PlaceholderCovers.isPlaceholder(imported.coverImageUri) -> existing.coverImageUri ?: imported.coverImageUri
             else -> imported.coverImageUri ?: existing.coverImageUri
         }
 

@@ -50,6 +50,11 @@ object FailedCoverTracker {
     }
 
     fun markSuccess(entryId: Long, url: String?) {
+        // MAL's stand-in tile loads fine, but it is not the entry's poster.
+        if (PlaceholderCovers.isPlaceholder(url)) {
+            markFailed(entryId, url)
+            return
+        }
         if (!url.isNullOrBlank()) {
             val clean = url.trim()
             verifiedSuccessUrls.add(clean)
@@ -157,11 +162,13 @@ object FailedCoverTracker {
         }
     }
 
+    /** A known failure, a malformed URL, or a placeholder such as MAL's stand-in tile. */
     fun isUrlBroken(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
         val clean = url.trim()
         if (knownFailedUrls.contains(clean)) return true
         if (isMalformedUrl(clean)) return true
+        if (PlaceholderCovers.isPlaceholder(clean)) return true
         return false
     }
 
@@ -185,6 +192,10 @@ object FailedCoverTracker {
         val clean = url.trim()
         if (clean.isBlank()) return true
         if (knownFailedUrls.contains(clean)) return true
+        if (PlaceholderCovers.isPlaceholder(clean)) {
+            knownFailedUrls.add(clean)
+            return true
+        }
 
         when (classifyUri(clean)) {
             CoverUriKind.INVALID -> {
@@ -264,7 +275,7 @@ object FailedCoverTracker {
                     }
                 }
                 CoverUriKind.HTTP_HTTPS -> {
-                    if (isMalformedUrl(url) || knownFailedUrls.contains(url)) {
+                    if (isUrlBroken(url)) {
                         markFailed(entry.id, url)
                         brokenIds.add(entry.id)
                     } else if (!verifiedSuccessUrls.contains(url)) {
@@ -325,7 +336,7 @@ object FailedCoverTracker {
 
         for (entry in entriesWithUrl) {
             val url = entry.coverImageUri!!.trim()
-            if (isMalformedUrl(url) || knownFailedUrls.contains(url)) {
+            if (isUrlBroken(url)) {
                 brokenImmediately.add(entry.id)
             } else if (!verifiedSuccessUrls.contains(url)) {
                 toProbe.add(entry)

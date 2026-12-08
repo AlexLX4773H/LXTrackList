@@ -5,6 +5,7 @@ import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.lx.tracklist.data.local.PlaceholderCovers
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaType
@@ -346,7 +347,7 @@ object JikanApiClient {
     /** With no [requestedTitle] there is nothing to check, so every hit counts as matching. */
     private fun rateIdHit(details: JikanMediaDetails, requestedTitle: String?): IdHitRating = when {
         requestedTitle != null && !TachiyomiResolverManager.isConfidentExactMatch(requestedTitle, details) -> IdHitRating.UNMATCHED
-        details.posterUrl.isNullOrBlank() -> IdHitRating.MATCH_NO_POSTER
+        PlaceholderCovers.realPosterOrNull(details.posterUrl) == null -> IdHitRating.MATCH_NO_POSTER
         else -> IdHitRating.MATCH_WITH_POSTER
     }
 
@@ -380,7 +381,7 @@ object JikanApiClient {
     private fun firstWithPoster(lookups: List<Lookup>, mustMatchTitle: String? = null): Result<JikanMediaDetails>? {
         for (lookup in lookups) {
             val details = lookup.run().getOrNull() ?: continue
-            if (details.posterUrl.isNullOrBlank()) continue
+            if (PlaceholderCovers.realPosterOrNull(details.posterUrl) == null) continue
             if (mustMatchTitle != null && !TachiyomiResolverManager.isConfidentExactMatch(mustMatchTitle, details)) {
                 safeLogDebug("Rejected ${lookup.source} hit '${details.title}' for '$mustMatchTitle'")
                 continue
@@ -1384,10 +1385,13 @@ object JikanApiClient {
         val webpObj = imagesObj?.getSafeJsonObject("webp")
         val jpgObj = imagesObj?.getSafeJsonObject("jpg")
 
-        val posterUrl = webpObj?.get("large_image_url")?.takeIf { !it.isJsonNull }?.asString
-            ?: jpgObj?.get("large_image_url")?.takeIf { !it.isJsonNull }?.asString
-            ?: webpObj?.get("image_url")?.takeIf { !it.isJsonNull }?.asString
-            ?: jpgObj?.get("image_url")?.takeIf { !it.isJsonNull }?.asString
+        // MAL's stand-in tile for an 18+ title is not a poster.
+        val posterUrl = PlaceholderCovers.realPosterOrNull(
+            webpObj?.get("large_image_url")?.takeIf { !it.isJsonNull }?.asString
+                ?: jpgObj?.get("large_image_url")?.takeIf { !it.isJsonNull }?.asString
+                ?: webpObj?.get("image_url")?.takeIf { !it.isJsonNull }?.asString
+                ?: jpgObj?.get("image_url")?.takeIf { !it.isJsonNull }?.asString
+        )
 
         val durationText = dataObj.get("duration")?.takeIf { !it.isJsonNull }?.asString
         val durationMinutes = parseDurationMinutes(durationText)

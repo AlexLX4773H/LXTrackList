@@ -1,6 +1,7 @@
 package com.lx.tracklist.data.remote
 
 import com.lx.tracklist.data.local.FailedCoverTracker
+import com.lx.tracklist.data.local.PlaceholderCovers
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.remote.mal.MalSyncProgress
 import java.util.Locale
@@ -151,6 +152,8 @@ object SyncJobReadiness {
         now: Long = System.currentTimeMillis()
     ): Boolean {
         if (forceRefresh) return true
+        // A placeholder (MAL's stand-in tile) is never the poster, however recent the last sync.
+        if (PlaceholderCovers.isPlaceholder(entry.coverImageUri)) return true
         val lastSyncAt = entry.lastMetadataSyncAt ?: return true
         val elapsed = now - lastSyncAt
         if (elapsed in 0L until AIRING_RESYNC_INTERVAL_MS) return false
@@ -182,7 +185,8 @@ object SyncJobReadiness {
 
     /**
      * Resolves the cover URI after metadata sync, keeping user-picked custom covers unless
-     * [forceRefresh] and [replaceCustomCovers] are both true.
+     * [forceRefresh] and [replaceCustomCovers] are both true. A placeholder never comes in, and
+     * a stored one is replaced like a broken cover.
      */
     fun resolveSyncedCoverUri(
         existingUri: String?,
@@ -191,13 +195,13 @@ object SyncJobReadiness {
         forceRefresh: Boolean = false,
         replaceCustomCovers: Boolean = false
     ): String? {
-        val incoming = incomingUri?.takeIf { it.isNotBlank() } ?: return existingUri
+        val incoming = PlaceholderCovers.realPosterOrNull(incomingUri) ?: return existingUri
         val existing = existingUri?.takeIf { it.isNotBlank() } ?: return incoming
         val isUserPicked = isUserPickedCover(existing)
         val shouldReplace = when {
             isUserPicked -> forceRefresh && replaceCustomCovers
             forceRefresh -> true
-            isCoverBroken -> true
+            isCoverBroken || PlaceholderCovers.isPlaceholder(existing) -> true
             else -> false
         }
         return if (shouldReplace && incoming != existing) incoming else existing

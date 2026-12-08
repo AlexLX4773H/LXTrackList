@@ -2,6 +2,7 @@ package com.lx.tracklist.data.remote.mal
 
 import android.content.Context
 import android.util.Log
+import com.lx.tracklist.data.local.PlaceholderCovers
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaStatus
@@ -597,7 +598,7 @@ object MalSyncManager {
             externalId = node.id.toString(),
             externalSource = ExternalSources.MAL,
             isExternallyTracked = true,
-            coverImageUri = node.mainPicture?.large ?: node.mainPicture?.medium,
+            coverImageUri = PlaceholderCovers.realPosterOrNull(node.mainPicture?.large ?: node.mainPicture?.medium),
             currentEpisodes = listStatus?.numEpisodesWatched ?: 0,
             totalEpisodes = node.numEpisodes,
             episodeLengthMinutes = avgEpMinutes,
@@ -647,7 +648,7 @@ object MalSyncManager {
             externalId = node.id.toString(),
             externalSource = ExternalSources.MAL,
             isExternallyTracked = true,
-            coverImageUri = node.mainPicture?.large ?: node.mainPicture?.medium,
+            coverImageUri = PlaceholderCovers.realPosterOrNull(node.mainPicture?.large ?: node.mainPicture?.medium),
             currentVolumes = listStatus?.numVolumesRead ?: 0,
             totalVolumes = node.numVolumes,
             currentChapters = listStatus?.numChaptersRead ?: 0,

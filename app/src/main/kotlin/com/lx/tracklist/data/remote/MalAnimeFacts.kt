@@ -1,6 +1,7 @@
 package com.lx.tracklist.data.remote
 
 import android.util.Log
+import com.lx.tracklist.data.local.PlaceholderCovers
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.remote.JikanApiClient.Lookup
 import com.lx.tracklist.data.remote.mal.MalApiClient
@@ -40,13 +41,15 @@ internal object MalAnimeFacts {
 
     /**
      * [mal]'s status, episode count, dates, type and schedule replace [base]'s where MAL has
-     * them; a finished work has aired all its episodes. Everything else stays [base]'s.
+     * them; a finished work has aired all its episodes. [mal]'s picture fills a missing poster.
+     * Everything else stays [base]'s.
      */
     fun overlay(base: JikanMediaDetails, mal: JikanMediaDetails): JikanMediaDetails {
         val isAiring = mal.isAiring ?: base.isAiring
         val totalEpisodes = mal.totalEpisodes ?: base.totalEpisodes
         val stillAiring = isAiring == true
         return base.copy(
+            posterUrl = PlaceholderCovers.realPosterOrNull(base.posterUrl) ?: PlaceholderCovers.realPosterOrNull(mal.posterUrl),
             isAiring = isAiring,
             totalEpisodes = totalEpisodes,
             airedStartDate = mal.airedStartDate ?: base.airedStartDate,

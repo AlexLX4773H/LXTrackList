@@ -154,6 +154,11 @@ data class MalAnimeFactsResponse(
     @SerializedName("average_episode_duration") val averageEpisodeDuration: Int? = null
 )
 
+/** GET /anime|manga/{id}?fields=main_picture, read by [MalApiClient.fetchMainPictureByClientId]. */
+data class MalMainPictureResponse(
+    @SerializedName("main_picture") val mainPicture: MalPicture? = null
+)
+
 data class MalMangaDetailsResponse(
     @SerializedName("id") val id: Long,
     @SerializedName("title") val title: String? = null,

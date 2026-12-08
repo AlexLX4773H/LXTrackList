@@ -26,6 +26,14 @@ class Job19ResolveIdsDescriptionTest {
         val description = StorageHelper.buildResolveIdsDescription(customDataPath)
         assertTrue(description.contains("Anime, Manga, Manhwa, Books, Movies, TV Shows, Games"))
         assertTrue(description.contains("Music isn't supported"))
-        assertTrue(description.contains(customDataPath))
+        assertTrue(description.contains("(/storage/emulated/0/Documents/MyLibrary/data/sync job logs)"))
+    }
+
+    @Test
+    fun syncLogsFolderSitsInsideTheDataFolder() {
+        assertEquals(
+            "/storage/emulated/0/LXTrackList/data/sync job logs",
+            StorageHelper.formatDisplaySyncLogsFolderPath("/storage/emulated/0/LXTrackList/data/")
+        )
     }
 }

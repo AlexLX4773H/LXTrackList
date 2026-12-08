@@ -8,6 +8,10 @@ import coil.request.ImageRequest
 import com.google.gson.Gson
 import com.lx.tracklist.LXApplication
 import com.lx.tracklist.data.local.FailedCoverTracker
+import com.lx.tracklist.data.local.PlaceholderCovers
+import com.lx.tracklist.data.local.SyncJobLogs
+import com.lx.tracklist.data.local.SyncLogDiff
+import com.lx.tracklist.data.local.SyncLogOutcome
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaType
@@ -40,7 +44,9 @@ private data class JikanSyncItemResult(
     val hasChanges: Boolean,
     val isSuccess: Boolean,
     val errorMessage: String? = null,
-    val isRateLimit: Boolean = false
+    val isRateLimit: Boolean = false,
+    /** What the sync changed, for the run log. */
+    val changes: String? = null
 )
 
 data class JikanSyncProgress(
@@ -170,7 +176,7 @@ object JikanSyncManager {
     ): Boolean {
         if (isTachiyomiSource(entry)) return false
         val isVideo = entry.mediaType == MediaType.ANIME || entry.mediaType == MediaType.MOVIE || entry.mediaType == MediaType.SHOW
-        val missingCover = entry.coverImageUri.isNullOrBlank()
+        val missingCover = PlaceholderCovers.realPosterOrNull(entry.coverImageUri) == null
         val missingDescription = entry.description.isNullOrBlank()
         val missingTotalUnit = when {
             entry.mediaType == MediaType.MOVIE -> entry.durationMinutes == null || entry.durationMinutes <= 0
@@ -227,6 +233,11 @@ object JikanSyncManager {
         syncJob = scope.launch {
             SyncForegroundService.start(context, profileName)
             NotificationHelper.initNotificationChannels(context)
+            val runLog = SyncJobLogs.start(
+                job = SyncJob.JIKAN,
+                mode = SyncJobLogs.modeLabel(forceRefresh, replaceCustomCovers, targetEntryIds?.size),
+                profileName = profileName
+            )
             try {
 
             // Find eligible entries strictly for this profile
@@ -254,6 +265,10 @@ object JikanSyncManager {
             val eligible = if (targetEntryIds != null) malEntries else malEntries.filter { needsSync(it, forceRefresh) }
 
             val total = eligible.size
+            runLog.note(
+                if (targetEntryIds != null) "Eligible: $total of ${targetEntryIds.size} selected entries"
+                else "Eligible: $total of ${malEntries.size} anime, manga and manhwa entries"
+            )
             if (total == 0) {
                 val msg = if (targetEntryIds != null) {
                     if (entriesPool.isEmpty()) {
@@ -286,6 +301,7 @@ object JikanSyncManager {
                     )
                 }
                 _lastResult.value = SyncJobReadiness.buildSyncResult(emptyOrInfoMessage = msg)
+                runLog.finish(_lastResult.value)
                 NotificationHelper.showJikanSyncComplete(
                     context = context,
                     completed = 0,
@@ -369,6 +385,11 @@ object JikanSyncManager {
                                     replaceCustomCovers = replaceCustomCovers
                                 )
                                 activeTitles.remove(entry.title)
+                                when {
+                                    !outcome.isSuccess -> runLog.entry(entry, SyncLogOutcome.FAILED, outcome.errorMessage)
+                                    outcome.hasChanges -> runLog.entry(entry, SyncLogOutcome.UPDATED, outcome.changes)
+                                    else -> runLog.entry(entry, SyncLogOutcome.UNCHANGED)
+                                }
                                 val currentFetching = activeTitles.firstOrNull() ?: entry.title
                                 mutex.withLock {
                                     completed++
@@ -399,6 +420,7 @@ object JikanSyncManager {
                                 activeTitles.remove(entry.title)
                                 val currentFetching = activeTitles.firstOrNull() ?: entry.title
                                 val err = e.message ?: "Unknown error"
+                                runLog.entry(entry, SyncLogOutcome.FAILED, err)
                                 mutex.withLock {
                                     completed++
                                     failed++
@@ -461,6 +483,7 @@ object JikanSyncManager {
                 lastError = lastError,
                 isCancelled = isCancelled
             )
+            runLog.finish(_lastResult.value)
             if (!isCancelled || cancelNotified.compareAndSet(false, true)) {
                 NotificationHelper.showJikanSyncComplete(
                     context = context,
@@ -474,6 +497,7 @@ object JikanSyncManager {
                 )
             }
             } catch (e: CancellationException) {
+                runLog.finish(SyncJobReadiness.buildSyncResult(isCancelled = true))
                 val wasRunning = _syncState.value.isRunning
                 val snap = _syncState.value
                 _syncState.update {
@@ -508,6 +532,7 @@ object JikanSyncManager {
                 }
                 throw e
             } finally {
+                runLog.finish(null)
                 SyncForegroundService.checkAndStop(context)
             }
         }
@@ -638,8 +663,10 @@ object JikanSyncManager {
 
         if (detailsResult.isSuccess) {
             // AniList lags on new and adult anime; MAL's status, episodes and dates win when it does.
+            // An 18+ title often has no poster but MAL's own picture.
             val details = detailsResult.getOrNull()?.let { fetched ->
-                if (entry.mediaType == MediaType.ANIME) MalAnimeFacts.enrichAnime(fetched) else fetched
+                val enriched = if (entry.mediaType == MediaType.ANIME) MalAnimeFacts.enrichAnime(fetched) else fetched
+                MalPoster.fillMissing(enriched, isManga)
             }
             try {
                 Log.d(TAG, "Successfully resolved entry '${entry.title}' (malId=${details?.malId}): poster=${details?.posterUrl}, duration=${details?.durationMinutes}, provider=${details?.sourceProvider}")
@@ -709,7 +736,11 @@ object JikanSyncManager {
                 }
                 val effectiveUserId = if (updatedEntry.userId == 0L) profileId else updatedEntry.userId
                 repository.updateMetadataOnly(updatedEntry.copy(userId = effectiveUserId))
-                return JikanSyncItemResult(hasChanges = hasChanges, isSuccess = true)
+                return JikanSyncItemResult(
+                    hasChanges = hasChanges,
+                    isSuccess = true,
+                    changes = SyncLogDiff.describe(latest, updatedEntry)
+                )
             }
         }
 

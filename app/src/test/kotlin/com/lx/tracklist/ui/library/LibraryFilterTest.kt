@@ -236,4 +236,23 @@ class LibraryFilterTest {
         assertEquals(InclusionFilterOption.ALL, excludeFilter.adultContentFilter.next())
         assertEquals(InclusionFilterOption.ALL, excludeFilter.resetAll().adultContentFilter)
     }
+
+    @Test
+    fun `MAL's placeholder tile is listed under Broken URL`() {
+        val placeholder = MediaEntry(
+            id = 10L,
+            title = "Placeholder Poster",
+            mediaType = MediaType.ANIME,
+            status = MediaStatus.COMPLETED,
+            coverImageUri = "https://cdn.myanimelist.net/img/sp/icon/apple-touch-icon-256.png"
+        )
+        val realPoster = placeholder.copy(id = 11L, coverImageUri = "https://cdn.myanimelist.net/images/anime/8/4038l.jpg")
+        val noPoster = placeholder.copy(id = 12L, coverImageUri = null)
+
+        val broken = filterLibraryEntries(
+            listOf(placeholder, realPoster, noPoster),
+            LibraryFilterState(coverImageFilter = CoverImageFilterOption.BROKEN_COVER)
+        )
+        assertEquals(listOf(10L), broken.map { it.id })
+    }
 }

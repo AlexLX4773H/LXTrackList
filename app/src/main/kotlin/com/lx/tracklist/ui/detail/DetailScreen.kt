@@ -141,6 +141,7 @@ import coil.compose.AsyncImage
 import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
 import com.lx.tracklist.R
+import com.lx.tracklist.data.local.PlaceholderCovers
 import com.lx.tracklist.data.model.CustomCategory
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
@@ -4296,7 +4297,10 @@ private fun relationshipColor(relationship: String): Color = when {
     else -> LXTextSecondary
 }
 
-/** Cover image with the LX logo shown while loading, on error, or when there is no cover (DEAD-04). */
+/**
+ * Cover image with the LX logo shown while loading, on error, or when there is no cover (DEAD-04).
+ * A placeholder such as MAL's stand-in tile counts as no cover.
+ */
 @Composable
 private fun DetailCoverArt(coverUri: String?, title: String) {
     @Composable
@@ -4308,7 +4312,7 @@ private fun DetailCoverArt(coverUri: String?, title: String) {
             contentScale = ContentScale.Fit
         )
     }
-    if (!coverUri.isNullOrBlank()) {
+    if (!coverUri.isNullOrBlank() && !PlaceholderCovers.isPlaceholder(coverUri)) {
         SubcomposeAsyncImage(
             model = coverUri,
             contentDescription = title,

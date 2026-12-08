@@ -8,6 +8,9 @@ import coil.request.ImageRequest
 import com.google.gson.Gson
 import com.lx.tracklist.LXApplication
 import com.lx.tracklist.data.local.FailedCoverTracker
+import com.lx.tracklist.data.local.SyncJobLogs
+import com.lx.tracklist.data.local.SyncLogDiff
+import com.lx.tracklist.data.local.SyncLogOutcome
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaType
@@ -39,7 +42,9 @@ private data class TmdbSyncItemResult(
     val hasChanges: Boolean,
     val isSuccess: Boolean,
     val errorMessage: String? = null,
-    val isRateLimit: Boolean = false
+    val isRateLimit: Boolean = false,
+    /** What the sync changed, for the run log. */
+    val changes: String? = null
 )
 
 data class TmdbSyncProgress(
@@ -143,6 +148,11 @@ object TmdbSyncManager {
             _lastResult.value = SyncJobReadiness.buildSyncResult(
                 lastError = "TMDB API credentials are missing. Add an API key in Settings → External Sync Jobs → API Keys."
             )
+            val missingKeyResult = _lastResult.value
+            scope.launch {
+                SyncJobLogs.start(SyncJob.TMDB, SyncJobLogs.modeLabel(forceRefresh, replaceCustomCovers, targetEntryIds?.size), profileName)
+                    .finish(missingKeyResult)
+            }
             NotificationHelper.showTmdbSyncComplete(
                 context = context,
                 completed = 0,
@@ -177,6 +187,11 @@ object TmdbSyncManager {
         syncJob = scope.launch {
             SyncForegroundService.start(context, profileName)
             NotificationHelper.initNotificationChannels(context)
+            val runLog = SyncJobLogs.start(
+                job = SyncJob.TMDB,
+                mode = SyncJobLogs.modeLabel(forceRefresh, replaceCustomCovers, targetEntryIds?.size),
+                profileName = profileName
+            )
             try {
 
             val allEntries = repository.getAllEntriesForUserSync(profileId)
@@ -203,6 +218,10 @@ object TmdbSyncManager {
             val eligible = if (targetEntryIds != null) tmdbEntries else tmdbEntries.filter { needsSync(it, forceRefresh) }
 
             val total = eligible.size
+            runLog.note(
+                if (targetEntryIds != null) "Eligible: $total of ${targetEntryIds.size} selected entries"
+                else "Eligible: $total of ${tmdbEntries.size} movie, TV and TMDB-linked anime entries"
+            )
             if (total == 0) {
                 val msg = if (targetEntryIds != null) {
                     if (entriesPool.isEmpty()) {
@@ -235,6 +254,7 @@ object TmdbSyncManager {
                     )
                 }
                 _lastResult.value = SyncJobReadiness.buildSyncResult(emptyOrInfoMessage = msg)
+                runLog.finish(_lastResult.value)
                 NotificationHelper.showTmdbSyncComplete(
                     context = context,
                     completed = 0,
@@ -314,6 +334,11 @@ object TmdbSyncManager {
                                     forceRefresh = forceRefresh,
                                     replaceCustomCovers = replaceCustomCovers
                                 )
+                                when {
+                                    !outcome.isSuccess -> runLog.entry(entry, SyncLogOutcome.FAILED, outcome.errorMessage)
+                                    outcome.hasChanges -> runLog.entry(entry, SyncLogOutcome.UPDATED, outcome.changes)
+                                    else -> runLog.entry(entry, SyncLogOutcome.UNCHANGED)
+                                }
                                 mutex.withLock {
                                     completed++
                                     if (outcome.isSuccess) {
@@ -340,6 +365,7 @@ object TmdbSyncManager {
                                 throw e
                             } catch (e: Exception) {
                                 val err = e.message ?: "Unknown error"
+                                runLog.entry(entry, SyncLogOutcome.FAILED, err)
                                 mutex.withLock {
                                     completed++
                                     failed++
@@ -404,6 +430,7 @@ object TmdbSyncManager {
                 lastError = lastError,
                 isCancelled = isCancelled
             )
+            runLog.finish(_lastResult.value)
             if (!isCancelled || cancelNotified.compareAndSet(false, true)) {
                 NotificationHelper.showTmdbSyncComplete(
                     context = context,
@@ -417,6 +444,7 @@ object TmdbSyncManager {
                 )
             }
             } catch (e: CancellationException) {
+                runLog.finish(SyncJobReadiness.buildSyncResult(isCancelled = true))
                 val wasRunning = _syncState.value.isRunning
                 val snap = _syncState.value
                 _syncState.update {
@@ -451,6 +479,7 @@ object TmdbSyncManager {
                 }
                 throw e
             } finally {
+                runLog.finish(null)
                 SyncForegroundService.checkAndStop(context)
             }
         }
@@ -552,7 +581,11 @@ object TmdbSyncManager {
                 }
                 val effectiveUserId = if (updatedEntry.userId == 0L) profileId else updatedEntry.userId
                 repository.updateMetadataOnly(updatedEntry.copy(userId = effectiveUserId))
-                return TmdbSyncItemResult(hasChanges = hasChanges, isSuccess = true)
+                return TmdbSyncItemResult(
+                    hasChanges = hasChanges,
+                    isSuccess = true,
+                    changes = SyncLogDiff.describe(latest, updatedEntry)
+                )
             }
         }
 

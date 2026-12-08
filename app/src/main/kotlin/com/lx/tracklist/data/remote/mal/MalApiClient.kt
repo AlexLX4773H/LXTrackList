@@ -3,6 +3,7 @@ package com.lx.tracklist.data.remote.mal
 import android.content.Context
 import android.util.Log
 import com.google.gson.Gson
+import com.lx.tracklist.data.local.PlaceholderCovers
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.remote.JikanApiClient
 import com.lx.tracklist.data.remote.JikanMediaDetails
@@ -59,6 +60,37 @@ object MalApiClient {
         }
     }
 
+    /**
+     * The poster of MAL anime or manga [malId], read with the app's [clientId] alone. MAL's API
+     * gives an 18+ title's real picture, where its page and Jikan show guests the site icon.
+     * Succeeds with null when MAL has no picture.
+     */
+    fun fetchMainPictureByClientId(
+        malId: Long,
+        isManga: Boolean,
+        clientId: String = MalAuthManager.getClientId()
+    ): Result<String?> {
+        val id = clientId.trim()
+        if (id.isEmpty()) return Result.failure(IllegalStateException("No MAL client ID in this build"))
+        val type = if (isManga) "manga" else "anime"
+        return runCatching {
+            val request = Request.Builder()
+                .url("$BASE_URL/$type/$malId?fields=main_picture")
+                .header("X-MAL-CLIENT-ID", id)
+                .get()
+                .build()
+            factsHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("MAL API HTTP ${response.code} for $type #$malId")
+                parseMainPicture(response.body?.string().orEmpty())
+            }
+        }
+    }
+
+    internal fun parseMainPicture(json: String): String? {
+        val picture = gson.fromJson(json, MalMainPictureResponse::class.java)?.mainPicture
+        return PlaceholderCovers.realPosterOrNull(picture?.large ?: picture?.medium)
+    }
+
     internal fun parseAnimeFacts(json: String, malId: Long): JikanMediaDetails {
         val node = gson.fromJson(json, MalAnimeFactsResponse::class.java)
         val resolvedId = node.id?.takeIf { it > 0 } ?: malId
@@ -79,7 +111,7 @@ object MalApiClient {
         return JikanMediaDetails(
             malId = resolvedId,
             title = node.title,
-            posterUrl = node.mainPicture?.large ?: node.mainPicture?.medium,
+            posterUrl = PlaceholderCovers.realPosterOrNull(node.mainPicture?.large ?: node.mainPicture?.medium),
             durationMinutes = node.averageEpisodeDuration?.takeIf { it > 0 }?.let { ((it + 30) / 60).coerceAtLeast(1) },
             totalEpisodes = totalEpisodes,
             airedStartDate = start,

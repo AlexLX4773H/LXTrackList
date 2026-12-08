@@ -8,6 +8,9 @@ import coil.request.ImageRequest
 import com.google.gson.Gson
 import com.lx.tracklist.LXApplication
 import com.lx.tracklist.data.local.FailedCoverTracker
+import com.lx.tracklist.data.local.SyncJobLogs
+import com.lx.tracklist.data.local.SyncLogDiff
+import com.lx.tracklist.data.local.SyncLogOutcome
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaType
@@ -331,6 +334,11 @@ object MusicSyncManager {
         syncJob = scope.launch {
             SyncForegroundService.start(context, effectiveProfileName)
             NotificationHelper.initNotificationChannels(context)
+            val runLog = SyncJobLogs.start(
+                job = SyncJob.MUSIC,
+                mode = SyncJobLogs.modeLabel(forceRefresh, replaceCustomCovers, targetEntryIds?.size),
+                profileName = effectiveProfileName
+            )
             try {
                 val allEntries = repository.getAllEntriesForUserSync(effectiveProfileId)
                 val pool = if (targetEntryIds != null) {
@@ -354,6 +362,10 @@ object MusicSyncManager {
                     hasExplicitTargets = hasExplicitTargets,
                     needsSyncPredicate = { needsSync(it, forceRefresh) }
                 )
+                runLog.note(
+                    if (targetEntryIds != null) "Eligible: ${targetEntries.size} of ${targetEntryIds.size} selected entries"
+                    else "Eligible: ${targetEntries.size} of ${musicEntries.size} music entries"
+                )
                 if (targetEntries.isEmpty()) {
                     val msg = if (musicEntries.isEmpty()) {
                         "No music entries found to sync."
@@ -368,6 +380,7 @@ object MusicSyncManager {
                         statusMessage = msg
                     )
                     _lastResult.value = SyncJobReadiness.buildSyncResult(emptyOrInfoMessage = msg)
+                    runLog.finish(_lastResult.value)
                     NotificationHelper.showMusicSyncComplete(
                         context = context,
                         completed = 0,
@@ -411,6 +424,12 @@ object MusicSyncManager {
                     }
 
                     val (res, hasChanges) = syncSingleEntryWithOutcome(context, entry, repository, effectiveForce, replaceCustomCovers)
+                    val synced = res.getOrNull()
+                    when {
+                        synced == null -> runLog.entry(entry, SyncLogOutcome.FAILED, res.exceptionOrNull()?.message)
+                        hasChanges -> runLog.entry(entry, SyncLogOutcome.UPDATED, SyncLogDiff.describe(entry, synced))
+                        else -> runLog.entry(entry, SyncLogOutcome.UNCHANGED)
+                    }
                     if (res.isSuccess) {
                         if (hasChanges) updated++
                     } else {
@@ -450,6 +469,7 @@ object MusicSyncManager {
                     lastError = lastError,
                     isCancelled = isCancelled
                 )
+                runLog.finish(_lastResult.value)
                 if (!isCancelled || cancelNotified.compareAndSet(false, true)) {
                     NotificationHelper.showMusicSyncComplete(
                         context = context,
@@ -463,6 +483,7 @@ object MusicSyncManager {
                     )
                 }
             } catch (e: CancellationException) {
+                runLog.finish(SyncJobReadiness.buildSyncResult(isCancelled = true))
                 val snap = _syncState.value
                 _syncState.update { it.copy(isRunning = false, isCompleted = true, statusMessage = "Sync canceled") }
                 _lastResult.value = SyncJobReadiness.buildSyncResult(
@@ -495,6 +516,7 @@ object MusicSyncManager {
                     message = e.message ?: "Music sync error",
                     isError = true
                 )
+                runLog.finish(_lastResult.value)
                 NotificationHelper.showMusicSyncComplete(
                     context = context,
                     completed = snap.completedCount,
@@ -506,6 +528,7 @@ object MusicSyncManager {
                     profileName = effectiveProfileName
                 )
             } finally {
+                runLog.finish(null)
                 SyncForegroundService.checkAndStop(context)
             }
         }

@@ -141,4 +141,42 @@ class FailedCoverTrackerTest {
             tempFile.delete()
         }
     }
+
+    @Test
+    fun `MAL's placeholder tile is broken without any http probe`() = runBlocking {
+        val httpRequests = CopyOnWriteArrayList<String>()
+        FailedCoverTracker.probeHttpClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                httpRequests.add("${chain.request().method} ${chain.request().url}")
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body("".toResponseBody("image/png".toMediaType()))
+                    .build()
+            }
+            .build()
+        val placeholder = "https://cdn.myanimelist.net/img/sp/icon/apple-touch-icon-256.png"
+
+        assertTrue(FailedCoverTracker.isUrlBroken(placeholder))
+        assertTrue(FailedCoverTracker.isEntryCoverBroken(entryWithCover(30L, placeholder)))
+        assertTrue(FailedCoverTracker.checkUrlBroken(placeholder))
+        assertEquals(setOf(30L), FailedCoverTracker.probeBrokenCovers(listOf(entryWithCover(30L, placeholder))))
+        assertTrue(httpRequests.isEmpty())
+    }
+
+    @Test
+    fun `a loaded placeholder stays broken`() {
+        val placeholder = "https://cdn.myanimelist.net/img/sp/icon/apple-touch-icon-256.png"
+        FailedCoverTracker.markSuccess(31L, placeholder)
+
+        assertTrue(31L in FailedCoverTracker.failedEntryIds.value)
+        assertTrue(FailedCoverTracker.isEntryCoverBroken(entryWithCover(31L, placeholder)))
+    }
+
+    @Test
+    fun `a real MAL poster is not a placeholder`() {
+        assertFalse(FailedCoverTracker.isUrlBroken("https://cdn.myanimelist.net/images/anime/1208/94745l.jpg"))
+    }
 }
