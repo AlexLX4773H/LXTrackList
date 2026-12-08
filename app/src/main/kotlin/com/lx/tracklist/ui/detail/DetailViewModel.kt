@@ -24,6 +24,7 @@ import com.lx.tracklist.data.remote.GoogleBooksApiClient
 import com.lx.tracklist.data.remote.JikanApiClient
 import com.lx.tracklist.data.remote.JikanSyncManager
 import com.lx.tracklist.data.remote.KitsuApiClient
+import com.lx.tracklist.data.remote.MalAnimeFacts
 import com.lx.tracklist.data.remote.MalWorkKind
 import com.lx.tracklist.data.remote.MangaDexApiClient
 import com.lx.tracklist.data.remote.MusicMetadataManager
@@ -1079,7 +1080,10 @@ class DetailViewModel(
                     }
 
                     if (result.isSuccess) {
-                        val details = result.getOrNull()
+                        // AniList lags on new and adult anime; MAL's status, episodes and dates win when it does.
+                        val details = result.getOrNull()?.let { fetched ->
+                            if (cur.mediaType == MediaType.ANIME) MalAnimeFacts.enrichAnime(fetched) else fetched
+                        }
                         if (details != null) {
                             val now = System.currentTimeMillis()
                             val latest = repository.getEntryByIdSync(cur.id) ?: cur

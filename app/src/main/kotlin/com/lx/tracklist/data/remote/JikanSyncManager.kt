@@ -637,7 +637,10 @@ object JikanSyncManager {
         }
 
         if (detailsResult.isSuccess) {
-            val details = detailsResult.getOrNull()
+            // AniList lags on new and adult anime; MAL's status, episodes and dates win when it does.
+            val details = detailsResult.getOrNull()?.let { fetched ->
+                if (entry.mediaType == MediaType.ANIME) MalAnimeFacts.enrichAnime(fetched) else fetched
+            }
             try {
                 Log.d(TAG, "Successfully resolved entry '${entry.title}' (malId=${details?.malId}): poster=${details?.posterUrl}, duration=${details?.durationMinutes}, provider=${details?.sourceProvider}")
             } catch (_: RuntimeException) {}

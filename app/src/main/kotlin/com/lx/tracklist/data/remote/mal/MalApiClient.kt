@@ -3,19 +3,26 @@ package com.lx.tracklist.data.remote.mal
 import android.content.Context
 import android.util.Log
 import com.google.gson.Gson
+import com.lx.tracklist.data.model.ExternalSources
+import com.lx.tracklist.data.remote.JikanApiClient
+import com.lx.tracklist.data.remote.JikanMediaDetails
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import com.lx.tracklist.data.remote.HostRateLimitInterceptor
 import okhttp3.FormBody
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import java.io.IOException
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 object MalApiClient {
 
     private const val TAG = "MalApiClient"
     private const val BASE_URL = "https://api.myanimelist.net/v2"
+    private const val ANIME_FACTS_FIELDS =
+        "num_episodes,status,start_date,end_date,media_type,nsfw,rating,broadcast,mean,average_episode_duration,main_picture"
 
     private val httpClient = com.lx.tracklist.data.remote.TmdbDnsHelper.newClientBuilder()
         .addInterceptor(HostRateLimitInterceptor())
@@ -23,7 +30,87 @@ object MalApiClient {
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
 
+    /** For requests made with the app's client ID instead of a profile's token. */
+    internal var factsHttpClient: OkHttpClient = httpClient
+
     private val gson = Gson()
+
+    /**
+     * MAL's own facts for anime [malId] (episodes, status, dates, broadcast, rating), read with
+     * the app's [clientId] alone, so no profile has to be connected to MAL. Builds without a
+     * client ID get a failure and send nothing.
+     */
+    fun fetchAnimeFactsByClientId(
+        malId: Long,
+        clientId: String = MalAuthManager.getClientId()
+    ): Result<JikanMediaDetails> {
+        val id = clientId.trim()
+        if (id.isEmpty()) return Result.failure(IllegalStateException("No MAL client ID in this build"))
+        return runCatching {
+            val request = Request.Builder()
+                .url("$BASE_URL/anime/$malId?fields=$ANIME_FACTS_FIELDS")
+                .header("X-MAL-CLIENT-ID", id)
+                .get()
+                .build()
+            factsHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("MAL API HTTP ${response.code} for anime #$malId")
+                parseAnimeFacts(response.body?.string().orEmpty(), malId)
+            }
+        }
+    }
+
+    internal fun parseAnimeFacts(json: String, malId: Long): JikanMediaDetails {
+        val node = gson.fromJson(json, MalAnimeFactsResponse::class.java)
+        val resolvedId = node.id?.takeIf { it > 0 } ?: malId
+        val type = node.mediaType?.trim()?.takeIf { it.isNotBlank() && !it.equals("unknown", ignoreCase = true) }
+            ?.let(::displayMediaType)
+        val isAiring = node.status?.equals("currently_airing", ignoreCase = true)
+        val totalEpisodes = node.numEpisodes?.takeIf { it > 0 }
+        val start = parseMalDateToMillis(node.startDate)
+        val broadcast = node.broadcast?.let(::formatBroadcast)
+        val schedule = JikanApiClient.airingSchedule(
+            isAiring = isAiring == true,
+            type = type,
+            broadcastTime = broadcast,
+            airedStartDate = start,
+            totalEpisodes = totalEpisodes
+        )
+        val score = node.mean?.takeIf { it > 0f }
+        return JikanMediaDetails(
+            malId = resolvedId,
+            title = node.title,
+            posterUrl = node.mainPicture?.large ?: node.mainPicture?.medium,
+            durationMinutes = node.averageEpisodeDuration?.takeIf { it > 0 }?.let { ((it + 30) / 60).coerceAtLeast(1) },
+            totalEpisodes = totalEpisodes,
+            airedStartDate = start,
+            airedEndDate = parseMalDateToMillis(node.endDate),
+            isAiring = isAiring,
+            externalScore = score,
+            externalScoreSource = score?.let { ExternalSources.MAL },
+            type = type,
+            sourceProvider = ExternalSources.MAL,
+            url = "https://myanimelist.net/anime/$resolvedId",
+            airedEpisodes = schedule.airedEpisodes,
+            broadcastTime = broadcast,
+            nextAiringEpoch = schedule.nextAiringEpoch,
+            isAdult = node.nsfw.equals("black", ignoreCase = true) || node.rating.equals("rx", ignoreCase = true)
+        )
+    }
+
+    /** "ova" → "OVA", "movie" → "Movie", "tv_special" → "TV Special", as Jikan spells them. */
+    private fun displayMediaType(raw: String): String =
+        raw.split('_').joinToString(" ") { part ->
+            if (part.length <= 3) part.uppercase(Locale.ROOT)
+            else part.replaceFirstChar { it.titlecase(Locale.ROOT) }
+        }
+
+    /** "Sundays at 23:00 (JST)", the form Jikan and the MAL page use. MAL broadcasts in JST. */
+    private fun formatBroadcast(broadcast: MalBroadcast): String? {
+        val day = broadcast.dayOfTheWeek?.trim()?.lowercase(Locale.ROOT)
+            ?.takeIf { it.isNotBlank() && it != "other" } ?: return null
+        val time = broadcast.startTime?.trim()?.takeIf { it.isNotBlank() } ?: return null
+        return "${day.replaceFirstChar { it.titlecase(Locale.ROOT) }}s at $time (JST)"
+    }
 
     /**
      * Executes an authenticated request with automatic 401 token refresh and retry.

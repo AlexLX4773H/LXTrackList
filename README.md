@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-1.0.1-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-1.0.2-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -15,16 +15,13 @@
   <img src="https://img.shields.io/badge/Privacy-100%25_Local_&_Offline_First-success?style=flat-square" alt="Privacy" />
 </p>
 
-## What's new in 1.0.1
+## What's new in 1.0.2
 
-1.0.1 fixes how syncing treats data you already have, and makes searching by id in Sync from External DB more reliable.
+1.0.2 fixes anime that stayed on AniList's out-of-date data. New and 18+ titles were hit most often: *Mujikaku na Osananajimi to Kyoumi Honi de Yatte Mitara THE ANIMATION* (`https://myanimelist.net/anime/64530`) showed as airing with `0 / ?` episodes and no end date, while MyAnimeList lists it as finished with 3 episodes, aired Sep 25 – Oct 30, 2026.
 
-- **18+ stays on when you set it.** A sync no longer turns off an entry's 18+ flag. The only exception is a MyAnimeList record whose title matches the entry: MAL reuses the same number for an anime and a manga, so a wrong record can set the flag, and the right one may clear it again.
-- **Alternate titles are kept.** Syncs from TMDB, books, and games now add the fetched titles to your alternate titles (up to 10) instead of replacing them.
-- **Pasted links keep their type.** In Sync from External DB, a MyAnimeList, AniList, or TMDB link keeps its anime/manga or movie/TV type, so `myanimelist.net/manga/61049` never looks up anime 61049.
-- **Numbers can be titles.** A bare number such as `86` or `1984` searches both by id and by title, with the id match listed first.
-- **Refresh and sync agree.** Refreshing an entry from its detail screen now uses the same rules as the background sync jobs and records the sync time. Shows that are still airing have no end date.
-- Score sources are named the same way for every provider.
+- **MyAnimeList fills in what AniList is missing.** When AniList lists an anime with no episode count, as airing with no schedule, or as finished with no end date, Refresh Metadata and the sync jobs check MyAnimeList by the entry's MAL id. MAL's episode count, airing status, start and end dates, and broadcast time replace AniList's.
+- **Nothing else changes.** The score, poster, and title still come from AniList, and titles AniList has complete data for aren't checked at all.
+- **No login needed.** The app asks the official MyAnimeList API first, using the build's `MAL_CLIENT_ID`. Builds without one, such as public APKs, read the title's MyAnimeList page instead, at most one page a second.
 
 ## Overview
 
@@ -237,6 +234,7 @@ Metadata providers fill in covers, runtimes, episode counts, scores, and synopse
 - The games and music sync jobs in Settings → External Sync Jobs show a status badge (`SYNCING`, `CONNECTED`, `ONLINE`), a progress bar, the current title, pending and failed counts, and a Cancel button. Both offer Fetch Missing and Re-fetch All.
 - MyAnimeList through Jikan and AniList GraphQL: search and metadata for anime and manga, no key needed.
 - When an entry already has a MAL id, background and batch syncs fetch it by that id (`fetchAnimeDetailsById`, `fetchMangaDetailsById`) through Jikan API v4 and official MyAnimeList OAuth, so those titles don't fail to sync.
+- When AniList's record for an anime is out of date (no episode count, airing with no schedule, or finished with no end date), Refresh Metadata and the sync jobs check MyAnimeList by the entry's MAL id (`MalAnimeFacts`): the official MAL API with the build's `MAL_CLIENT_ID` first, then the title's MyAnimeList page. MAL's episode count, airing status, dates, and broadcast time replace AniList's; the score, poster, and title stay AniList's.
 - Two-way MyAnimeList sync: log in with OAuth2 (it's opt-in) and your progress, scores, and watch/read statuses sync with your MAL account in both directions.
 - `SyncForegroundService` runs the heavy batch jobs (MAL, TMDB, MangaDex, Books, Games, Music, and ID resolution) as an Android foreground service, with progress notifications and battery optimization settings.
 - TMDB (movies and TV): search, seasonal discovery, high-resolution posters, release dates, runtimes, and season and episode breakdowns.
@@ -399,6 +397,7 @@ app/src/main/kotlin/com/lx/tracklist/
 │   │   ├── ITunesApiClient.kt      # Apple Music / iTunes track, chart & album search client
 │   │   ├── JikanApiClient.kt       # Jikan v4 & AniList GraphQL seasonal client
 │   │   ├── KitsuApiClient.kt       # Kitsu JSON:API client & slug resolver
+│   │   ├── MalAnimeFacts.kt        # Checks out-of-date AniList anime against the MAL API or MAL page
 │   │   ├── MangaDexApiClient.kt
 │   │   ├── MusicBrainzApiClient.kt # MusicBrainz recording, album release & URL relationship client
 │   │   ├── MusicMetadataManager.kt # Unified Apple Music / iTunes & MusicBrainz music manager
@@ -483,7 +482,7 @@ app/src/main/kotlin/com/lx/tracklist/
    RAWG_API_KEY=your_rawg_api_key_here
    STEAMGRIDDB_API_KEY=your_steamgriddb_api_key_here
    ```
-   Every key is optional. Blank values are ignored, and if `.env` doesn't set a key, an environment variable with the same name is used instead (handy for CI). `TMDB_API_KEY` (the v3 key) is only used when `TMDB_READ_ACCESS_TOKEN` is blank, and you only need `JIKAN_BASE_URL` for a self-hosted Jikan instance. The `KEYSTORE_*` signing values below are **not** read from `.env`.
+   Every key is optional. Blank values are ignored, and if `.env` doesn't set a key, an environment variable with the same name is used instead (handy for CI). `TMDB_API_KEY` (the v3 key) is only used when `TMDB_READ_ACCESS_TOKEN` is blank, and you only need `JIKAN_BASE_URL` for a self-hosted Jikan instance. `MAL_CLIENT_ID` is used for MAL OAuth and for reading episode counts and dates from the MAL API when AniList is out of date; without it the app reads MyAnimeList pages instead. The `KEYSTORE_*` signing values below are **not** read from `.env`.
 
    Jikan, AniList, MangaDex, Kitsu, Open Library, Apple Music / iTunes, MusicBrainz, the Cover Art Archive, and Odesli all work without any API key. If you're building an APK to share publicly, leave the API secrets in `.env` empty or pass `PUBLIC_RELEASE=true` / `-PPUBLIC_RELEASE=true`, so secrets like `IGDB_CLIENT_SECRET` don't get compiled into `BuildConfig`. Users can add their own keys in Settings → External Sync Jobs → API Keys.
 
@@ -521,7 +520,7 @@ There's no telemetry: no trackers, ad networks, analytics SDKs, or tracking serv
 
 The app asks for these permissions:
 
-- `INTERNET`: only for fetching metadata and cover art (Jikan, AniList, TMDB, MangaDex, Kitsu, Google Books, Open Library, IGDB, RAWG, SteamGridDB, Apple Music / iTunes, MusicBrainz, Cover Art Archive), resolving Spotify track links (Odesli), checking GitHub releases, and syncing with your MAL account if you connect it.
+- `INTERNET`: only for fetching metadata and cover art (Jikan, AniList, MyAnimeList, TMDB, MangaDex, Kitsu, Google Books, Open Library, IGDB, RAWG, SteamGridDB, Apple Music / iTunes, MusicBrainz, Cover Art Archive), resolving Spotify track links (Odesli), checking GitHub releases, and syncing with your MAL account if you connect it.
 - `POST_NOTIFICATIONS` (optional): release and airing notifications, download progress, and background sync progress on Android 13+.
 - `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_DATA_SYNC`: keeps long batch sync jobs (MAL, TMDB, MangaDex, Books, Games, Music) running in the background.
 - `MANAGE_EXTERNAL_STORAGE` (optional): direct access to the `/LXTrackList` input, output, and data folders.

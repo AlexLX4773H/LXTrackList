@@ -25,9 +25,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
 import java.util.Locale
-import java.util.TimeZone
 
 data class MalSyncProgress(
     val isRunning: Boolean = false,
@@ -688,22 +686,6 @@ object MalSyncManager {
                 person.lastName?.trim()?.takeIf { it.isNotBlank() }
             ).joinToString(" ").trim().takeIf { it.isNotBlank() }
         }.distinct().joinToString(", ").takeIf { it.isNotBlank() }
-    }
-
-    private fun parseMalDateToMillis(dateStr: String?): Long? {
-        if (dateStr.isNullOrBlank()) return null
-        val trimmed = dateStr.trim()
-        val patterns = listOf("yyyy-MM-dd", "yyyy-MM", "yyyy")
-        for (pattern in patterns) {
-            try {
-                val sdf = SimpleDateFormat(pattern, Locale.US).apply {
-                    timeZone = TimeZone.getTimeZone("UTC")
-                }
-                val date = sdf.parse(trimmed)
-                if (date != null) return date.time
-            } catch (_: Exception) {}
-        }
-        return null
     }
 }
 

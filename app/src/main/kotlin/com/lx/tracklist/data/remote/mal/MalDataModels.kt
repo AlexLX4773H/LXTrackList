@@ -132,6 +132,28 @@ data class MalAnimeDetailsResponse(
     @SerializedName("my_list_status") val myListStatus: MalAnimeListStatus? = null
 )
 
+data class MalBroadcast(
+    @SerializedName("day_of_the_week") val dayOfTheWeek: String? = null,
+    @SerializedName("start_time") val startTime: String? = null
+)
+
+/** GET /anime/{id} with the fields [MalApiClient.fetchAnimeFactsByClientId] asks for. */
+data class MalAnimeFactsResponse(
+    @SerializedName("id") val id: Long? = null,
+    @SerializedName("title") val title: String? = null,
+    @SerializedName("main_picture") val mainPicture: MalPicture? = null,
+    @SerializedName("num_episodes") val numEpisodes: Int? = null,
+    @SerializedName("status") val status: String? = null,
+    @SerializedName("start_date") val startDate: String? = null,
+    @SerializedName("end_date") val endDate: String? = null,
+    @SerializedName("media_type") val mediaType: String? = null,
+    @SerializedName("nsfw") val nsfw: String? = null,
+    @SerializedName("rating") val rating: String? = null,
+    @SerializedName("broadcast") val broadcast: MalBroadcast? = null,
+    @SerializedName("mean") val mean: Float? = null,
+    @SerializedName("average_episode_duration") val averageEpisodeDuration: Int? = null
+)
+
 data class MalMangaDetailsResponse(
     @SerializedName("id") val id: Long,
     @SerializedName("title") val title: String? = null,

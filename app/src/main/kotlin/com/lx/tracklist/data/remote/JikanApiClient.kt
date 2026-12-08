@@ -1332,6 +1332,34 @@ object JikanApiClient {
 
     private val NON_WEEKLY_ANIME_FORMATS = setOf("OVA", "MOVIE", "SPECIAL", "MUSIC", "PV", "CM")
 
+    /** When an airing anime next airs, and how many of its episodes are out. */
+    internal data class AiringSchedule(val nextAiringEpoch: Long?, val airedEpisodes: Int?)
+
+    /**
+     * The schedule of an anime that [isAiring] per MAL's data: the next airing time comes from
+     * [broadcastTime]; the aired count is a weekly projection, which OVAs, movies and the like
+     * (and ONAs with no broadcast) do not follow.
+     */
+    internal fun airingSchedule(
+        isAiring: Boolean,
+        type: String?,
+        broadcastTime: String?,
+        airedStartDate: Long?,
+        totalEpisodes: Int?
+    ): AiringSchedule {
+        if (!isAiring) return AiringSchedule(nextAiringEpoch = null, airedEpisodes = null)
+        val upperType = type?.trim()?.uppercase(Locale.ROOT)
+        val hasBroadcastSchedule = !broadcastTime.isNullOrBlank()
+        val isNonWeeklyFormat = upperType in NON_WEEKLY_ANIME_FORMATS ||
+            (upperType == "ONA" && !hasBroadcastSchedule)
+        return AiringSchedule(
+            nextAiringEpoch = if (hasBroadcastSchedule) calculateNextAiringEpochFromBroadcast(broadcastTime) else null,
+            airedEpisodes = if (!isNonWeeklyFormat) {
+                calculateAiredEpisodes(airedStartDate, totalEpisodes, hasSchedule = hasBroadcastSchedule)
+            } else null
+        )
+    }
+
     fun calculateNextAiringEpochFromBroadcast(broadcastStr: String?, startDate: Long? = null): Long? {
         if (broadcastStr.isNullOrBlank()) return null
         return MediaEntry.parseBroadcastToNextEpoch(broadcastStr, System.currentTimeMillis())
@@ -1453,18 +1481,15 @@ object JikanApiClient {
                 mediaTypeStr?.equals("special", ignoreCase = true) == true ||
                 (totalEpisodes != null && totalEpisodes > 0)
 
-        val upperType = mediaTypeStr?.trim()?.uppercase(Locale.ROOT)
-        val hasBroadcastSchedule = !broadcastTime.isNullOrBlank()
-        val isNonWeeklyFormat = upperType in NON_WEEKLY_ANIME_FORMATS ||
-            (upperType == "ONA" && !hasBroadcastSchedule)
-
-        val nextAiringEpoch = if (isAiring && isAnimeMedia && hasBroadcastSchedule) {
-            calculateNextAiringEpochFromBroadcast(broadcastTime)
-        } else null
-
-        val airedEpisodes = if (isAiring && isAnimeMedia && !isNonWeeklyFormat) {
-            calculateAiredEpisodes(airedStartDate, totalEpisodes, hasSchedule = hasBroadcastSchedule)
-        } else null
+        val schedule = airingSchedule(
+            isAiring = isAiring && isAnimeMedia,
+            type = mediaTypeStr,
+            broadcastTime = broadcastTime,
+            airedStartDate = airedStartDate,
+            totalEpisodes = totalEpisodes
+        )
+        val nextAiringEpoch = schedule.nextAiringEpoch
+        val airedEpisodes = schedule.airedEpisodes
 
         val ratingStr = dataObj.get("rating")?.takeIf { !it.isJsonNull }?.asString
         val isAdult = ratingStr?.contains("Rx", ignoreCase = true) == true || tagList.any { it.equals("Hentai", ignoreCase = true) }

@@ -18,7 +18,8 @@ import java.util.concurrent.ConcurrentHashMap
  * - AniList (`graphql.anilist.co`): 350 ms
  * - Open Library (`openlibrary.org`): 300 ms
  * - IGDB (`api.igdb.com`), RAWG (`api.rawg.io`): 260-270 ms
- * - TMDB, Google Books, MangaDex, Kitsu, Apple Music, MAL, SteamGridDB: 250-300 ms
+ * - TMDB, Google Books, MangaDex, Kitsu, Apple Music, MAL API, SteamGridDB: 250-300 ms
+ * - MAL web pages (`myanimelist.net`): 1000 ms
  */
 object HostRateLimiter {
 
@@ -34,6 +35,8 @@ object HostRateLimiter {
     const val MIN_MANGADEX_INTERVAL_MS = 250L
     const val MIN_KITSU_INTERVAL_MS = 250L
     const val MIN_MAL_INTERVAL_MS = 250L
+    /** MAL's web pages, read when AniList is stale; a page is far heavier than an API call. */
+    const val MIN_MAL_PAGE_INTERVAL_MS = 1000L
     const val MIN_STEAMGRID_INTERVAL_MS = 250L
 
     private val HOST_INTERVALS_MS: Map<String, Long> = mapOf(
@@ -50,6 +53,7 @@ object HostRateLimiter {
         "api.mangadex.org" to MIN_MANGADEX_INTERVAL_MS,
         "kitsu.app" to MIN_KITSU_INTERVAL_MS,
         "api.myanimelist.net" to MIN_MAL_INTERVAL_MS,
+        "myanimelist.net" to MIN_MAL_PAGE_INTERVAL_MS,
         "www.steamgriddb.com" to MIN_STEAMGRID_INTERVAL_MS
     )
 
