@@ -59,7 +59,7 @@ class SyncJobLogsTest {
         val log = start(temp.root)
         log.note("Eligible: 3 of 364 anime, manga and manhwa entries")
         now += 1_000
-        log.entry(anime(1, null), SyncLogOutcome.UPDATED, "cover (MAL placeholder replaced), synopsis")
+        log.entry(anime(1, null), SyncLogOutcome.UPDATED, "cover (placeholder replaced), synopsis")
         log.entry(anime(2, null), SyncLogOutcome.UNCHANGED)
         log.entry("Untitled\nline", SyncLogOutcome.FAILED, "HTTP 429")
         now += 127_000
@@ -72,7 +72,7 @@ class SyncJobLogsTest {
         assertEquals("Started:  2026-12-08 12:51:02", lines[3])
         assertEquals("App:      1.0.2 (1002)", lines[4])
         assertEquals("12:51:02  Eligible: 3 of 364 anime, manga and manhwa entries", lines[6])
-        assertEquals("12:51:03  UPDATED    Entry 1 [MAL #1] · cover (MAL placeholder replaced), synopsis", lines[7])
+        assertEquals("12:51:03  UPDATED    Entry 1 [MAL #1] · cover (placeholder replaced), synopsis", lines[7])
         assertEquals("12:51:03  NO CHANGE  Entry 2 [MAL #2]", lines[8])
         assertEquals("12:51:03  FAILED     Untitled line · HTTP 429", lines[9])
         assertEquals("Ended:    2026-12-08 12:53:10 (2m 8s)", lines[11])
@@ -181,7 +181,7 @@ class SyncJobLogsTest {
         val after = before.copy(coverImageUri = "https://cdn.myanimelist.net/images/anime/8/4038l.jpg", totalEpisodes = 12, description = "New")
 
         assertEquals(
-            listOf("cover (MAL placeholder replaced)", "synopsis", "episodes 0 → 12"),
+            listOf("cover (placeholder replaced)", "synopsis", "episodes 0 → 12"),
             SyncLogDiff.changedFields(before, after)
         )
         assertEquals("cover added", SyncLogDiff.changedFields(anime(1, null), anime(1, "https://x/p.jpg")).single())

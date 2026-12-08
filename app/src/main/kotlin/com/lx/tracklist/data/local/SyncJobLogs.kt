@@ -285,7 +285,7 @@ object SyncLogDiff {
     }
 
     private fun coverChange(before: String?, after: String?): String = when {
-        PlaceholderCovers.isPlaceholder(before) -> "cover (MAL placeholder replaced)"
+        PlaceholderCovers.isPlaceholder(before) -> "cover (placeholder replaced)"
         before.isNullOrBlank() -> "cover added"
         after.isNullOrBlank() -> "cover removed"
         else -> "cover"

@@ -666,7 +666,6 @@ fun UserSwitcherSheet(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 allUsers.forEach { user ->
                     val isActive = user.id == activeUser.id
-                    val avatarColor = parseHexColor(user.avatarColorHex)
 
                     Row(
                         modifier = Modifier
@@ -694,32 +693,7 @@ fun UserSwitcherSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(CircleShape)
-                                    .background(avatarColor)
-                                    .border(1.5.dp, avatarColor, CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (!user.avatarImageUri.isNullOrBlank()) {
-                                    AsyncImage(
-                                        model = user.avatarImageUri,
-                                        contentDescription = user.name,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .clip(CircleShape)
-                                            .border(1.5.dp, avatarColor, CircleShape)
-                                    )
-                                } else {
-                                    Text(
-                                        text = user.name.take(1).uppercase(),
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = com.lx.tracklist.ui.theme.contrastTextOn(avatarColor)
-                                    )
-                                }
-                            }
+                            ProfileAvatar(user = user, size = 40.dp)
 
                             Spacer(modifier = Modifier.width(12.dp))
 

@@ -16,6 +16,8 @@ data class UserProfile(
     val defaultCustomCategory: String? = null,
     val defaultSubCategory: String? = null,
     val defaultStatus: MediaStatus? = null,
-    val passKey: String? = null
+    val passKey: String? = null,
+    /** Position in the profile list (Switch Profile sheet), lowest first. Set in Settings â†’ Profile Order. */
+    val sortOrder: Int = 0
 )
 

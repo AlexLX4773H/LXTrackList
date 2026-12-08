@@ -72,9 +72,9 @@ class Wrd11FilterActionsAndCountsTest {
         assertEquals("18+ Content: Exclude", formatTriStateFilterSubtitle("18+ Content", InclusionFilterOption.EXCLUDE))
 
         assertEquals("Showing only entries with a cover image", formatCoverImageFilterSubtitle(CoverImageFilterOption.HAS_COVER))
-        assertEquals("Tap: Has cover → Broken URL → MAL placeholder → No cover → Any", formatCoverImageFilterSubtitle(CoverImageFilterOption.ALL))
+        assertEquals("Tap: Has cover → Broken URL → Placeholder → No cover → Any", formatCoverImageFilterSubtitle(CoverImageFilterOption.ALL))
         assertEquals("Showing only entries with broken cover URLs", formatCoverImageFilterSubtitle(CoverImageFilterOption.BROKEN_COVER))
-        assertEquals("Showing only entries with MyAnimeList's placeholder image", formatCoverImageFilterSubtitle(CoverImageFilterOption.MAL_PLACEHOLDER))
+        assertEquals("Showing only entries with a placeholder image instead of a cover", formatCoverImageFilterSubtitle(CoverImageFilterOption.PLACEHOLDER))
         assertEquals("Showing only entries without a cover image", formatCoverImageFilterSubtitle(CoverImageFilterOption.NO_COVER))
     }
 }

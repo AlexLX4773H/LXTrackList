@@ -8,6 +8,7 @@ import coil.request.ImageRequest
 import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.lx.tracklist.data.local.FailedCoverTracker
+import com.lx.tracklist.data.local.PlaceholderCovers
 import com.lx.tracklist.data.local.StorageHelper
 import com.lx.tracklist.data.local.SyncJobLogs
 import com.lx.tracklist.data.model.ExternalSources
@@ -1222,7 +1223,8 @@ object TachiyomiResolverManager {
             val needsPoster = entry.coverImageUri.isNullOrBlank() ||
                     entry.coverImageUri.startsWith("file:") ||
                     isCoverBroken
-            val finalCover = if (needsPoster && !book.coverUrl.isNullOrBlank()) book.coverUrl else entry.coverImageUri
+            val incomingCover = PlaceholderCovers.realPosterOrNull(book.coverUrl)
+            val finalCover = if (needsPoster && incomingCover != null) incomingCover else entry.coverImageUri
             val coverUpdated = finalCover != entry.coverImageUri
 
             if (coverUpdated && !book.coverUrl.isNullOrBlank()) {
@@ -1427,7 +1429,8 @@ object TachiyomiResolverManager {
                 else -> null
             }
 
-            val finalCover = if (needsPoster && !bestPoster.isNullOrBlank()) bestPoster else entry.coverImageUri
+            val incomingCover = PlaceholderCovers.realPosterOrNull(bestPoster)
+            val finalCover = if (needsPoster && incomingCover != null) incomingCover else entry.coverImageUri
             val coverUpdated = finalCover != entry.coverImageUri
 
             if (coverUpdated && !finalCover.isNullOrBlank()) {
@@ -1569,7 +1572,8 @@ object TachiyomiResolverManager {
         val needsPoster = entry.coverImageUri.isNullOrBlank() ||
                 entry.coverImageUri.startsWith("file:") ||
                 isCoverBroken
-        val finalCover = if (needsPoster && !matchDetails.posterUrl.isNullOrBlank()) matchDetails.posterUrl else entry.coverImageUri
+        val incomingCover = PlaceholderCovers.realPosterOrNull(matchDetails.posterUrl)
+        val finalCover = if (needsPoster && incomingCover != null) incomingCover else entry.coverImageUri
         val coverUpdated = finalCover != entry.coverImageUri
 
         if (coverUpdated && !matchDetails.posterUrl.isNullOrBlank()) {
@@ -1870,7 +1874,8 @@ object TachiyomiResolverManager {
         val needsPoster = entry.coverImageUri.isNullOrBlank() ||
                 entry.coverImageUri.startsWith("file:") ||
                 isCoverBroken
-        val finalCover = if (needsPoster && !matchDetails.posterUrl.isNullOrBlank()) matchDetails.posterUrl else entry.coverImageUri
+        val incomingCover = PlaceholderCovers.realPosterOrNull(matchDetails.posterUrl)
+        val finalCover = if (needsPoster && incomingCover != null) incomingCover else entry.coverImageUri
         val coverUpdated = finalCover != entry.coverImageUri
 
         if (coverUpdated && !matchDetails.posterUrl.isNullOrBlank()) {
@@ -2104,7 +2109,8 @@ object TachiyomiResolverManager {
         val needsPoster = entry.coverImageUri.isNullOrBlank() ||
                 entry.coverImageUri.startsWith("file:") ||
                 isCoverBroken
-        val finalCover = if (needsPoster && !matchDetails.posterUrl.isNullOrBlank()) matchDetails.posterUrl else entry.coverImageUri
+        val incomingCover = PlaceholderCovers.realPosterOrNull(matchDetails.posterUrl)
+        val finalCover = if (needsPoster && incomingCover != null) incomingCover else entry.coverImageUri
         val coverUpdated = finalCover != entry.coverImageUri
 
         if (coverUpdated && !matchDetails.posterUrl.isNullOrBlank()) {

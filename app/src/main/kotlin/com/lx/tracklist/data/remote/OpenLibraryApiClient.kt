@@ -2,7 +2,9 @@ package com.lx.tracklist.data.remote
 
 import android.util.Log
 import com.google.gson.Gson
+import com.google.gson.JsonArray
 import com.google.gson.JsonObject
+import com.lx.tracklist.data.local.PlaceholderCovers
 import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.data.model.RelatedMediaItem
 import com.lx.tracklist.ui.search.OriginalLanguageRegistry
@@ -19,6 +21,20 @@ object OpenLibraryApiClient {
     private const val COVERS_CDN_URL = "https://covers.openlibrary.org/b"
     private val USER_AGENT: String get() = TmdbDnsHelper.USER_AGENT
     private val gson = Gson()
+
+    /** Cover URL for an Open Library cover id. Ids of 0 or below (`-1`) mean the edition has no cover. */
+    internal fun coverUrlForId(coverId: Long?): String? =
+        coverId?.takeIf { it > 0 }?.let { "$COVERS_CDN_URL/id/$it-L.jpg" }
+
+    /**
+     * Cover URL for an ISBN. Without `default=false` Open Library answers a missing cover with a
+     * blank image that looks like a real cover; with it, a missing cover is a 404 (Broken URL).
+     */
+    internal fun coverUrlForIsbn(isbn: String): String = "$COVERS_CDN_URL/isbn/$isbn-L.jpg?default=false"
+
+    /** The first real cover id in an Open Library `covers` array, skipping `-1` "no cover" ids. */
+    internal fun firstCoverId(covers: JsonArray?): Long? =
+        covers?.firstOrNull { !it.isJsonNull && it.isJsonPrimitive && it.asLong > 0 }?.asLong
 
     private val okHttpClient = TmdbDnsHelper.newClientBuilder()
         .addInterceptor(HostRateLimitInterceptor())
@@ -216,8 +232,7 @@ object OpenLibraryApiClient {
             val isbn10 = obj.getAsJsonArray("isbn_10")?.firstOrNull()?.asString
             val isbn13 = obj.getAsJsonArray("isbn_13")?.firstOrNull()?.asString ?: clean
 
-            val coverId = obj.getAsJsonArray("covers")?.firstOrNull()?.takeIf { !it.isJsonNull }?.asLong
-            val coverUrl = coverId?.let { "$COVERS_CDN_URL/id/$it-L.jpg" } ?: "$COVERS_CDN_URL/isbn/$clean-L.jpg"
+            val coverUrl = coverUrlForId(firstCoverId(obj.getAsJsonArray("covers"))) ?: coverUrlForIsbn(clean)
 
             val details = BookDetails(
                 id = clean,
@@ -265,12 +280,9 @@ object OpenLibraryApiClient {
         }
 
         val coverId = docObj.get("cover_i")?.takeIf { !it.isJsonNull }?.asLong
-        val coverUrl = when {
-            coverId != null && coverId > 0 -> "$COVERS_CDN_URL/id/$coverId-L.jpg"
-            !isbn13.isNullOrBlank() -> "$COVERS_CDN_URL/isbn/$isbn13-L.jpg"
-            !isbn10.isNullOrBlank() -> "$COVERS_CDN_URL/isbn/$isbn10-L.jpg"
-            else -> null
-        }
+        val coverUrl = coverUrlForId(coverId)
+            ?: isbn13?.takeIf { it.isNotBlank() }?.let { coverUrlForIsbn(it) }
+            ?: isbn10?.takeIf { it.isNotBlank() }?.let { coverUrlForIsbn(it) }
 
         val categories = mutableListOf<String>()
         docObj.getAsJsonArray("subject")?.take(5)?.forEach { subElem ->
@@ -364,8 +376,7 @@ object OpenLibraryApiClient {
                 else -> null
             }
 
-            val coverId = workObj.getAsJsonArray("covers")?.firstOrNull()?.takeIf { !it.isJsonNull }?.asLong
-            val coverUrl = coverId?.let { "$COVERS_CDN_URL/id/$it-L.jpg" }
+            val coverUrl = coverUrlForId(firstCoverId(workObj.getAsJsonArray("covers")))
             val publishDate = workObj.get("first_publish_date")?.takeIf { !it.isJsonNull }?.asString
 
             val categories = mutableListOf<String>()
@@ -534,10 +545,12 @@ object OpenLibraryApiClient {
                             }
 
                             val picUrlRaw = eObj.getAsJsonObject("picture")?.get("url")?.takeIf { !it.isJsonNull }?.asString
-                            val posterUrl = picUrlRaw?.let { raw ->
-                                val full = if (raw.startsWith("//")) "https:$raw" else raw
-                                full.replace("-S.jpg", "-L.jpg").replace("-M.jpg", "-L.jpg")
-                            }
+                            val posterUrl = PlaceholderCovers.realPosterOrNull(
+                                picUrlRaw?.let { raw ->
+                                    val full = if (raw.startsWith("//")) "https:$raw" else raw
+                                    full.replace("-S.jpg", "-L.jpg").replace("-M.jpg", "-L.jpg")
+                                }
+                            )
 
                             list.add(
                                 RelatedMediaItem(
@@ -589,8 +602,7 @@ object OpenLibraryApiClient {
                             curYearInt != null && pubYear != null && pubYear > curYearInt -> "Sequel"
                             else -> "Part of Series"
                         }
-                        val coverId = d.get("cover_i")?.takeIf { !it.isJsonNull }?.asLong
-                        val posterUrl = coverId?.let { "$COVERS_CDN_URL/id/$it-L.jpg" }
+                        val posterUrl = coverUrlForId(d.get("cover_i")?.takeIf { !it.isJsonNull }?.asLong)
 
                         list.add(
                             RelatedMediaItem(

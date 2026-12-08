@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-1.0.4-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-1.0.5-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -15,14 +15,13 @@
   <img src="https://img.shields.io/badge/Privacy-100%25_Local_&_Offline_First-success?style=flat-square" alt="Privacy" />
 </p>
 
-## What's new in 1.0.4
+## What's new in 1.0.5
 
-1.0.4 catches MyAnimeList's second placeholder image, gives placeholder covers their own filter, and stops anime syncs from failing when AniList or Jikan is busy.
+1.0.5 lets you choose the order of your profiles, and the Cover Image filter now finds every source's placeholder image, not just MyAnimeList's.
 
-- **MyAnimeList's banner is no longer a poster.** Besides its blue site icon, MyAnimeList also shows its wide "MyAnimeList" banner (`twitter-card.png`) in place of an 18+ title's poster, and some 1.0.3 syncs saved that banner as the cover. The app now treats every image in MyAnimeList's icon folder as a stand-in: cards and the detail screen show the app's own placeholder, and Fetch Missing or Refresh Metadata replaces it with the real poster.
-- **New MAL Placeholder cover filter.** Library → Advanced Filters → Cover Image now cycles Has Cover → Broken URL → MAL Placeholder → No Cover. MAL Placeholder lists entries whose cover is one of MyAnimeList's stand-in images, and Broken URL goes back to listing only covers that fail to load.
-- **Anime syncs wait out rate limits.** When AniList or Jikan answers "too many requests" (HTTP 429), the app leaves that service alone for as long as it asks, up to about a minute, instead of retrying after one second and extending the block. Anime & Manga Sync waits, retries the entry instead of marking it failed, and notes the wait in its log. Cancel still stops the run at once.
-- **Fewer false rate-limit retries.** An error that only contained the digits 429, such as a network port number, was treated as a rate limit and retried for nothing. Now only a real 429 counts.
+- **Choose your profile order.** Settings → Content & Organization → Profile Order lists your profiles in the order Switch Profile shows them. Drag a profile by its handle or use its arrows; each move is saved at once. New profiles go to the end, and Reset to Creation Order puts them back in the order you made them.
+- **Placeholder filter for every source.** Library → Advanced Filters → Cover Image now cycles Has Cover → Broken URL → Placeholder → No Cover. Placeholder lists entries whose cover is a source's stand-in image: MyAnimeList's icons, question marks, and "N/A" images, AniList's default cover, MangaDex's "cover not found", IGDB's "cover missing", the "no cover" images of Google Books, Open Library, and Goodreads, and common no-image files from Mihon/Tachiyomi sources. Cards show the app's own placeholder for them, and Fetch Missing replaces them.
+- **Fewer stand-ins saved as covers.** Searches and syncs no longer save AniList's, Kitsu's, or Open Library's stand-in as a poster. Open Library's "no cover" ids (`-1`) are skipped, and its ISBN covers now answer "not found" instead of a blank image, so a book without a cover shows under Broken URL and Fetch Missing tries the next source.
 
 ## Overview
 
@@ -236,7 +235,8 @@ Metadata providers fill in covers, runtimes, episode counts, scores, and synopse
 - MyAnimeList through Jikan and AniList GraphQL: search and metadata for anime and manga, no key needed.
 - When an entry already has a MAL id, background and batch syncs fetch it by that id (`fetchAnimeDetailsById`, `fetchMangaDetailsById`) through Jikan API v4 and official MyAnimeList OAuth, so those titles don't fail to sync.
 - When AniList's record for an anime is out of date (no episode count, airing with no schedule, or finished with no end date), Refresh Metadata and the sync jobs check MyAnimeList by the entry's MAL id (`MalAnimeFacts`): the official MAL API with the build's `MAL_CLIENT_ID` first, then the title's MyAnimeList page. MAL's episode count, airing status, dates, and broadcast time replace AniList's; the score, poster, and title stay AniList's.
-- MyAnimeList shows visitors who aren't logged in one of its site icons in place of an 18+ title's poster: the blue "MyAnimeList" tile or the wide "MyAnimeList" banner (`twitter-card.png`). Jikan and the MAL page pass that image on. The app never saves one as a poster (`PlaceholderCovers` treats every image in MAL's `/img/sp/icon/` folder as a stand-in). An entry that already has one shows the app's placeholder on cards and the detail screen, is listed by the MAL Placeholder cover filter, and is replaced by Fetch Missing even if the entry was synced moments ago. When no source has a real poster, Refresh Metadata and the sync jobs take the title's picture from the official MAL API (`MalPoster`, with the build's `MAL_CLIENT_ID`).
+- MyAnimeList shows visitors who aren't logged in one of its site icons in place of an 18+ title's poster: the blue "MyAnimeList" tile or the wide "MyAnimeList" banner (`twitter-card.png`). Jikan and the MAL page pass that image on. The app never saves one as a poster (`PlaceholderCovers` treats every image in MAL's `/img/sp/icon/` folder as a stand-in). An entry that already has one shows the app's placeholder on cards and the detail screen, is listed by the Placeholder cover filter, and is replaced by Fetch Missing even if the entry was synced moments ago. When no source has a real poster, Refresh Metadata and the sync jobs take the title's picture from the official MAL API (`MalPoster`, with the build's `MAL_CLIENT_ID`).
+- `PlaceholderCovers` also knows the other sources' stand-ins: MyAnimeList's "N/A" images (`na.gif`, `na_series`), AniList's `default.jpg`, Kitsu's `missing.png`, MangaDex's `cover-placeholder.jpg`, IGDB's `nocover` images, Google Books' `no_cover_thumb.gif`, Open Library's `avatar_book` icons and `-1` cover ids, Goodreads' `/nophoto/` images, and common no-image file names (`no-image.png`, `nocover.jpg`, `placeholder.png`) from Mihon/Tachiyomi and CSV imports. TMDB, RAWG, Steam, SteamGridDB, iTunes, and the Cover Art Archive have no stand-in image: a missing cover there is empty or fails to load.
 - Every sync job run (Anime & Manga, Movies & TV, Books, Games, Music) writes a text log to `/LXTrackList/data/sync job logs/`, such as `Anime_Manga_Sync_20261208_125102.txt`. It records the mode, profile, and start time, then one line per entry (updated and what changed, no change, or failed and why), then how the run ended. Each job keeps its newest 20 logs.
 - When AniList or Jikan answers HTTP 429 (too many requests), the app leaves that service alone for as long as it asks, up to about a minute, instead of sending more requests that would extend the block. The Anime & Manga sync job waits that time out, retries the entry instead of failing it, and notes the wait in its log.
 - Two-way MyAnimeList sync: log in with OAuth2 (it's opt-in) and your progress, scores, and watch/read statuses sync with your MAL account in both directions.
@@ -279,6 +279,8 @@ Settings → Conflict Resolution has a Scan & Merge Duplicates tool that finds d
 
 Tap the avatar in the top bar to switch profiles. Each profile keeps its own library, progress, scores, tracker logins, theme, automatic backup settings, and statistics.
 
+Settings → Content & Organization → Profile Order sets the order profiles appear in when you switch: drag a profile by its handle or use its arrows. New profiles go to the end, and Reset to Creation Order puts them back in the order you made them.
+
 ### Managing your library
 
 - Every theme (Gate, Beyond, Slime, and Sky included) puts a `+` quick-progress button on cards in every category. The `−` button is only on the detail screen, so a stray tap on a card can't lower your progress.
@@ -289,7 +291,7 @@ Tap the avatar in the top bar to switch profiles. Each profile keeps its own lib
   - Delete them, after a confirmation.
 - The Library and Home search boxes match titles, alternate titles, tags, album and movie series names, and every credited name (Director, Developer, Author, Artist, Studio, Publisher, Network). Home also matches subcategory names.
 - There are 10 sort options: Recently Updated, Title (A–Z / Z–A), Highest / Lowest Score, Highest / Lowest Progress, Most Rewatched / Reread / Replayed / Relistened, Most Time Watched / Read / Played / Listened, and Most Time to Watch / Read / Play / Listen. Recently Updated moves an entry only when its data changes; a refresh that returns the same data leaves it where it was. The labels follow the selected category; with no category selected they read *Most Repeated*, *Most Time Spent*, and *Most Time Remaining*.
-- Advanced Filters combine Status, Score / Rating, Tags, Game Platforms (include/exclude, for games), and Original Language (native scripts and flags) with the Extra Options toggles: release state (Airing / Publishing / Unreleased), Favorites, Repeating (Rewatching / Rereading / Replaying / Relistening), External Tracking, Valid External ID, 18+ Content (Any / Only / Exclude), and Cover Image (Has Cover / Broken URL / MAL Placeholder / No Cover; Broken URL lists covers that fail to load, and MAL Placeholder lists MyAnimeList's stand-in images). The category chips above the list pick the media type or custom category.
+- Advanced Filters combine Status, Score / Rating, Tags, Game Platforms (include/exclude, for games), and Original Language (native scripts and flags) with the Extra Options toggles: release state (Airing / Publishing / Unreleased), Favorites, Repeating (Rewatching / Rereading / Replaying / Relistening), External Tracking, Valid External ID, 18+ Content (Any / Only / Exclude), and Cover Image (Has Cover / Broken URL / Placeholder / No Cover; Broken URL lists covers that fail to load, and Placeholder lists covers that are a source's stand-in image). The category chips above the list pick the media type or custom category.
 
 ### Sync from External DB
 

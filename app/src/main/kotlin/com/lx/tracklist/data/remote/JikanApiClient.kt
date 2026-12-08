@@ -1533,9 +1533,12 @@ object JikanApiClient {
         val nativeTitle = titleObj?.get("native")?.takeIf { !it.isJsonNull }?.asString?.trim()
         val title = engTitle ?: romajiTitle ?: nativeTitle
 
+        // AniList answers a missing cover with its `default.jpg` stand-in: that is no poster.
         val coverObj = mediaObj.getSafeJsonObject("coverImage")
-        val posterUrl = coverObj?.get("extraLarge")?.takeIf { !it.isJsonNull }?.asString
-            ?: coverObj?.get("large")?.takeIf { !it.isJsonNull }?.asString
+        val posterUrl = PlaceholderCovers.realPosterOrNull(
+            coverObj?.get("extraLarge")?.takeIf { !it.isJsonNull }?.asString
+                ?: coverObj?.get("large")?.takeIf { !it.isJsonNull }?.asString
+        )
 
         val durationMinutes = mediaObj.get("duration")?.takeIf { !it.isJsonNull }?.asInt
         val totalEpisodes = mediaObj.get("episodes")?.takeIf { !it.isJsonNull }?.asInt
@@ -1904,8 +1907,10 @@ object JikanApiClient {
             val (mediaType, subCategory) = resolveRelatedMediaType(typeStr, formatStr, countryStr)
 
             val coverImageObj = nodeObj.getAsJsonObject("coverImage")
-            val posterUrl = coverImageObj?.get("large")?.takeIf { !it.isJsonNull }?.asString
-                ?: coverImageObj?.get("medium")?.takeIf { !it.isJsonNull }?.asString
+            val posterUrl = PlaceholderCovers.realPosterOrNull(
+                coverImageObj?.get("large")?.takeIf { !it.isJsonNull }?.asString
+                    ?: coverImageObj?.get("medium")?.takeIf { !it.isJsonNull }?.asString
+            )
 
             val startDateObj = nodeObj.getAsJsonObject("startDate")
             val year = startDateObj?.get("year")?.takeIf { !it.isJsonNull }?.asInt

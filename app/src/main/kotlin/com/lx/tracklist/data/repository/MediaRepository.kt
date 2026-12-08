@@ -185,7 +185,9 @@ class MediaRepository(
             avatarColorHex = avatarColorHex,
             avatarImageUri = avatarImageUri,
             isDefault = false,
-            passKey = passKey?.trim()?.takeIf { it.length == 4 && it.all { ch -> ch.isDigit() } }
+            passKey = passKey?.trim()?.takeIf { it.length == 4 && it.all { ch -> ch.isDigit() } },
+            // A new profile goes to the end of the user's order.
+            sortOrder = (userProfileDao?.getMaxSortOrder() ?: 0) + 1
         )
         val id = userProfileDao?.insert(newProfile) ?: 1L
         val saved = newProfile.copy(id = id)
@@ -227,10 +229,28 @@ class MediaRepository(
     }
 
     suspend fun updateUser(profile: UserProfile) {
-        userProfileDao?.update(profile)
+        // Only reorderUsers moves a profile: callers may hold a copy from before a reorder.
+        val stored = userProfileDao?.getProfileById(profile.id)
+        val updated = if (stored != null) profile.copy(sortOrder = stored.sortOrder) else profile
+        userProfileDao?.update(updated)
         if (_activeUser.value.id == profile.id) {
-            _activeUser.value = profile
+            _activeUser.value = updated
         }
+    }
+
+    /** Saves [orderedIds] as the profile order (Switch Profile sheet), first id first. */
+    suspend fun reorderUsers(orderedIds: List<Long>) {
+        val profileDao = userProfileDao ?: return
+        suspend fun writeOrder() {
+            orderedIds.forEachIndexed { index, id -> profileDao.updateSortOrder(id, index) }
+        }
+        val db = database
+        if (db != null) {
+            db.withTransaction { writeOrder() }
+        } else {
+            writeOrder()
+        }
+        profileDao.getProfileById(_activeUser.value.id)?.let { _activeUser.value = it }
     }
 
     suspend fun updateProfileStartupDefaults(
@@ -1043,7 +1063,7 @@ class MediaRepository(
         val finalUserComments = if (!imported.userComments.isNullOrBlank()) imported.userComments else existing.userComments
 
         // Cover: prefer a web cover over a local file: one, and any real cover over a placeholder
-        // (MAL's stand-in tile).
+        // (a source's stand-in image, [PlaceholderCovers]).
         fun isWebPoster(uri: String?) = uri != null && !uri.startsWith("file:") && !PlaceholderCovers.isPlaceholder(uri)
         val finalCover = when {
             isWebPoster(existing.coverImageUri) -> existing.coverImageUri

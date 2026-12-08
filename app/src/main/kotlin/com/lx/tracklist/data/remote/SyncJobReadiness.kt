@@ -152,7 +152,7 @@ object SyncJobReadiness {
         now: Long = System.currentTimeMillis()
     ): Boolean {
         if (forceRefresh) return true
-        // A placeholder (MAL's stand-in tile) is never the poster, however recent the last sync.
+        // A source's placeholder image is never the poster, however recent the last sync.
         if (PlaceholderCovers.isPlaceholder(entry.coverImageUri)) return true
         val lastSyncAt = entry.lastMetadataSyncAt ?: return true
         val elapsed = now - lastSyncAt

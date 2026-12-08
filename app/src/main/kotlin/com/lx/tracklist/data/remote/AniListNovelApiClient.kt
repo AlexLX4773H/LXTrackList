@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.JsonObject
+import com.lx.tracklist.data.local.PlaceholderCovers
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.ui.search.OriginalLanguageRegistry
 import okhttp3.MediaType.Companion.toMediaType
@@ -160,8 +161,10 @@ object AniListNovelApiClient {
         val primaryTitle = engTitle ?: romajiTitle ?: nativeTitle ?: "Unknown"
 
         val coverObj = mediaObj.getAsJsonObject("coverImage")
-        val posterUrl = coverObj?.get("extraLarge")?.takeIf { !it.isJsonNull }?.asString
-            ?: coverObj?.get("large")?.takeIf { !it.isJsonNull }?.asString
+        val posterUrl = PlaceholderCovers.realPosterOrNull(
+            coverObj?.get("extraLarge")?.takeIf { !it.isJsonNull }?.asString
+                ?: coverObj?.get("large")?.takeIf { !it.isJsonNull }?.asString
+        )
 
         val totalChapters = mediaObj.get("chapters")?.takeIf { !it.isJsonNull }?.asInt
         val totalVolumes = mediaObj.get("volumes")?.takeIf { !it.isJsonNull }?.asInt

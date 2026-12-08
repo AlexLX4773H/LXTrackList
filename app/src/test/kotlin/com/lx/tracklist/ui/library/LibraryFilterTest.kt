@@ -254,7 +254,7 @@ class LibraryFilterTest {
 
         val placeholders = filterLibraryEntries(
             entries,
-            LibraryFilterState(coverImageFilter = CoverImageFilterOption.MAL_PLACEHOLDER)
+            LibraryFilterState(coverImageFilter = CoverImageFilterOption.PLACEHOLDER)
         )
         assertEquals(listOf(10L, 13L), placeholders.map { it.id })
 

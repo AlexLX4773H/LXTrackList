@@ -29,8 +29,8 @@ class Wrd12LibraryBadgesTest {
             resolveCoverImageBadgeSpec(CoverImageFilterOption.BROKEN_COVER)
         )
         assertEquals(
-            FilterBadgeSpec("+MAL Placeholder", FilterBadgeTone.WARNING),
-            resolveCoverImageBadgeSpec(CoverImageFilterOption.MAL_PLACEHOLDER)
+            FilterBadgeSpec("+Placeholder", FilterBadgeTone.WARNING),
+            resolveCoverImageBadgeSpec(CoverImageFilterOption.PLACEHOLDER)
         )
         assertEquals(
             FilterBadgeSpec("+No Cover", FilterBadgeTone.WARNING),

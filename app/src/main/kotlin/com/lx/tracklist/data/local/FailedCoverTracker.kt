@@ -50,7 +50,7 @@ object FailedCoverTracker {
     }
 
     fun markSuccess(entryId: Long, url: String?) {
-        // MAL's stand-in tile loads fine, but it is not the entry's poster.
+        // A source's stand-in image (MAL's tile, IGDB's "cover missing") loads fine, but it is not the entry's poster.
         if (PlaceholderCovers.isPlaceholder(url)) {
             markFailed(entryId, url)
             return
@@ -162,7 +162,7 @@ object FailedCoverTracker {
         }
     }
 
-    /** A known failure, a malformed URL, or a placeholder such as MAL's stand-in tile. */
+    /** A known failure, a malformed URL, or a source's placeholder image ([PlaceholderCovers]). */
     fun isUrlBroken(url: String?): Boolean {
         if (url.isNullOrBlank()) return false
         val clean = url.trim()

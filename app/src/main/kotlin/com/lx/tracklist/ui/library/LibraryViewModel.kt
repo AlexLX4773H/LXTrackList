@@ -251,15 +251,15 @@ enum class CoverImageFilterOption {
     ALL,
     HAS_COVER,
     BROKEN_COVER,
-    /** The cover is one of MyAnimeList's stand-in images ([PlaceholderCovers]), not a poster. */
-    MAL_PLACEHOLDER,
+    /** The cover is a source's stand-in image ([PlaceholderCovers]), not a poster. */
+    PLACEHOLDER,
     NO_COVER;
 
     fun next(): CoverImageFilterOption = when (this) {
         ALL -> HAS_COVER
         HAS_COVER -> BROKEN_COVER
-        BROKEN_COVER -> MAL_PLACEHOLDER
-        MAL_PLACEHOLDER -> NO_COVER
+        BROKEN_COVER -> PLACEHOLDER
+        PLACEHOLDER -> NO_COVER
         NO_COVER -> ALL
     }
 }
@@ -455,7 +455,7 @@ internal fun filterLibraryEntries(
     when (filter.coverImageFilter) {
         CoverImageFilterOption.ALL -> { /* no-op */ }
         CoverImageFilterOption.HAS_COVER -> list = list.filter { !it.coverImageUri.isNullOrBlank() }
-        // MAL's stand-ins are flagged as failed covers so a refresh replaces them, but they have
+        // Sources' stand-in images are flagged as failed covers so a refresh replaces them, but they have
         // their own option: Broken URL lists only covers that fail to load.
         CoverImageFilterOption.BROKEN_COVER -> list = list.filter { entry ->
             val url = entry.coverImageUri?.trim()
@@ -464,7 +464,7 @@ internal fun filterLibraryEntries(
                 FailedCoverTracker.isUrlBroken(url)
             )
         }
-        CoverImageFilterOption.MAL_PLACEHOLDER -> list = list.filter { PlaceholderCovers.isPlaceholder(it.coverImageUri) }
+        CoverImageFilterOption.PLACEHOLDER -> list = list.filter { PlaceholderCovers.isPlaceholder(it.coverImageUri) }
         CoverImageFilterOption.NO_COVER -> list = list.filter { it.coverImageUri.isNullOrBlank() }
     }
 
@@ -627,7 +627,7 @@ internal fun resolveCoverImageBadgeSpec(option: CoverImageFilterOption): FilterB
     CoverImageFilterOption.ALL -> null
     CoverImageFilterOption.HAS_COVER -> FilterBadgeSpec("+Has Cover", FilterBadgeTone.INCLUDE)
     CoverImageFilterOption.BROKEN_COVER -> FilterBadgeSpec("+Broken Cover", FilterBadgeTone.WARNING)
-    CoverImageFilterOption.MAL_PLACEHOLDER -> FilterBadgeSpec("+MAL Placeholder", FilterBadgeTone.WARNING)
+    CoverImageFilterOption.PLACEHOLDER -> FilterBadgeSpec("+Placeholder", FilterBadgeTone.WARNING)
     CoverImageFilterOption.NO_COVER -> FilterBadgeSpec("+No Cover", FilterBadgeTone.WARNING)
 }
 
@@ -1265,9 +1265,9 @@ internal fun formatTriStateFilterSubtitle(title: String, state: InclusionFilterO
  * Formats the subtitle of the Library cover-image filter row in Sentence case.
  */
 internal fun formatCoverImageFilterSubtitle(state: CoverImageFilterOption): String = when (state) {
-    CoverImageFilterOption.ALL -> "Tap: Has cover → Broken URL → MAL placeholder → No cover → Any"
+    CoverImageFilterOption.ALL -> "Tap: Has cover → Broken URL → Placeholder → No cover → Any"
     CoverImageFilterOption.HAS_COVER -> "Showing only entries with a cover image"
     CoverImageFilterOption.BROKEN_COVER -> "Showing only entries with broken cover URLs"
-    CoverImageFilterOption.MAL_PLACEHOLDER -> "Showing only entries with MyAnimeList's placeholder image"
+    CoverImageFilterOption.PLACEHOLDER -> "Showing only entries with a placeholder image instead of a cover"
     CoverImageFilterOption.NO_COVER -> "Showing only entries without a cover image"
 }

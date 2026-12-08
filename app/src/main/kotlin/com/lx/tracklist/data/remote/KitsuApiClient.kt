@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.google.gson.Gson
 import com.google.gson.JsonObject
+import com.lx.tracklist.data.local.PlaceholderCovers
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.net.URLEncoder
@@ -236,9 +237,11 @@ object KitsuApiClient {
 
         // Poster image
         val posterObj = attributes.getAsJsonObject("posterImage")
-        val posterUrl = posterObj?.get("large")?.takeIf { !it.isJsonNull }?.asString
-            ?: posterObj?.get("original")?.takeIf { !it.isJsonNull }?.asString
-            ?: posterObj?.get("medium")?.takeIf { !it.isJsonNull }?.asString
+        val posterUrl = PlaceholderCovers.realPosterOrNull(
+            posterObj?.get("large")?.takeIf { !it.isJsonNull }?.asString
+                ?: posterObj?.get("original")?.takeIf { !it.isJsonNull }?.asString
+                ?: posterObj?.get("medium")?.takeIf { !it.isJsonNull }?.asString
+        )
 
         // Units
         val totalEpisodes = if (isAnime) attributes.get("episodeCount")?.takeIf { !it.isJsonNull }?.asInt else null

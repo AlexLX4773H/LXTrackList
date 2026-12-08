@@ -4299,7 +4299,7 @@ private fun relationshipColor(relationship: String): Color = when {
 
 /**
  * Cover image with the LX logo shown while loading, on error, or when there is no cover (DEAD-04).
- * A placeholder such as MAL's stand-in tile counts as no cover.
+ * A source's placeholder image ([PlaceholderCovers]) counts as no cover.
  */
 @Composable
 private fun DetailCoverArt(coverUri: String?, title: String) {

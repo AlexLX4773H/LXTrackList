@@ -1018,6 +1018,18 @@ class SettingsViewModel(
         }
     }
 
+    /** Saves the profile order (Settings → Profile Order); [orderedIds] lists every profile, first first. */
+    fun reorderProfiles(orderedIds: List<Long>) {
+        viewModelScope.launch {
+            repository.reorderUsers(orderedIds)
+        }
+    }
+
+    /** Puts the profiles back in the order they were created. */
+    fun resetProfileOrder() {
+        reorderProfiles(ProfileOrdering.creationOrderIds(_uiState.value.allUsers))
+    }
+
     suspend fun countEntriesInCustomCategory(category: CustomCategory): Int {
         val targetUserId = if (category.userId > 0L) category.userId else _uiState.value.activeUser.id
         return repository.countEntriesInCustomCategory(category.name, targetUserId)

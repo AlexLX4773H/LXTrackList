@@ -232,7 +232,7 @@ fun MediaCard(
                             contentAlignment = Alignment.Center
                         ) {
                             if (PlaceholderCovers.isPlaceholder(entry.coverImageUri)) {
-                                // MAL's stand-in tile is not the poster: show it as a broken cover.
+                                // A source's stand-in image is not the poster: show it as a broken cover.
                                 SmallLogoPlaceholder(size = 40.dp, isError = true)
                             } else if (!entry.coverImageUri.isNullOrBlank()) {
                                 SubcomposeAsyncImage(

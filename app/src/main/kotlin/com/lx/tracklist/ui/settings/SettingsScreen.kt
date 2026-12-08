@@ -102,6 +102,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SportsEsports
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material.icons.filled.Tv
@@ -228,6 +229,7 @@ import com.lx.tracklist.ui.theme.parseHexColor
 enum class SettingsSubMenu(val title: String) {
     THEMES("Themes & Styling"),
     CATEGORIES("Custom Categories"),
+    PROFILE_ORDER("Profile Order"),
     EXTERNAL_TRACKING("External Tracking"),
     SYNC_JOBS("External Sync Jobs"),
     STORAGE("Backup & Restore"),
@@ -1368,6 +1370,12 @@ fun SettingsScreen(
                             onEditCategoryClick = { categoryToEdit = it },
                             onDeleteCategoryClick = { categoryToDelete = it }
                         )
+                        SettingsSubMenu.PROFILE_ORDER -> ProfileOrderContent(
+                            profiles = state.allUsers,
+                            activeUserId = state.activeUser.id,
+                            onReorder = { viewModel.reorderProfiles(it) },
+                            onResetOrder = { viewModel.resetProfileOrder() }
+                        )
                         SettingsSubMenu.EXTERNAL_TRACKING -> ExternalTrackingContent(
                             activeProfileName = state.activeUser.name,
                             activeProfileAvatarColorHex = state.activeUser.avatarColorHex,
@@ -1531,6 +1539,15 @@ fun SettingsScreen(
                             onAddCategoryClick = { showAddCategoryDialog = true },
                             onEditCategoryClick = { categoryToEdit = it },
                             onDeleteCategoryClick = { categoryToDelete = it },
+                            modifier = Modifier.widthIn(max = 840.dp)
+                        )
+                    }
+                    SettingsSubMenu.PROFILE_ORDER -> {
+                        ProfileOrderContent(
+                            profiles = state.allUsers,
+                            activeUserId = state.activeUser.id,
+                            onReorder = { viewModel.reorderProfiles(it) },
+                            onResetOrder = { viewModel.resetProfileOrder() },
                             modifier = Modifier.widthIn(max = 840.dp)
                         )
                     }
@@ -2146,6 +2163,15 @@ private fun SettingsMainMenu(
                 badgeColor = LXPrimaryGreen,
                 isSelected = selectedSubMenu == SettingsSubMenu.CATEGORIES,
                 onClick = { onSelectSubMenu(SettingsSubMenu.CATEGORIES) }
+            )
+            SettingsMenuItem(
+                icon = Icons.Default.SwapVert,
+                iconBackgroundColor = LXPrimaryGreen.copy(alpha = 0.15f),
+                iconTintColor = LXPrimaryGreen,
+                title = "Profile Order",
+                subtitle = profileOrderSubtitle(state.allUsers),
+                isSelected = selectedSubMenu == SettingsSubMenu.PROFILE_ORDER,
+                onClick = { onSelectSubMenu(SettingsSubMenu.PROFILE_ORDER) }
             )
         }
 
