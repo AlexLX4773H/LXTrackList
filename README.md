@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-1.0.6-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-1.0.7-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -15,12 +15,11 @@
   <img src="https://img.shields.io/badge/Privacy-100%25_Local_&_Offline_First-success?style=flat-square" alt="Privacy" />
 </p>
 
-## What's new in 1.0.6
+## What's new in 1.0.7
 
-1.0.6 lets you set Watch Position directly from entry detail pages and fixes a brief content flash when switching away from a passkey-locked profile.
+1.0.7 fixes MyAnimeList `.xml` and `.xml.gz` export imports on Android devices.
 
-- **Set Watch Position on entry detail pages.** For Anime, TV Shows, and Movies, tapping the progress card (or **Set watch position**) opens **Set Progress** / **Set Season & Episode** with the same **Watch Position** editor as Add/Edit (`15`, `12:30`, `1:15:10`, or `1h 15m 20s`, plus `1/4`, `1/2`, and `3/4` presets when runtime is known, and **Clear**). For Movies, **Set Progress** replaces the old `0 / 1` Film input with Watch Position and a **Mark film as watched** switch.
-- **No content flash when switching from a locked profile.** Switching profiles from the `Unlock Profile` lock screen or the in-app switcher now keeps the screen blank until the target profile, its theme, and its library finish loading, so locked-profile entries and wallpapers never appear during the transition.
+- **MyAnimeList `.xml` / `.xml.gz` import fix on Android.** Android's built-in XML `DocumentBuilderFactory` threw `This parser does not support specification "Unknown" version "0.0"` when configuring optional XInclude/Xerces flags during MAL import. The importer now guards optional factory flags with `runCatching`, handles UTF-8 BOM and gzip headers consistently, and keeps `DOCTYPE` and external entity expansion blocked directly in the XML prolog and `EntityResolver`.
 
 ## Overview
 
