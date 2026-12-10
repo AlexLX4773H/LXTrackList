@@ -13,8 +13,8 @@ import com.lx.tracklist.data.repository.MediaRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 data class ScoreDistributionData(
@@ -374,10 +374,10 @@ internal fun buildCategoryStatSummaries(
 
 class StatsViewModel(private val repository: MediaRepository) : ViewModel() {
 
-    val uiState: StateFlow<StatsUiState> = combine(
-        repository.getAllEntries(),
-        repository.customCategories
-    ) { entries, customCats ->
+    val uiState: StateFlow<StatsUiState> = repository.activeUserMediaSnapshot()
+        .map { snapshot ->
+            val entries = snapshot.entries
+            val customCats = snapshot.customCategories
         val total = entries.size
         val completed = entries.count { it.status == MediaStatus.COMPLETED }
         val favs = entries.count { it.isFavorite }

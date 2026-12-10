@@ -42,8 +42,11 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.max
@@ -57,6 +60,18 @@ enum class ConflictStrategy {
 data class DuplicateMergePair(
     val primary: MediaEntry,
     val duplicate: MediaEntry
+)
+
+/**
+ * Atomically pairs [userId] with the Room-backed collections scoped to that profile so
+ * ViewModels never observe a newly switched active user together with stale entries or
+ * categories from the previous profile.
+ */
+data class UserMediaSnapshot(
+    val userId: Long,
+    val entries: List<MediaEntry>,
+    val customCategories: List<CustomCategory>,
+    val subCategories: List<SubCategory>
 )
 
 class MediaRepository(
@@ -408,6 +423,41 @@ class MediaRepository(
     }
 
     // Media Entries Queries - Reactive to activeUser
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun activeUserMediaSnapshot(): Flow<UserMediaSnapshot> {
+        if (userProfileDao == null) {
+            return _activeUser.flatMapLatest { user ->
+                val entriesFlow = dao.getAllEntries().onStart { emit(emptyList()) }
+                val customFlow = (customCategoryDao?.getAllCategories(user.id) ?: flowOf(emptyList()))
+                    .onStart { emit(emptyList()) }
+                val subFlow = (subCategoryDao?.getAllSubCategories(user.id) ?: flowOf(emptyList()))
+                    .onStart { emit(emptyList()) }
+                combine(entriesFlow, customFlow, subFlow) { entries, customCats, subCats ->
+                    UserMediaSnapshot(
+                        userId = user.id,
+                        entries = entries,
+                        customCategories = customCats,
+                        subCategories = subCats
+                    )
+                }
+            }
+        }
+        return _activeUser.flatMapLatest { user ->
+            combine(
+                dao.getAllEntriesByUser(user.id),
+                customCategoryDao?.getAllCategories(user.id) ?: flowOf(emptyList()),
+                subCategoryDao?.getAllSubCategories(user.id) ?: flowOf(emptyList())
+            ) { entries, customCats, subCats ->
+                UserMediaSnapshot(
+                    userId = user.id,
+                    entries = entries,
+                    customCategories = customCats,
+                    subCategories = subCats
+                )
+            }
+        }
+    }
+
     @OptIn(ExperimentalCoroutinesApi::class)
     fun getAllEntries(): Flow<List<MediaEntry>> {
         return if (userProfileDao != null) {

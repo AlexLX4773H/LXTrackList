@@ -68,8 +68,11 @@ import com.lx.tracklist.ui.components.LXConfirmDialog
 import com.lx.tracklist.ui.components.LXDialog
 import com.lx.tracklist.ui.components.LXOpenMenu
 import com.lx.tracklist.ui.components.LXPill
+import com.lx.tracklist.ui.components.PlaybackTimeInputSection
 import com.lx.tracklist.ui.components.SteamGridDbPickerSheet
 import com.lx.tracklist.ui.components.getCategoryIcon
+import com.lx.tracklist.ui.edit.AddEditInputParsers
+import com.lx.tracklist.ui.edit.FieldParseResult
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
@@ -125,6 +128,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
@@ -508,8 +512,9 @@ fun DetailScreen(
                         }
                     },
                     onDecrement = { viewModel.decrement() },
-                    onSetProgress = { viewModel.setProgress(it) },
-                    onSetShowProgress = { season, ep -> viewModel.setShowProgress(season, ep) },
+                    onSetProgress = { progress, watchSec -> viewModel.setProgress(progress, watchSec) },
+                    onSetShowProgress = { season, ep, watchSec -> viewModel.setShowProgress(season, ep, watchSec) },
+                    onSetMovieProgress = { completed, watchSec -> viewModel.setMovieProgress(completed, watchSec) },
                     onStartRewatch = { showStartRewatchDialog = true },
                     onFinishRewatch = { viewModel.finishRewatch() },
                     onCancelRewatch = { viewModel.cancelRewatch() }
@@ -882,8 +887,9 @@ private fun DetailProgressCard(
     entry: MediaEntry,
     onIncrement: () -> Unit,
     onDecrement: () -> Unit,
-    onSetProgress: (Double) -> Unit = {},
-    onSetShowProgress: (Int, Int) -> Unit = { _, _ -> },
+    onSetProgress: (Double, Int?) -> Unit = { _, _ -> },
+    onSetShowProgress: (Int, Int, Int?) -> Unit = { _, _, _ -> },
+    onSetMovieProgress: (Boolean, Int?) -> Unit = { _, _ -> },
     onStartRewatch: () -> Unit,
     onFinishRewatch: () -> Unit,
     onCancelRewatch: () -> Unit
@@ -891,6 +897,9 @@ private fun DetailProgressCard(
     var showEditDialog by remember { mutableStateOf(false) }
     var editSeasonInput by remember { mutableStateOf("${entry.currentSeasons}") }
     var editInput by remember { mutableStateOf("") }
+    var editPlaybackInput by remember { mutableStateOf("") }
+    var editPlaybackError by remember { mutableStateOf<String?>(null) }
+    var editMovieCompleted by remember { mutableStateOf(entry.status == MediaStatus.COMPLETED) }
 
     val isVideo = entry.mediaType == MediaType.ANIME || entry.mediaType == MediaType.SHOW
     val isMangaOrBook = entry.mediaType == MediaType.MANGA || entry.mediaType == MediaType.MANHWA || entry.mediaType == MediaType.BOOK
@@ -900,6 +909,22 @@ private fun DetailProgressCard(
     val seasonCounts = if (hasSeasonTracking) entry.getSeasonEpisodes() else emptyList()
 
     val info = resolveDetailProgressInfo(entry)
+
+    fun openProgressDialog(
+        targetSeason: Int = entry.currentSeasons,
+        targetInput: String = if (entry.mediaType == MediaType.GAME && entry.trackingUnit == TrackingUnit.CUSTOM) {
+            if (entry.customUnitCurrent > 0.0) MediaEntry.formatCustomUnitValue(entry.customUnitCurrent) else ""
+        } else {
+            "${info.current.toInt()}"
+        }
+    ) {
+        editSeasonInput = "$targetSeason"
+        editInput = targetInput
+        editPlaybackInput = AddEditInputParsers.formatPlaybackSeconds(entry.getEffectiveCurrentTimeSeconds())
+        editPlaybackError = null
+        editMovieCompleted = entry.status == MediaStatus.COMPLETED
+        showEditDialog = true
+    }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -1042,16 +1067,7 @@ private fun DetailProgressCard(
                         .weight(1f)
                         .padding(end = 12.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable {
-                            val isCustomGame = entry.mediaType == MediaType.GAME && entry.trackingUnit == TrackingUnit.CUSTOM
-                            editSeasonInput = "${entry.currentSeasons}"
-                            editInput = if (isCustomGame) {
-                                if (entry.customUnitCurrent > 0.0) MediaEntry.formatCustomUnitValue(entry.customUnitCurrent) else ""
-                            } else {
-                                "${info.current.toInt()}"
-                            }
-                            showEditDialog = true
-                        }
+                        .clickable { openProgressDialog() }
                         .padding(vertical = 2.dp)
                 ) {
                     Row(
@@ -1089,19 +1105,27 @@ private fun DetailProgressCard(
                         color = LXTextSecondary.copy(alpha = 0.7f)
                     )
                     val playbackStr = entry.formatPlaybackTime()
-                    if ((isVideo || isMovie) && playbackStr != null) {
+                    if (isVideo || isMovie) {
                         Spacer(modifier = Modifier.height(3.dp))
-                        val totalRuntime = entry.getEffectiveRuntimeMinutes()
-                        val timeStr = if (totalRuntime != null && totalRuntime > 0) {
-                            "$playbackStr / ${totalRuntime}m (${entry.getPlaybackProgressPercent()}%)"
-                        } else {
-                            playbackStr
+                        if (playbackStr != null) {
+                            val totalRuntime = entry.getEffectiveRuntimeMinutes()
+                            val timeStr = if (totalRuntime != null && totalRuntime > 0) {
+                                "$playbackStr / ${DurationFormatter.formatRuntime(totalRuntime)} (${entry.getPlaybackProgressPercent()}%)"
+                            } else {
+                                playbackStr
+                            }
+                            Text(
+                                text = "⏱️ Watched $timeStr",
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = LXPrimaryGreen
+                            )
+                        } else if (isVideo || entry.status != MediaStatus.COMPLETED) {
+                            Text(
+                                text = "⏱️ Set watch position",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = LXTextSecondary.copy(alpha = 0.8f)
+                            )
                         }
-                        Text(
-                            text = "⏱️ Watched $timeStr",
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = LXPrimaryGreen
-                        )
                     } else if (entry.mediaType == MediaType.GAME && entry.durationMinutes != null && entry.durationMinutes > 0) {
                         Spacer(modifier = Modifier.height(3.dp))
                         val durStr = DurationFormatter.formatMinutes(entry.durationMinutes)
@@ -1273,9 +1297,10 @@ private fun DetailProgressCard(
                                     shape = RoundedCornerShape(6.dp),
                                     border = BorderStroke(1.dp, pillBorder),
                                     modifier = Modifier.clickable {
-                                        editSeasonInput = "$sNum"
-                                        editInput = if (isCurrent) "${entry.currentEpisodes}" else "0"
-                                        showEditDialog = true
+                                        openProgressDialog(
+                                            targetSeason = sNum,
+                                            targetInput = if (isCurrent) "${entry.currentEpisodes}" else "0"
+                                        )
                                     }
                                 ) {
                                     Text(
@@ -1483,9 +1508,17 @@ private fun DetailProgressCard(
 
     // Quick Edit Progress Dialog
     if (showEditDialog) {
+        val focusManager = LocalFocusManager.current
         val isShowWithSeasons = entry.mediaType == MediaType.SHOW && (hasSeasonTracking || entry.totalSeasons > 1)
         val previewSeason = editSeasonInput.toIntOrNull()?.coerceIn(1, entry.getEffectiveTotalSeasons()) ?: entry.currentSeasons
         val previewSeasonTotal = entry.getTotalEpisodesForSeason(previewSeason)
+        val runtimeMinutes = entry.getEffectiveRuntimeMinutes()
+        val parsedPlaybackPreview = if (isVideo || isMovie) {
+            AddEditInputParsers.parsePlaybackTimeSeconds(editPlaybackInput)
+        } else {
+            FieldParseResult(null, null)
+        }
+
         LXDialog(
             onDismissRequest = { showEditDialog = false },
             title = {
@@ -1496,13 +1529,20 @@ private fun DetailProgressCard(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     Text(
-                        text = if (isShowWithSeasons) {
-                            val totalSuffix = if (previewSeasonTotal > 0) " (S$previewSeason has $previewSeasonTotal eps)" else ""
-                            "Enter current season and episode$totalSuffix:"
-                        } else {
-                            "${progressEditPrompt(entry)}:"
+                        text = when {
+                            isMovie -> "Set watch position or mark film as watched:"
+                            isShowWithSeasons -> {
+                                val totalSuffix = if (previewSeasonTotal > 0) " (S$previewSeason has $previewSeasonTotal eps)" else ""
+                                "Enter current season and episode$totalSuffix:"
+                            }
+                            else -> "${progressEditPrompt(entry)}:"
                         },
                         color = LXTextSecondary,
                         style = MaterialTheme.typography.bodyMedium
@@ -1545,7 +1585,7 @@ private fun DetailProgressCard(
                                 )
                             )
                         }
-                    } else {
+                    } else if (!isMovie) {
                         val isCustomGame = entry.mediaType == MediaType.GAME && entry.effectiveGameTrackingUnit() == TrackingUnit.CUSTOM
                         OutlinedTextField(
                             value = editInput,
@@ -1573,25 +1613,123 @@ private fun DetailProgressCard(
                             )
                         )
                     }
+
+                    if (isVideo || isMovie) {
+                        PlaybackTimeInputSection(
+                            rawText = editPlaybackInput,
+                            onRawTextChange = { input ->
+                                editPlaybackInput = input
+                                if (isMovie && input.isNotBlank()) {
+                                    editMovieCompleted = false
+                                }
+                                if (editPlaybackError != null) {
+                                    editPlaybackError = AddEditInputParsers.parsePlaybackTimeSeconds(input).error
+                                }
+                            },
+                            previewSeconds = if (parsedPlaybackPreview.isValid) parsedPlaybackPreview.value else null,
+                            runtimeMinutes = runtimeMinutes,
+                            errorText = editPlaybackError,
+                            onSelectPresetMinutes = { minVal ->
+                                editPlaybackError = null
+                                if (minVal == null) {
+                                    editPlaybackInput = ""
+                                } else {
+                                    editPlaybackInput = minVal.toString()
+                                    if (isMovie) {
+                                        editMovieCompleted = false
+                                    }
+                                }
+                            },
+                            onClear = {
+                                editPlaybackInput = ""
+                                editPlaybackError = null
+                            },
+                            onImeDone = {
+                                val res = AddEditInputParsers.parsePlaybackTimeSeconds(editPlaybackInput)
+                                editPlaybackError = res.error
+                                if (res.isValid) {
+                                    editPlaybackInput = AddEditInputParsers.formatPlaybackSeconds(res.value)
+                                    focusManager.clearFocus()
+                                }
+                            },
+                            containerColor = LXSurfaceBlack,
+                            borderColor = LXBorder.copy(alpha = 0.6f)
+                        )
+                    }
+
+                    if (isMovie) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(LXSurfaceBlack)
+                                .border(1.dp, LXBorder.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                                .clickable {
+                                    val next = !editMovieCompleted
+                                    editMovieCompleted = next
+                                    if (next) {
+                                        editPlaybackInput = ""
+                                        editPlaybackError = null
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Mark film as watched",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = LXTextPrimary
+                            )
+                            Switch(
+                                checked = editMovieCompleted,
+                                onCheckedChange = { checked ->
+                                    editMovieCompleted = checked
+                                    if (checked) {
+                                        editPlaybackInput = ""
+                                        editPlaybackError = null
+                                    }
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = LXBackgroundBlack,
+                                    checkedTrackColor = LXPrimaryGreen,
+                                    uncheckedThumbColor = LXTextSecondary,
+                                    uncheckedTrackColor = LXSurfaceElevated
+                                )
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
+                        val parsedPlayback = if (isVideo || isMovie) {
+                            AddEditInputParsers.parsePlaybackTimeSeconds(editPlaybackInput)
+                        } else {
+                            FieldParseResult(null, null)
+                        }
+                        if (!parsedPlayback.isValid) {
+                            editPlaybackError = parsedPlayback.error
+                            return@Button
+                        }
+
                         val isCustomGame = entry.mediaType == MediaType.GAME && entry.effectiveGameTrackingUnit() == TrackingUnit.CUSTOM
-                        if (isShowWithSeasons) {
+                        if (isMovie) {
+                            onSetMovieProgress(editMovieCompleted, if (editMovieCompleted) null else parsedPlayback.value)
+                        } else if (isShowWithSeasons) {
                             val parsedEp = editInput.toIntOrNull()
                             val parsedSeason = editSeasonInput.toIntOrNull() ?: entry.currentSeasons
                             if (parsedEp != null) {
-                                onSetShowProgress(parsedSeason, parsedEp)
+                                onSetShowProgress(parsedSeason, parsedEp, parsedPlayback.value)
                             }
                         } else if (isCustomGame) {
                             val parsedDouble = editInput.toDoubleOrNull() ?: 0.0
-                            onSetProgress(parsedDouble)
+                            onSetProgress(parsedDouble, null)
                         } else {
                             val parsedEp = editInput.toIntOrNull()
                             if (parsedEp != null) {
-                                onSetProgress(parsedEp.toDouble())
+                                onSetProgress(parsedEp.toDouble(), parsedPlayback.value)
                             }
                         }
                         showEditDialog = false

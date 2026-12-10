@@ -746,10 +746,11 @@ class SearchViewModel(
 
     val uiState: StateFlow<SearchUiState> = combine(
         _uiState,
-        repository.getAllEntries(),
-        repository.customCategories,
-        repository.allSubCategories
-    ) { state: SearchUiState, allEntries: List<MediaEntry>, customCats: List<CustomCategory>, subCats: List<SubCategory> ->
+        repository.activeUserMediaSnapshot()
+    ) { state: SearchUiState, snapshot ->
+        val allEntries = snapshot.entries
+        val customCats = snapshot.customCategories
+        val subCats = snapshot.subCategories
         val updatedResults = state.results.map { item ->
             val match = allEntries.firstOrNull { entry ->
                 entry.matchesExternal(

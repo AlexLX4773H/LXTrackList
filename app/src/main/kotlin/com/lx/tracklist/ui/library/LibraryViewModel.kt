@@ -713,11 +713,12 @@ class LibraryViewModel(private val repository: MediaRepository) : ViewModel() {
 
     val uiState: StateFlow<LibraryUiState> = combine(
         _filterState,
-        repository.getAllEntries(),
-        repository.customCategories,
-        repository.allSubCategories,
+        repository.activeUserMediaSnapshot(),
         FailedCoverTracker.failedEntryIds
-    ) { filter, allEntries, customCats, subCats, failedCoverIds ->
+    ) { filter, snapshot, failedCoverIds ->
+        val allEntries = snapshot.entries
+        val customCats = snapshot.customCategories
+        val subCats = snapshot.subCategories
         // Distinct available tags and tag counts across all user entries
         val allAvailableTags = allEntries
             .flatMap { it.getTagList() }

@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-1.0.5-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-1.0.6-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -15,13 +15,12 @@
   <img src="https://img.shields.io/badge/Privacy-100%25_Local_&_Offline_First-success?style=flat-square" alt="Privacy" />
 </p>
 
-## What's new in 1.0.5
+## What's new in 1.0.6
 
-1.0.5 lets you choose the order of your profiles, and the Cover Image filter now finds every source's placeholder image, not just MyAnimeList's.
+1.0.6 lets you set Watch Position directly from entry detail pages and fixes a brief content flash when switching away from a passkey-locked profile.
 
-- **Choose your profile order.** Settings → Content & Organization → Profile Order lists your profiles in the order Switch Profile shows them. Drag a profile by its handle or use its arrows; each move is saved at once. New profiles go to the end, and Reset to Creation Order puts them back in the order you made them.
-- **Placeholder filter for every source.** Library → Advanced Filters → Cover Image now cycles Has Cover → Broken URL → Placeholder → No Cover. Placeholder lists entries whose cover is a source's stand-in image: MyAnimeList's icons, question marks, and "N/A" images, AniList's default cover, MangaDex's "cover not found", IGDB's "cover missing", the "no cover" images of Google Books, Open Library, and Goodreads, and common no-image files from Mihon/Tachiyomi sources. Cards show the app's own placeholder for them, and Fetch Missing replaces them.
-- **Fewer stand-ins saved as covers.** Searches and syncs no longer save AniList's, Kitsu's, or Open Library's stand-in as a poster. Open Library's "no cover" ids (`-1`) are skipped, and its ISBN covers now answer "not found" instead of a blank image, so a book without a cover shows under Broken URL and Fetch Missing tries the next source.
+- **Set Watch Position on entry detail pages.** For Anime, TV Shows, and Movies, tapping the progress card (or **Set watch position**) opens **Set Progress** / **Set Season & Episode** with the same **Watch Position** editor as Add/Edit (`15`, `12:30`, `1:15:10`, or `1h 15m 20s`, plus `1/4`, `1/2`, and `3/4` presets when runtime is known, and **Clear**). For Movies, **Set Progress** replaces the old `0 / 1` Film input with Watch Position and a **Mark film as watched** switch.
+- **No content flash when switching from a locked profile.** Switching profiles from the `Unlock Profile` lock screen or the in-app switcher now keeps the screen blank until the target profile, its theme, and its library finish loading, so locked-profile entries and wallpapers never appear during the transition.
 
 ## Overview
 
@@ -206,7 +205,7 @@ Settings can check GitHub Releases for a new version. You see the release title,
 
 ### Profile passkeys
 
-Any profile can have an optional passkey. It keeps that profile's library, watch and reading history, and adult content filters away from anyone else using the phone. The 4-digit passkey is stored on the device without hashing, so treat it as a casual privacy lock, not real security.
+Any profile can have an optional passkey. It keeps that profile's library, watch and reading history, and adult content filters away from anyone else using the phone. While switching away from a locked profile, the screen stays blank until the next profile finishes loading. The 4-digit passkey is stored on the device without hashing, so treat it as a casual privacy lock, not real security.
 
 ### Related media and albums
 
@@ -216,10 +215,10 @@ Entry details list related titles: sequels, prequels, the parent story, side sto
 
 Each media type has its own progress fields:
 
-- Anime: total and watched episodes, seasons, your position inside an episode (`m:ss` / `h:mm:ss`), airing status (NYA for upcoming titles), broadcast schedule, countdowns, and type (TV, Movie, OVA, ONA, Special).
+- Anime: total and watched episodes, seasons, your position inside an episode (`m:ss` / `h:mm:ss`, editable directly from the detail page's **Set Progress** dialog or in Add/Edit), airing status (NYA for upcoming titles), broadcast schedule, countdowns, and type (TV, Movie, OVA, ONA, Special).
 - Manga and manhwa: chapters, volumes, or pages. Progress uses whichever of these you fill in, and future releases show NYP.
 - Light novels: looked up through AniList's `NOVEL` format in GraphQL, then mapped to the MyAnimeList manga id (`idMal`) so they don't get matched to a doujinshi or an unrelated manga adaptation.
-- Movies and live-action TV: single movies or whole franchises, runtime in minutes, TV seasons, current episode, and your watch position to the second (`m:ss` / `h:mm:ss`).
+- Movies and live-action TV: single movies or whole franchises, runtime in minutes, TV seasons, current episode, and your watch position to the second (`m:ss` / `h:mm:ss`), editable from both the detail page and Add/Edit.
 - Books: pages read, total chapters, volumes, ISBN, and authors, from Google Books and Open Library.
 - Music: artist, album and track number, exact length (`m:ss`), listening dates, relisten count, genres, and the album's other tracks from Apple Music / iTunes, MusicBrainz, and the Cover Art Archive.
 - Video games: completion percentage (0–100%) or custom milestones (Levels, Cities, Chapters, Missions, Hours, Quests) with decimals allowed (`10.5` hours). Also platforms with their own icons (PC, PS, Xbox, Switch, Mobile, Retro), play dates, replay counts, and position in a franchise.

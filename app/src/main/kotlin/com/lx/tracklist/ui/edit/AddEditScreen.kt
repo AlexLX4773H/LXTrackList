@@ -3956,123 +3956,39 @@ private fun CurrentPlaybackTimeSection(
         pendingCommits = pendingCommits
     )
     val playbackError = playbackField.error()
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
-            .background(LXSurfaceElevated)
-            .padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = "Current Watch Time (Optional)",
-                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                color = LXTextPrimary
-            )
-            if (currentTimeSeconds != null && currentTimeSeconds > 0) {
-                val formatted = com.lx.tracklist.util.DurationFormatter.formatRuntimeSeconds(currentTimeSeconds)
-                val pctStr = if (runtimeMinutes != null && runtimeMinutes > 0) {
-                    val pct = ((currentTimeSeconds.toDouble() * 100.0) / (runtimeMinutes.toDouble() * 60.0)).toInt().coerceIn(0, 100)
-                    " • $pct%"
-                } else ""
-                Text(
-                    text = "$formatted$pctStr",
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                    color = LXPrimaryGreen
-                )
-            }
-        }
-
-        OutlinedTextField(
-            value = playbackField.text(),
-            onValueChange = playbackField.onValueChange,
-            label = { Text("Watch Position (min or m:ss)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            placeholder = { Text("e.g. 15 or 12:30 or 1h 15m 20s") },
-            isError = playbackError != null,
-            supportingText = playbackError?.let { err -> { Text(err, color = LXErrorRed) } },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(
-                onDone = {
-                    if (playbackField.commit()) {
-                        focusManager.clearFocus()
-                    }
-                }
-            ),
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(playbackField.modifier),
-            colors = outlinedColors(),
-            singleLine = true,
-            maxLines = 1
-        )
-
-        // Quick fractional presets if runtime is known
-        if (runtimeMinutes != null && runtimeMinutes > 0) {
-            val q1 = (runtimeMinutes * 0.25).roundToInt().coerceAtLeast(1)
-            val q2 = (runtimeMinutes * 0.50).roundToInt().coerceAtLeast(1)
-            val q3 = (runtimeMinutes * 0.75).roundToInt().coerceAtLeast(1)
-
-            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    listOf(
-                        "1/4 (${q1}m)" to q1,
-                        "1/2 (${q2}m)" to q2,
-                        "3/4 (${q3}m)" to q3
-                    ).forEach { (label, minVal) ->
-                        val secVal = minVal * 60
-                        val isSelected = currentTimeSeconds == secVal
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = {
-                                if (isSelected) {
-                                    playbackField.setTextAndClearError("")
-                                    onUpdateTime(null)
-                                } else {
-                                    playbackField.setTextAndClearError(minVal.toString())
-                                    onUpdateTime(secVal)
-                                }
-                                focusManager.clearFocus()
-                            },
-                            label = { Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false) },
-                            modifier = Modifier.height(28.dp),
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = LXPrimaryGreen,
-                                selectedLabelColor = LXBackgroundBlack,
-                                containerColor = LXSurfaceBlack,
-                                labelColor = LXTextSecondary
-                            )
-                        )
-                    }
-
-                    if (currentTimeSeconds != null && currentTimeSeconds > 0) {
-                        TextButton(
-                            onClick = {
-                                playbackField.setTextAndClearError("")
-                                onUpdateTime(null)
-                                focusManager.clearFocus()
-                            },
-                            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
-                            modifier = Modifier.height(28.dp)
-                        ) {
-                            Text("Clear", color = LXErrorRed, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
-                        }
-                    }
-                }
-            }
-        }
+    val liveSeconds = AddEditInputParsers.parsePlaybackTimeSeconds(playbackField.text()).let { parsed ->
+        if (parsed.isValid) parsed.value else currentTimeSeconds
     }
+
+    com.lx.tracklist.ui.components.PlaybackTimeInputSection(
+        rawText = playbackField.text(),
+        onRawTextChange = playbackField.onValueChange,
+        previewSeconds = liveSeconds,
+        runtimeMinutes = runtimeMinutes,
+        errorText = playbackError,
+        onSelectPresetMinutes = { minVal ->
+            if (minVal == null) {
+                playbackField.setTextAndClearError("")
+                onUpdateTime(null)
+            } else {
+                playbackField.setTextAndClearError(minVal.toString())
+                onUpdateTime(minVal * 60)
+            }
+        },
+        onClear = {
+            playbackField.setTextAndClearError("")
+            onUpdateTime(null)
+        },
+        fieldModifier = playbackField.modifier,
+        onImeDone = {
+            if (playbackField.commit()) {
+                focusManager.clearFocus()
+            }
+        },
+        fieldLabel = "Watch Position (min or m:ss)",
+        chipHeight = 28.dp,
+        containerColor = LXSurfaceElevated
+    )
 }
 
 /** Sync-from-DB dropdown title per source (DEAD-02: one menu item instead of 9 copies). */

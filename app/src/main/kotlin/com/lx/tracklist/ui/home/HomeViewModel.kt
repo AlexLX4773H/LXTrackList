@@ -78,10 +78,35 @@ data class HomeUiState(
     val subCategories: List<SubCategory> = emptyList(),
     val subCategoryCounts: Map<String, Int> = emptyMap(),
     val activeUser: UserProfile = UserProfile(id = 1L, name = "Main Profile", isDefault = true),
+    val entriesUserId: Long = 1L,
+    val isSwitchingUser: Boolean = false,
     val allUsers: List<UserProfile> = emptyList(),
     val isSwipeToSwitchTabsEnabled: Boolean = true,
     val isUserInitialized: Boolean = false
 )
+
+private data class SwitchControlState(
+    val targetUserId: Long? = null,
+    val isSwitchInFlight: Boolean = false,
+    val isCreatingUser: Boolean = false
+)
+
+/**
+ * Returns true while a profile switch or creation is in progress, or when the emitted Room
+ * media snapshot does not yet belong to [activeUserId] / [targetUserId].
+ */
+internal fun isHomeProfileSwitchPending(
+    activeUserId: Long,
+    snapshotUserId: Long,
+    targetUserId: Long?,
+    isSwitchInFlight: Boolean,
+    isCreatingUser: Boolean
+): Boolean {
+    if (isSwitchInFlight || isCreatingUser) return true
+    if (activeUserId != snapshotUserId) return true
+    if (targetUserId != null && (activeUserId != targetUserId || snapshotUserId != targetUserId)) return true
+    return false
+}
 
 private data class FilterState(
     val category: MediaType = MediaType.ANIME,
@@ -115,6 +140,7 @@ private data class UserAndSettingsContext(
 class HomeViewModel(private val repository: MediaRepository) : ViewModel() {
 
     private val _filterState = MutableStateFlow(FilterState())
+    private val _switchControlState = MutableStateFlow(SwitchControlState())
     private var lastAppliedProfile: UserProfile? = null
 
     init {
@@ -197,11 +223,20 @@ class HomeViewModel(private val repository: MediaRepository) : ViewModel() {
 
     val uiState: StateFlow<HomeUiState> = combine(
         _filterState,
-        repository.getAllEntries(),
-        repository.customCategories,
-        repository.allSubCategories,
-        userAndSettingsContextFlow
-    ) { filter, allEntries, customCats, allSubCats, ctx ->
+        repository.activeUserMediaSnapshot(),
+        userAndSettingsContextFlow,
+        _switchControlState
+    ) { filter, snapshot, ctx, switchControl ->
+        val allEntries = snapshot.entries
+        val customCats = snapshot.customCategories
+        val allSubCats = snapshot.subCategories
+        val isSwitchingUser = isHomeProfileSwitchPending(
+            activeUserId = ctx.activeUser.id,
+            snapshotUserId = snapshot.userId,
+            targetUserId = switchControl.targetUserId,
+            isSwitchInFlight = switchControl.isSwitchInFlight,
+            isCreatingUser = switchControl.isCreatingUser
+        )
         val resolvedCategory = resolveHomeActiveCategory(customCats, filter.customCategory, filter.category)
         val activeKey = filter.customCategory ?: resolvedCategory.name
 
@@ -291,6 +326,8 @@ class HomeViewModel(private val repository: MediaRepository) : ViewModel() {
             subCategories = subCatsForActive,
             subCategoryCounts = subCatCounts,
             activeUser = ctx.activeUser,
+            entriesUserId = snapshot.userId,
+            isSwitchingUser = isSwitchingUser,
             allUsers = ctx.allUsers,
             isSwipeToSwitchTabsEnabled = ctx.isSwipeEnabled,
             isUserInitialized = ctx.isUserInitialized
@@ -378,6 +415,9 @@ class HomeViewModel(private val repository: MediaRepository) : ViewModel() {
         val targetCustomCat = profile.defaultCustomCategory?.trim()?.ifBlank { null }
         val targetSubCat = profile.defaultSubCategory?.trim()?.ifBlank { null }
         val targetStatus = profile.defaultStatus
+        _switchControlState.update {
+            it.copy(targetUserId = profile.id, isSwitchInFlight = true)
+        }
         _filterState.update {
             it.copy(
                 category = targetCat,
@@ -390,7 +430,11 @@ class HomeViewModel(private val repository: MediaRepository) : ViewModel() {
             )
         }
         viewModelScope.launch {
-            repository.switchUser(profile)
+            try {
+                repository.switchUser(profile)
+            } finally {
+                _switchControlState.update { it.copy(isSwitchInFlight = false) }
+            }
         }
     }
 
@@ -399,11 +443,22 @@ class HomeViewModel(private val repository: MediaRepository) : ViewModel() {
         colorHex: String,
         avatarImageUri: String? = null,
         passKey: String? = null,
-        onCreated: (() -> Unit)? = null
+        onCreated: ((UserProfile?) -> Unit)? = null
     ) {
+        _switchControlState.update { it.copy(isCreatingUser = true, targetUserId = null) }
         viewModelScope.launch {
-            repository.createUser(name, colorHex, avatarImageUri, passKey)
-            onCreated?.invoke()
+            var created: UserProfile? = null
+            try {
+                created = repository.createUser(name, colorHex, avatarImageUri, passKey)
+                _switchControlState.update { it.copy(targetUserId = created.id, isCreatingUser = false) }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                _switchControlState.update { it.copy(isCreatingUser = false) }
+                throw e
+            } catch (_: Throwable) {
+                _switchControlState.update { it.copy(isCreatingUser = false) }
+            } finally {
+                onCreated?.invoke(created)
+            }
         }
     }
 
@@ -414,8 +469,21 @@ class HomeViewModel(private val repository: MediaRepository) : ViewModel() {
     }
 
     fun deleteUser(profile: UserProfile) {
+        val deletingActive = profile.id == repository.activeUser.value.id
+        if (deletingActive) {
+            _switchControlState.update { it.copy(targetUserId = null, isSwitchInFlight = true) }
+        }
         viewModelScope.launch {
-            repository.deleteUser(profile)
+            try {
+                repository.deleteUser(profile)
+            } finally {
+                if (deletingActive) {
+                    val newActiveId = repository.activeUser.value.id
+                    _switchControlState.update {
+                        it.copy(targetUserId = newActiveId, isSwitchInFlight = false)
+                    }
+                }
+            }
         }
     }
 

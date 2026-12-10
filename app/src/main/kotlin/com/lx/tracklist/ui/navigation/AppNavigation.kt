@@ -37,6 +37,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -118,20 +119,83 @@ fun AppNavigation() {
     val context = LocalContext.current
     val activity = context as? Activity
 
-    androidx.compose.runtime.LaunchedEffect(homeState.activeUser.id, homeState.isUserInitialized) {
+    LaunchedEffect(homeState.activeUser.id, homeState.isUserInitialized) {
         if (homeState.isUserInitialized) {
             ThemeManager.loadForProfile(homeState.activeUser.id, context)
         }
     }
 
-    var isAppUnlocked by rememberSaveable { mutableStateOf(false) }
+    var unlockedUserId by rememberSaveable { mutableStateOf<Long?>(null) }
     var showUnlockDialog by remember { mutableStateOf(true) }
+    var pendingSwitchUserId by remember { mutableStateOf<Long?>(null) }
+    var pendingCreateUser by remember { mutableStateOf(false) }
 
-    val activePasskey = homeState.activeUser.passKey
-    val isProtected = !activePasskey.isNullOrBlank()
-    val needsUnlock = homeState.isUserInitialized && isProtected && !isAppUnlocked
+    LaunchedEffect(
+        pendingSwitchUserId,
+        homeState.activeUser.id,
+        homeState.entriesUserId,
+        homeState.isSwitchingUser,
+        ThemeManager.currentProfileId
+    ) {
+        val targetId = pendingSwitchUserId ?: return@LaunchedEffect
+        if (homeState.activeUser.id == targetId &&
+            homeState.entriesUserId == targetId &&
+            !homeState.isSwitchingUser &&
+            ThemeManager.currentProfileId == targetId
+        ) {
+            pendingSwitchUserId = null
+        }
+    }
 
-    if (!homeState.isUserInitialized) {
+    fun startUserSwitch(
+        targetUser: com.lx.tracklist.data.model.UserProfile,
+        passkeyVerified: Boolean,
+        resetBackStack: Boolean
+    ) {
+        val canUnlock = targetUser.passKey.isNullOrBlank() || passkeyVerified
+        pendingSwitchUserId = targetUser.id
+        unlockedUserId = if (canUnlock) targetUser.id else null
+        showUnlockDialog = !canUnlock
+        ThemeManager.loadForProfile(targetUser.id, context)
+        homeViewModel.switchUser(targetUser)
+        homeViewModel.setUserSwitcherOpen(false)
+        if (resetBackStack) {
+            backStack = listOf(NavDestination.Home)
+        }
+    }
+
+    fun startUserCreate(
+        name: String,
+        color: String,
+        avatarUri: String?,
+        passKey: String?,
+        resetBackStack: Boolean
+    ) {
+        pendingCreateUser = true
+        homeViewModel.setUserSwitcherOpen(false)
+        homeViewModel.createUser(name, color, avatarUri, passKey) { saved ->
+            if (saved != null) {
+                ThemeManager.loadForProfile(saved.id, context)
+                unlockedUserId = saved.id
+                showUnlockDialog = false
+                pendingSwitchUserId = saved.id
+                if (resetBackStack) {
+                    backStack = listOf(NavDestination.Home)
+                }
+            }
+            pendingCreateUser = false
+        }
+    }
+
+    if (shouldHideContentForProfileSwitch(
+            isUserInitialized = homeState.isUserInitialized,
+            isViewModelSwitching = homeState.isSwitchingUser,
+            pendingSwitchUserId = pendingSwitchUserId,
+            pendingCreateUser = pendingCreateUser,
+            activeUserId = homeState.activeUser.id,
+            entriesUserId = homeState.entriesUserId
+        )
+    ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -139,6 +203,11 @@ fun AppNavigation() {
         )
         return
     }
+
+    val activePasskey = homeState.activeUser.passKey
+    val isProtected = !activePasskey.isNullOrBlank()
+    val isAppUnlocked = unlockedUserId == homeState.activeUser.id
+    val needsUnlock = homeState.isUserInitialized && isProtected && !isAppUnlocked
 
     if (needsUnlock) {
         BackHandler {
@@ -229,7 +298,7 @@ fun AppNavigation() {
                     properties = androidx.compose.ui.window.DialogProperties(dismissOnClickOutside = false),
                     onExplicitDismiss = { activity?.finish() },
                     onSuccess = {
-                        isAppUnlocked = true
+                        unlockedUserId = homeState.activeUser.id
                         showUnlockDialog = false
                     },
                     onDismiss = {
@@ -245,22 +314,10 @@ fun AppNavigation() {
                 allUsers = homeState.allUsers,
                 requirePinForActive = true,
                 onSelectUser = { targetUser, passkeyVerified ->
-                    homeViewModel.switchUser(targetUser)
-                    if (targetUser.passKey.isNullOrBlank() || passkeyVerified) {
-                        isAppUnlocked = true
-                        showUnlockDialog = false
-                    } else {
-                        isAppUnlocked = false
-                        showUnlockDialog = true
-                    }
-                    homeViewModel.setUserSwitcherOpen(false)
+                    startUserSwitch(targetUser, passkeyVerified, resetBackStack = false)
                 },
                 onCreateUser = { name, color, avatarUri, passKey ->
-                    homeViewModel.createUser(name, color, avatarUri, passKey) {
-                        isAppUnlocked = true
-                        showUnlockDialog = false
-                    }
-                    homeViewModel.setUserSwitcherOpen(false)
+                    startUserCreate(name, color, avatarUri, passKey, resetBackStack = false)
                 },
                 onUpdateUser = { homeViewModel.updateUser(it) },
                 onDeleteUser = { homeViewModel.deleteUser(it) },
@@ -469,13 +526,11 @@ fun AppNavigation() {
             activeUser = homeState.activeUser,
             allUsers = homeState.allUsers,
             requirePinForActive = false,
-            onSelectUser = { targetUser, _ ->
-                homeViewModel.switchUser(targetUser)
-                backStack = listOf(NavDestination.Home)
+            onSelectUser = { targetUser, passkeyVerified ->
+                startUserSwitch(targetUser, passkeyVerified, resetBackStack = true)
             },
             onCreateUser = { name, color, avatarUri, passKey ->
-                homeViewModel.createUser(name, color, avatarUri, passKey)
-                backStack = listOf(NavDestination.Home)
+                startUserCreate(name, color, avatarUri, passKey, resetBackStack = true)
             },
             onUpdateUser = { homeViewModel.updateUser(it) },
             onDeleteUser = {
@@ -787,3 +842,20 @@ private val NavIndicatorWidth = 48.dp
 private val NavIndicatorHeight = 28.dp
 private val NavIconArtIndicatorWidth = 36.dp
 private val NavIconArtIndicatorHeight = 32.dp
+
+/**
+ * Returns true while profile data is initializing or a profile switch/creation is still in flight,
+ * ensuring no locked or stale profile content is composed during transitions.
+ */
+internal fun shouldHideContentForProfileSwitch(
+    isUserInitialized: Boolean,
+    isViewModelSwitching: Boolean,
+    pendingSwitchUserId: Long?,
+    pendingCreateUser: Boolean,
+    activeUserId: Long,
+    entriesUserId: Long
+): Boolean {
+    if (!isUserInitialized || isViewModelSwitching || pendingCreateUser) return true
+    if (pendingSwitchUserId != null) return true
+    return activeUserId != entriesUserId
+}

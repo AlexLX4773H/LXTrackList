@@ -562,50 +562,38 @@ class DetailViewModel(
         }
     }
 
-    fun setProgress(newProgress: Int) {
-        setProgress(newProgress.toDouble())
+    fun setProgress(newProgress: Int, watchPositionSeconds: Int? = null) {
+        setProgress(newProgress.toDouble(), watchPositionSeconds)
     }
 
-    fun setProgress(newProgress: Double) {
+    fun setProgress(newProgress: Double, watchPositionSeconds: Int? = null) {
         val cur = entry.value ?: return
         val clampedInt = max(0, newProgress.toInt())
         if (cur.hasSeasonEpisodeTracking()) {
-            setShowProgress(cur.currentSeasons, clampedInt)
+            setShowProgress(cur.currentSeasons, clampedInt, watchPositionSeconds)
             return
         }
         viewModelScope.launch {
-            repository.update(applySetProgress(cur, newProgress))
+            repository.update(applySetProgress(cur, newProgress, watchPositionSeconds = watchPositionSeconds))
         }
     }
 
-    fun setShowProgress(season: Int, episode: Int) {
+    fun setShowProgress(season: Int, episode: Int, watchPositionSeconds: Int? = null) {
         val cur = entry.value ?: return
         if (cur.mediaType != MediaType.SHOW) {
-            setProgress(episode)
+            setProgress(episode, watchPositionSeconds)
             return
         }
-        val effectiveSeasons = cur.getEffectiveTotalSeasons()
-        val targetSeason = season.coerceIn(1, effectiveSeasons)
-        val targetEp = max(0, episode)
-        val now = System.currentTimeMillis()
         viewModelScope.launch {
-            val isDone = if (cur.hasSeasonEpisodeTracking()) {
-                val seasonTotal = cur.getTotalEpisodesForSeason(targetSeason)
-                targetSeason >= effectiveSeasons && seasonTotal > 0 && targetEp >= seasonTotal
-            } else {
-                cur.totalEpisodes > 0 && targetEp >= cur.totalEpisodes && targetSeason >= cur.totalSeasons
-            }
-            val newStatus = if (isDone) MediaStatus.COMPLETED else cur.status
-            val updated = cur.copy(
-                currentSeasons = targetSeason,
-                currentEpisodes = targetEp,
-                currentTimeMinutes = null,
-                currentTimeSeconds = null,
-                status = newStatus,
-                finishDate = if (newStatus == MediaStatus.COMPLETED && cur.finishDate == null) now else cur.finishDate,
-                updatedAt = now
-            )
-            repository.update(updated)
+            repository.update(applySetShowProgress(cur, season, episode, watchPositionSeconds))
+        }
+    }
+
+    fun setMovieProgress(markCompleted: Boolean, watchPositionSeconds: Int? = null) {
+        val cur = entry.value ?: return
+        if (cur.mediaType != MediaType.MOVIE) return
+        viewModelScope.launch {
+            repository.update(applySetMovieProgress(cur, markCompleted, watchPositionSeconds))
         }
     }
 
@@ -1155,6 +1143,7 @@ class DetailViewModel(
         internal fun applySetProgress(
             cur: MediaEntry,
             newProgress: Double,
+            watchPositionSeconds: Int? = null,
             now: Long = System.currentTimeMillis()
         ): MediaEntry {
             val clampedInt = max(0, newProgress.toInt())
@@ -1163,10 +1152,13 @@ class DetailViewModel(
                 MediaType.ANIME, MediaType.SHOW -> {
                     val isDone = cur.totalEpisodes > 0 && clampedInt >= cur.totalEpisodes
                     val newStatus = if (isDone) MediaStatus.COMPLETED else cur.status
+                    val transitionedToCompleted = newStatus == MediaStatus.COMPLETED && cur.status != MediaStatus.COMPLETED
+                    val sanitizedSec = if (transitionedToCompleted) null else watchPositionSeconds?.takeIf { it > 0 }
+                    val sanitizedMin = sanitizedSec?.let { (it / 60).takeIf { mins -> mins > 0 } }
                     cur.copy(
                         currentEpisodes = clampedInt,
-                        currentTimeMinutes = null,
-                        currentTimeSeconds = null,
+                        currentTimeMinutes = sanitizedMin,
+                        currentTimeSeconds = sanitizedSec,
                         status = newStatus,
                         finishDate = if (newStatus == MediaStatus.COMPLETED && cur.finishDate == null) now else cur.finishDate,
                         updatedAt = now
@@ -1239,6 +1231,65 @@ class DetailViewModel(
                     }
                 }
             }
+        }
+
+        /** Updates TV show season, episode, and optional intra-episode watch position. */
+        internal fun applySetShowProgress(
+            cur: MediaEntry,
+            season: Int,
+            episode: Int,
+            watchPositionSeconds: Int? = null,
+            now: Long = System.currentTimeMillis()
+        ): MediaEntry {
+            val effectiveSeasons = cur.getEffectiveTotalSeasons()
+            val targetSeason = season.coerceIn(1, effectiveSeasons)
+            val targetEp = max(0, episode)
+            val isDone = if (cur.hasSeasonEpisodeTracking()) {
+                val seasonTotal = cur.getTotalEpisodesForSeason(targetSeason)
+                targetSeason >= effectiveSeasons && seasonTotal > 0 && targetEp >= seasonTotal
+            } else {
+                cur.totalEpisodes > 0 && targetEp >= cur.totalEpisodes && targetSeason >= cur.totalSeasons
+            }
+            val newStatus = if (isDone) MediaStatus.COMPLETED else cur.status
+            val transitionedToCompleted = newStatus == MediaStatus.COMPLETED && cur.status != MediaStatus.COMPLETED
+            val sanitizedSec = if (transitionedToCompleted) null else watchPositionSeconds?.takeIf { it > 0 }
+            val sanitizedMin = sanitizedSec?.let { (it / 60).takeIf { mins -> mins > 0 } }
+            return cur.copy(
+                currentSeasons = targetSeason,
+                currentEpisodes = targetEp,
+                currentTimeMinutes = sanitizedMin,
+                currentTimeSeconds = sanitizedSec,
+                status = newStatus,
+                finishDate = if (newStatus == MediaStatus.COMPLETED && cur.finishDate == null) now else cur.finishDate,
+                updatedAt = now
+            )
+        }
+
+        /** Updates Movie completion state or custom watch position in seconds. */
+        internal fun applySetMovieProgress(
+            cur: MediaEntry,
+            markCompleted: Boolean,
+            watchPositionSeconds: Int? = null,
+            now: Long = System.currentTimeMillis()
+        ): MediaEntry {
+            if (markCompleted) {
+                return cur.copy(
+                    status = MediaStatus.COMPLETED,
+                    currentTimeMinutes = null,
+                    currentTimeSeconds = null,
+                    finishDate = cur.finishDate ?: now,
+                    updatedAt = now
+                )
+            }
+            val newStatus = if (cur.status == MediaStatus.COMPLETED) MediaStatus.WATCHING else cur.status
+            val sanitizedSec = watchPositionSeconds?.takeIf { it > 0 }
+            val sanitizedMin = sanitizedSec?.let { (it / 60).takeIf { mins -> mins > 0 } }
+            return cur.copy(
+                status = newStatus,
+                currentTimeMinutes = sanitizedMin,
+                currentTimeSeconds = sanitizedSec,
+                updatedAt = now
+            )
         }
 
         internal fun resolveRelatedLoadContext(explicitContext: Context?): Context? =
