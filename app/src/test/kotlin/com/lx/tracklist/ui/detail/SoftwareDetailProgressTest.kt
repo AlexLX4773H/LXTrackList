@@ -4,9 +4,13 @@ import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaStatus
 import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.data.model.TrackingUnit
+import com.lx.tracklist.data.remote.SoftwareDetails
+import com.lx.tracklist.data.remote.SoftwareMetadataManager
 import com.lx.tracklist.data.repository.softwareIdsNeedingHourFill
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
+import java.io.IOException
 
 class SoftwareDetailProgressTest {
 
@@ -88,5 +92,41 @@ class SoftwareDetailProgressTest {
         assertEquals("35", detailHeroCurrentText(sw(35.0), 35.0))
         val anime = MediaEntry(title = "A", mediaType = MediaType.ANIME, status = MediaStatus.WATCHING)
         assertEquals("7", detailHeroCurrentText(anime, 7.0))
+    }
+
+    @Test
+    fun refreshFailureIsNotReportedAsNoMatch() {
+        val failureMsg = DetailViewModel.softwareRefreshFailureMessage(
+            result = Result.failure(IOException(SoftwareMetadataManager.ALL_PROVIDERS_FAILED_MESSAGE)),
+            sourceDisplayName = "Wikidata",
+            title = "Blender"
+        )
+        assertEquals(
+            "Failed to refresh from Wikidata: Couldn't reach Wikidata, Flathub, or the App Store. Please check your connection and try again.",
+            failureMsg
+        )
+
+        val unknownMsg = DetailViewModel.softwareRefreshFailureMessage(
+            result = Result.failure(IOException()),
+            sourceDisplayName = "Wikidata",
+            title = "Blender"
+        )
+        assertEquals("Failed to refresh from Wikidata: Unknown error", unknownMsg)
+
+        val notFoundMsg = DetailViewModel.softwareRefreshFailureMessage(
+            result = Result.success(null),
+            sourceDisplayName = "Wikidata",
+            title = "Blender"
+        )
+        assertEquals("No matching software found for \"Blender\"", notFoundMsg)
+
+        val okMsg = DetailViewModel.softwareRefreshFailureMessage(
+            result = Result.success(
+                SoftwareDetails(externalId = "Q173136", externalSource = "Wikidata", title = "Blender")
+            ),
+            sourceDisplayName = "Wikidata",
+            title = "Blender"
+        )
+        assertNull(okMsg)
     }
 }

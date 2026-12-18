@@ -29,8 +29,8 @@ Status values: `TODO` → `IN PROGRESS` → `DONE`, or `BLOCKED` (explain why in
 | 8 | F-05 | important | App Store throttle is per search, not per request | DONE | a72c5fd | Tests: `MinSpacingGateTest` (`backToBackCallsAtZeroSleepZeroThreeThousandAndThreeThousand`, `callAfterFiveThousandMsDoesNotSleep`, `callAfterOneThousandMsSleepsTwoThousandMs`) |
 | 9 | F-08 | important | Two Software Sync jobs can start at once | DONE | 9356c0b | no test (by design) |
 | 10 | F-02 | important | "video game" substring excludes real apps (Steam, emulators) | DONE | 7a9fa9c | Tests: `descriptionExclusionRule` |
-| 11 | F-06 | important | Adding as Completed keeps 0 hours | DONE | | Tests: `SoftwareSearchTest.addAsCompletedFillsHours`, `SoftwareImportExportTest.csvCompletedWithoutHoursFillsToTotal`, `SoftwareImportExportTest.jsonKeepsStoredHours` |
-| 12 | F-10 | nit | Detail refresh shows network errors as "no match" | TODO | | |
+| 11 | F-06 | important | Adding as Completed keeps 0 hours | DONE | 4d2aef5 | Tests: `SoftwareSearchTest.addAsCompletedFillsHours`, `SoftwareImportExportTest.csvCompletedWithoutHoursFillsToTotal`, `SoftwareImportExportTest.jsonKeepsStoredHours` |
+| 12 | F-10 | nit | Detail refresh shows network errors as "no match" | DONE | | Tests: `refreshFailureIsNotReportedAsNoMatch` |
 | 13 | F-11 | nit | Batch Completed does N single reads and no transaction | TODO | | |
 | 14 | F-13 | nit | Out-of-date 429 comments in `HostRateLimiter` | TODO | | |
 | — | F-12 | nit | `temp_device.db-shm/-wal` committed | SKIPPED | | Alex's decision: leave as is. **Don't touch these files.** |
