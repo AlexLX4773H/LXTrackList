@@ -25,8 +25,8 @@ Status values: `TODO` → `IN PROGRESS` → `DONE`, or `BLOCKED` (explain why in
 | 4 | F-03 | important | Sync links a same-name app from a different developer | DONE | 31f5f5f | Tests: `syncSkipsSameTitleHitFromDifferentDeveloper`, `syncWithNoCompatibleHitIsNoMatch`, `blankCreatorStillMatchesTopHit` |
 | 5 | F-14 | nit | ID lookup ignores `foreignDatabaseId` | BLOCKED | — | `MediaEntry.foreignDatabaseId`/`foreignDatabaseSource` are read-only aliases for `externalId`/`externalSource` (not constructor params or columns), so `externalId=null` with non-null `foreignDatabaseId` cannot compile or exist, and ID lookup already uses `externalId`/`externalSource` |
 | 6 | F-09 | nit | `.take(50)` drops labels for lower-ranked hits | DONE | 887bdac | Tests: `searchLabelsAllIdsNotJustFifty` |
-| 7 | F-01 | important | Broken icon makes Fetch Missing a forced overwrite | DONE | | Tests: `brokenCoverReplacesOnlyTheCover` |
-| 8 | F-05 | important | App Store throttle is per search, not per request | TODO | | |
+| 7 | F-01 | important | Broken icon makes Fetch Missing a forced overwrite | DONE | a30ef3c | Tests: `brokenCoverReplacesOnlyTheCover` |
+| 8 | F-05 | important | App Store throttle is per search, not per request | DONE | | Tests: `MinSpacingGateTest` (`backToBackCallsAtZeroSleepZeroThreeThousandAndThreeThousand`, `callAfterFiveThousandMsDoesNotSleep`, `callAfterOneThousandMsSleepsTwoThousandMs`) |
 | 9 | F-08 | important | Two Software Sync jobs can start at once | TODO | | |
 | 10 | F-02 | important | "video game" substring excludes real apps (Steam, emulators) | TODO | | |
 | 11 | F-06 | important | Adding as Completed keeps 0 hours | TODO | | |

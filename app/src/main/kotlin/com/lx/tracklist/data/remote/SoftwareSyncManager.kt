@@ -29,8 +29,32 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicBoolean
+
+internal class MinSpacingGate(
+    private val minSpacingMs: Long,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val sleeper: suspend (Long) -> Unit = { delay(it) }
+) {
+    private val mutex = Mutex()
+    private var lastStartedAtMs: Long? = null
+
+    suspend fun await() {
+        mutex.withLock {
+            val prev = lastStartedAtMs
+            if (prev != null && minSpacingMs > 0L) {
+                val waitMs = (prev + minSpacingMs - clock()).coerceAtLeast(0L)
+                if (waitMs > 0L) {
+                    sleeper(waitMs)
+                }
+            }
+            lastStartedAtMs = clock()
+        }
+    }
+}
 
 data class SoftwareSyncProgress(
     val isRunning: Boolean = false,
@@ -196,12 +220,13 @@ object SoftwareSyncManager {
         entry: MediaEntry,
         repository: MediaRepository,
         forceRefresh: Boolean = false,
-        replaceCustomCovers: Boolean = false
+        replaceCustomCovers: Boolean = false,
+        appStoreGate: MinSpacingGate = MinSpacingGate(APP_STORE_SYNC_DELAY_MS)
     ): Pair<Result<MediaEntry>, Boolean> {
         val detailsRes = SoftwareMetadataManager.resolveSoftwareMetadataForSyncInternal(
             entry = entry,
             skipIdLookup = false,
-            beforeAppStoreRequest = { delay(APP_STORE_SYNC_DELAY_MS) }
+            beforeAppStoreRequest = { appStoreGate.await() }
         )
         val details = detailsRes.getOrElse { return Pair(Result.failure(it), false) }
             ?: return Pair(
@@ -347,6 +372,7 @@ object SoftwareSyncManager {
                 var updated = 0
                 var failed = 0
                 var lastError: String? = null
+                val appStoreGate = MinSpacingGate(APP_STORE_SYNC_DELAY_MS)
 
                 for (entry in targetEntries) {
                     coroutineContext.ensureActive()
@@ -359,7 +385,14 @@ object SoftwareSyncManager {
                         )
                     }
 
-                    val (res, hasChanges) = syncSingleEntryWithOutcome(context, entry, repository, effectiveForce, replaceCustomCovers)
+                    val (res, hasChanges) = syncSingleEntryWithOutcome(
+                        context = context,
+                        entry = entry,
+                        repository = repository,
+                        forceRefresh = effectiveForce,
+                        replaceCustomCovers = replaceCustomCovers,
+                        appStoreGate = appStoreGate
+                    )
                     val synced = res.getOrNull()
                     when {
                         synced == null -> runLog.entry(entry, SyncLogOutcome.FAILED, res.exceptionOrNull()?.message)
