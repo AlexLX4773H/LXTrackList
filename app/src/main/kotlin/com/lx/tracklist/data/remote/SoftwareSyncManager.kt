@@ -105,6 +105,7 @@ object SoftwareSyncManager {
         details: SoftwareDetails,
         forceRefresh: Boolean = false,
         replaceCustomCovers: Boolean = false,
+        isCoverBroken: Boolean = false,
         now: Long = System.currentTimeMillis()
     ): MediaEntry {
         val existingId = (entry.externalId ?: entry.foreignDatabaseId)?.trim()?.takeIf { it.isNotBlank() }
@@ -167,6 +168,7 @@ object SoftwareSyncManager {
         val policy = MergePolicy(
             overwrite = forceRefresh,
             repairOnTitleMatch = false,
+            isCoverBroken = isCoverBroken,
             replaceCustomCovers = replaceCustomCovers
         )
 
@@ -209,12 +211,12 @@ object SoftwareSyncManager {
 
         val latest = repository.getEntryByIdSync(entry.id) ?: entry
         val isCoverBroken = FailedCoverTracker.isEntryCoverBroken(latest)
-        val effectiveForce = forceRefresh || isCoverBroken
         val updated = applySyncedSoftwareDetails(
             entry = latest,
             details = details,
-            forceRefresh = effectiveForce,
+            forceRefresh = forceRefresh,
             replaceCustomCovers = replaceCustomCovers,
+            isCoverBroken = isCoverBroken,
             now = System.currentTimeMillis()
         )
 

@@ -78,6 +78,39 @@ class SoftwareSyncTest {
     }
 
     @Test
+    fun brokenCoverReplacesOnlyTheCover() {
+        val entry = MediaEntry(
+            title = "Blender",
+            mediaType = MediaType.SOFTWARE,
+            status = MediaStatus.WATCHING,
+            creator = "Me",
+            description = "Mine",
+            tags = "Mine",
+            coverImageUri = "https://old.example/broken.png"
+        )
+        val details = SoftwareDetails(
+            externalId = "Q173136",
+            externalSource = "Wikidata",
+            title = "Blender",
+            description = "New description",
+            developers = listOf("Blender Foundation"),
+            iconUrl = "https://new.example/icon.png",
+            tags = listOf("Graphics", "3D")
+        )
+        val out = SoftwareSyncManager.applySyncedSoftwareDetails(
+            entry = entry,
+            details = details,
+            forceRefresh = false,
+            isCoverBroken = true,
+            now = 1L
+        )
+        assertEquals("https://new.example/icon.png", out.coverImageUri)
+        assertEquals("Me", out.creator)
+        assertEquals("Mine", out.description)
+        assertEquals("Mine", out.tags)
+    }
+
+    @Test
     fun openOptions() {
         val opts = ExternalLinkHelper.buildSoftwareOpenOptions(
             "Blender",
