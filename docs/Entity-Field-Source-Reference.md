@@ -20,10 +20,10 @@ LX Track List uses **Room (SQLite)** for local persistence, configured in `data/
 ### 1.2 Type Converters (`Converters.kt`)
 
 Room stores enums by their `name` using `data/local/Converters.kt`:
-- `MediaType` ↔ String (`"ANIME"`, `"MANGA"`, `"MANHWA"`, `"MOVIE"`, `"SHOW"`, `"BOOK"`, `"GAME"`, `"MUSIC"`)
-- `MediaStatus` ↔ String (`"WATCHING"`, `"PLAN_TO_WATCH"`, `"COMPLETED"`, `"ON_HOLD"`, `"DROPPED"`). The UI shows category-aware labels (Reading / Playing / Listening, Plan to Read / Play / Listen), but storage always uses these five values.
+- `MediaType` ↔ String (`"ANIME"`, `"MANGA"`, `"MANHWA"`, `"MOVIE"`, `"SHOW"`, `"BOOK"`, `"GAME"`, `"MUSIC"`, `"SOFTWARE"`)
+- `MediaStatus` ↔ String (`"WATCHING"`, `"PLAN_TO_WATCH"`, `"COMPLETED"`, `"ON_HOLD"`, `"DROPPED"`). The UI shows category-aware labels (Reading / Playing / Listening / Using, Plan to Read / Play / Listen / Use), but storage always uses these five values.
 - `Priority` ↔ String (`"LOW"`, `"MEDIUM"`, `"HIGH"`)
-- `TrackingUnit` ↔ String (`"CHAPTERS"`, `"VOLUMES"`, `"PAGES"`, `"COMBINED"`, `"PERCENTAGE"`, `"CUSTOM"`). Reading types use the first four; Games use `PERCENTAGE` or `CUSTOM`.
+- `TrackingUnit` ↔ String (`"CHAPTERS"`, `"VOLUMES"`, `"PAGES"`, `"COMBINED"`, `"PERCENTAGE"`, `"CUSTOM"`). Reading types use the first four; Games use `PERCENTAGE` or `CUSTOM`; Software always uses `CUSTOM` (`"Hours"`).
 - Complex JSON structures (`relatedEntriesJson`, `seasonEpisodesJson`, `gameSeriesEntriesJson`) are stored as JSON strings serialized with Google `Gson`.
 
 Light Novels are **not** a separate `MediaType`: they are `BOOK` entries with `subCategory = "Light Novel"`, detected only via `MediaEntry.isLightNovel()`.
@@ -45,6 +45,9 @@ Light Novels are **not** a separate `MediaType`: they are `BOOK` entries with `s
 | `RAWG` | `RAWG` | Games |
 | `APPLE_MUSIC` | `Apple Music` | Music (iTunes Search API) |
 | `MUSICBRAINZ` | `MusicBrainz` | Music |
+| `WIKIDATA` | `Wikidata` | Software (wikidata.org REST/EntityData) |
+| `FLATHUB` | `Flathub` | Software (flathub.org v2 API) |
+| `APP_STORE` | `App Store` | Software (Apple iTunes Search/Lookup API) |
 | `TACHIYOMI` | `Tachiyomi` | Entries imported from Tachiyomi / Mihon backups before ID resolution |
 
 ---
@@ -63,7 +66,7 @@ The table below lists every column of the core `MediaEntry` Room entity (`data/m
 | 4 | `subCategory` | `subCategory` | `String?` | `null` | All | Subcategory (e.g. "Isekai", "Murim"; `"Light Novel"` marks Light Novels) |
 | 5 | `title` | `title` | `String` | *(required)* | All | Primary display title |
 | 6 | `alternateTitle` | `alternateTitle` | `String?` | `null` | All | Newline-separated alternate titles (Romaji, English, Native, Synonyms) |
-| 7 | `mediaType` | `mediaType` | `MediaType` | *(required)* | All | `ANIME`, `MANGA`, `MANHWA`, `MOVIE`, `SHOW`, `BOOK`, `GAME`, `MUSIC` |
+| 7 | `mediaType` | `mediaType` | `MediaType` | *(required)* | All | `ANIME`, `MANGA`, `MANHWA`, `MOVIE`, `SHOW`, `BOOK`, `GAME`, `MUSIC`, `SOFTWARE` |
 | 8 | `status` | `status` | `MediaStatus` | *(required)* | All | `WATCHING`, `PLAN_TO_WATCH`, `COMPLETED`, `ON_HOLD`, `DROPPED` |
 | 9 | `score` | `score` | `Int?` | `null` | All | User rating; only 1–10 counts as rated (`isValidScore()`) |
 | 10 | `externalScore` | `externalScore` | `Float?` | `null` | All | Public rating from an external database (0.0–10.0) |
@@ -108,13 +111,13 @@ The table below lists every column of the core `MediaEntry` Room entity (`data/m
 | 49 | `movieSeriesName` | `movieSeriesName` | `String?` | `null` | Movies, Music | **Overloaded**: see §2.2 |
 | 50 | `durationMinutes` | `durationMinutes` | `Int?` | `null` | Movies, Music, Games | **Overloaded**: see §2.2 |
 | 51 | `relatedEntriesJson` | `relatedEntriesJson` | `String?` | `null` | All | JSON array of `RelatedMediaItem` records |
-| 52 | `gamePlatforms` | `gamePlatforms` | `String?` | `null` | Games | Comma-separated canonical umbrella platforms (`PC`, `PlayStation`, `Xbox`, `Switch`, `Mobile`, `Retro`) |
+| 52 | `gamePlatforms` | `gamePlatforms` | `String?` | `null` | Games, Software | Games: umbrella platforms (`PC`, `PlayStation`, `Xbox`, `Switch`, `Mobile`, `Retro`). Software: canonical platforms (`Windows`, `macOS`, `Linux`, `Android`, `iOS`, `iPadOS`, `ChromeOS`, `Web`) plus custom entries |
 | 53 | `isGameFranchise` | `isGameFranchise` | `Boolean` | `false` | Games | Entry tracks a whole game series |
 | 54 | `gameSeriesEntriesJson` | `gameSeriesEntriesJson` | `String?` | `null` | Games | JSON array of `GameSeriesItem` records for a franchise |
 | 55 | `gameProgressPercent` | `gameProgressPercent` | `Int` | `0` | Games | Completion percentage (0–100) in `PERCENTAGE` mode |
-| 56 | `customUnitLabel` | `customUnitLabel` | `String?` | `null` | Games | Custom unit name (e.g. "Hours", "Levels") in `CUSTOM` mode |
-| 57 | `customUnitCurrent` | `customUnitCurrent` | `Double` | `0.0` | Games | Current custom-unit progress (decimals allowed) |
-| 58 | `customUnitTotal` | `customUnitTotal` | `Double` | `0.0` | Games | Custom-unit target (0 = none; Hours fall back to `durationMinutes`) |
+| 56 | `customUnitLabel` | `customUnitLabel` | `String?` | `null` | Games, Software | Custom unit name (e.g. `"Hours"`, `"Levels"` for Games; `"Hours"` for Software) in `CUSTOM` mode |
+| 57 | `customUnitCurrent` | `customUnitCurrent` | `Double` | `0.0` | Games, Software | Current custom-unit progress / hours used (decimals allowed) |
+| 58 | `customUnitTotal` | `customUnitTotal` | `Double` | `0.0` | Games, Software | Custom-unit target (Games: 0 = none; Software: ≤ 0 means `100.0` default via `softwareTotalHours()`) |
 | 59 | `userComments` | `userComments` | `String?` | `null` | All | User's own notes, separate from `description` |
 | 60 | `originalLanguage` | `originalLanguage` | `String?` | `null` | All | ISO 639-1 code (e.g. `ja`, `ko`, `zh`, `en`) |
 | 61 | `creator` | `creator` | `String?` | `null` | All | Universal creator (JSON aliases `artist`, `author`, `studio`, `developer`); role label per type in §2.2 |
@@ -130,8 +133,8 @@ Some columns mean different things per `MediaType`. Code should read them throug
 | `durationMinutes` | Runtime in **minutes** | Track length in **seconds** | Average 100% completion time in **minutes** | Unused | `runtimeMinutes`, `trackDurationSeconds`, `avgCompletionMinutes` |
 | `movieSeriesName` | Movie series / collection name | **Album** title | Unused | Unused | `albumName` (Music) |
 | `movieSeriesNumber` | Position in the series | **Track number** on the album | Unused | Unused | `trackNumber` (Music) |
-| `creator` | Director | Artist | Developer | Anime: Studio · Manga/Manhwa/Books: Author · TV: Creator / Network | `getCreatorRoleLabel()` |
-| `trackingUnit` | Unused | Unused | `PERCENTAGE` or `CUSTOM` | Reading types: `CHAPTERS` / `VOLUMES` / `PAGES` / `COMBINED` | — |
+| `creator` | Director | Artist | Developer | Anime: Studio · Manga/Manhwa/Books: Author · TV: Creator / Network · Software: Developer | `getCreatorRoleLabel()` |
+| `trackingUnit` | Unused | Unused | `PERCENTAGE` or `CUSTOM` | Reading: `CHAPTERS` / `VOLUMES` / `PAGES` / `COMBINED` · Software: `CUSTOM` (`"Hours"`) | — |
 
 ### 2.3 Supporting Models & Data Transfer Objects (DTOs)
 
@@ -167,7 +170,7 @@ Stored as a serialized JSON array inside `MediaEntry.gameSeriesEntriesJson` for 
 #### `SubCategory`
 - `id: Long` (PK)
 - `userId: Long`: User profile association
-- `categoryKey: String`: Parent category key: a `MediaType` name (`"ANIME"`, `"MANGA"`, `"MANHWA"`, `"MOVIE"`, `"SHOW"`, `"BOOK"`, `"GAME"`, `"MUSIC"`) or a custom category name (e.g. `"Donghua"`)
+- `categoryKey: String`: Parent category key: a `MediaType` name (`"ANIME"`, `"MANGA"`, `"MANHWA"`, `"MOVIE"`, `"SHOW"`, `"BOOK"`, `"GAME"`, `"MUSIC"`, `"SOFTWARE"`) or a custom category name (e.g. `"Donghua"`)
 - `name: String`: Subcategory name (e.g. "Isekai", "Murim", "Cyberpunk")
 - `colorHex: String`: Tag color (default `#A7EF60`)
 - `createdAt: Long`: Creation epoch ms
@@ -211,6 +214,10 @@ DTO used by `GoogleBooksApiClient` and `OpenLibraryApiClient`:
 | **Apple Music / iTunes Search** | REST | None | ~20 req/min | Tracks, albums, charts, artwork, track numbers, durations. |
 | **MusicBrainz** | REST | None (User-Agent required) | 1 req/sec | Recordings, releases / release groups, track lists, URL relationships. |
 | **Cover Art Archive** | REST | None | Fair use | Album artwork for MusicBrainz releases. |
+| **Wikidata** | REST (Action + EntityData) | None (`User-Agent` sent) | Rate-limited (350 ms) | Software anchor QIDs, developers, publishers, licenses, platforms, release dates, Commons logo filenames, latest version, website URL, Flathub/App Store IDs. |
+| **Wikipedia** | REST (`page/summary`) | None (`User-Agent` sent) | Rate-limited (350 ms) | Plain-text software descriptions (CC BY-SA, attributed with a `Wikipedia:` line) and fallback page thumbnails. |
+| **Flathub** | REST (v2 API) | None | Rate-limited (300 ms) | Linux Flatpak app metadata, PNG icons (128 px+), categories, licenses, summaries, developer names. |
+| **App Store (Software)** | REST (iTunes Search/Lookup) | None | Rate-limited (300 ms + 3 s batch delay) | US storefront macOS / iOS / iPadOS app icons, developers, release dates, genres, and user ratings. |
 
 ---
 
@@ -380,6 +387,27 @@ Below are the source mapping tables for the reading and video categories. Each t
 | `tags` | 1. AniList `genres[]` + `tags[]`<br>2. Jikan `genres[]` | **1. AniList `genres[]` + Light Novel tags**<br>2. Jikan `genres[]` | Preserves tags like "Isekai", "Male Protagonist". |
 | `description` | 1. AniList `description` + Staff block (Author & Illustrator)<br>2. Jikan `synopsis` | **1. AniList `description` + Staff block (Story Author + Illustrator)**<br>2. Jikan `synopsis` | Appends author and illustrator credits to description. |
 | `relatedEntriesJson` | 1. Jikan relations<br>2. AniList relations | **1. AniList `relations.edges` (Single query)**<br>2. Jikan relations | Anime adaptations, manga adaptations, side stories. |
+
+---
+
+### 4.8 SOFTWARE (Keyless Wikidata / Wikipedia / Flathub / App Store)
+
+| Field Name | Software Content | Source Priority (First Non-Blank Wins) | Extraction & Transformation Logic |
+|---|---|---|---|
+| `title` | Application / program name | User / Search pick | Stored user title is never overwritten by sync. |
+| `alternateTitle` | Provider titles & Wikidata aliases | Wikidata aliases, Flathub name, App Store name | Newline-separated via `MetadataMergeRules.mergeStoredAlternateTitles`. |
+| `creator` | Developer(s) | 1. Wikidata `P178` labels<br>2. Flathub `developer_name`<br>3. App Store `sellerName` / `artistName` | Joined with `", "`. |
+| `description` | Body text + canonical metadata lines | 1. Wikipedia intro extract<br>2. Flathub description (HTML stripped)<br>3. App Store description (first 1,200 chars)<br>4. Wikidata short description | Formatted via `buildSoftwareDescriptionWithMetadata` (`Developer:`, `Publisher:`, `License:`, `Latest version:`, `Website:`, `Wikipedia:` CC BY-SA attribution). |
+| `tags` | Categories & open-source tag | 1. Flathub `categories`<br>2. App Store `genres`<br>3. Wikidata `P136` labels | Splits CamelCase tokens; adds `"Open Source"` when free license; case-insensitive dedupe capped at 8. |
+| `coverImageUri` | App icon / logo | 1. Flathub largest PNG icon<br>2. App Store `artworkUrl512`<br>3. Wikidata `P154` logo (`Special:FilePath`)<br>4. Wikipedia thumbnail | Rendered with `ContentScale.Fit` + 12 dp padding on cards and Detail header. |
+| `airedStartDate` | Initial release date | 1. Wikidata earliest `P577`, else `P571`<br>2. App Store `releaseDate` | Parsed to UTC epoch ms; `airedEndDate` stays `null`. |
+| `gamePlatforms` *(overloaded)* | Supported platforms | Union across Wikidata (`P306` + `P400`), App Store (`iOS`/`iPadOS`/`macOS`), and Flathub (`Linux`) | Canonicalized via `SoftwarePlatforms` (`Windows`, `macOS`, `Linux`, `Android`, `iOS`, `iPadOS`, `ChromeOS`, `Web`), sorted in canonical order; custom tokens kept verbatim in Add/Edit. |
+| `externalId` / `externalSource` | Anchor provider ID | Search/link anchor (`Wikidata` QID, `Flathub` app ID, or `App Store` track ID) | Kept once set unless explicitly re-linked on Detail. |
+| `externalScore` / `externalScoreSource` | Normalized user rating (0–10) | App Store `averageUserRating × 2` | Populated only when `userRatingCount >= 5` under source `"App Store"`. |
+| `trackingUnit`, `customUnitLabel`, `customUnitCurrent`, `customUnitTotal` | Hours tracking | Always `CUSTOM`, `"Hours"`, `0.0`, `100.0` | `softwareTotalHours()` treats `<= 0.0` as `100.0`; `normalizeSoftwareHours()` clamps `< 0` and raises target to hours used if lower. |
+| `relatedEntriesJson` | Unused in v1 | — | Always `null` / empty (`loadRelatedEntries` returns empty without network calls). |
+| `originalLanguage` | Unused | — | Not fetched; `getEffectiveLanguage()` defaults to `"en"`. |
+| `durationMinutes`, `movieSeries*`, `musicAlbumId`, game franchise fields | Unused | — | Never populated or modified for Software. |
 
 ---
 
