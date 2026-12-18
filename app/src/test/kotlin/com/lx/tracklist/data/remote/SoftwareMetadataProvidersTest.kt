@@ -237,6 +237,32 @@ class SoftwareMetadataProvidersTest {
         assertEquals("Q1", res.getOrNull()?.externalId)
     }
 
+    @Test
+    fun searchLabelsAllIdsNotJustFifty() = runTest {
+        val entities = (1..10).map { i ->
+            sampleWikidataEntity(
+                qid = "Q$i",
+                label = "App $i",
+                developerIds = listOf("QDEV_$i"),
+                osIds = (1..5).map { j -> "QOS_${i}_$j" }
+            )
+        }
+        val recordedIds = mutableListOf<String>()
+        val fake = fakeSoftwareProviders(
+            wikidataSearch = { _, _ -> Result.success(entities) },
+            wikidataLabels = { ids ->
+                recordedIds.addAll(ids)
+                Result.success(ids.associateWith { id -> if (id.startsWith("QOS_")) "Linux" else "Dev $id" })
+            }
+        )
+        val res = SoftwareMetadataManager.searchWikidataHits("App", providers = fake)
+        assertTrue(res.isSuccess)
+        val hits = res.getOrThrow()
+        assertEquals(10, hits.size)
+        assertEquals(60, recordedIds.distinct().size)
+        assertTrue(hits[9].platforms.isNotEmpty())
+    }
+
     private fun sampleWikidataEntity(
         qid: String,
         label: String,

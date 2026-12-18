@@ -542,7 +542,7 @@ object SoftwareMetadataManager {
 
         val devIds = entities.flatMap { it.developerIds }
         val extraIds = entities.flatMap { it.osIds + it.platformIds + it.licenseIds }
-        val labelIds = (devIds + extraIds).distinct().take(50)
+        val labelIds = (devIds + extraIds).distinct()
         val labels = if (labelIds.isNotEmpty()) {
             providers.wikidataLabels(labelIds).getOrDefault(emptyMap())
         } else {

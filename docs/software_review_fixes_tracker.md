@@ -22,9 +22,9 @@ Status values: `TODO` → `IN PROGRESS` → `DONE`, or `BLOCKED` (explain why in
 | 1 | F-07 | important (confirmed live) | Flathub search drops every hit | DONE | 62a799d | Tests: `liveSearchHitWithStringMainCategoryParses`, `oneMalformedHitDoesNotDropTheOthers`, `humanizeCategoryCapitalises` |
 | 2 | F-SEAM | prerequisite | Injectable providers for `SoftwareMetadataManager` | DONE | cf53ac2 | Needed by F-04, F-03, F-14, F-09. Tests: `seamDefaultsReturnEmptySearch` |
 | 3 | F-04 | important | Failed detail fetches saved as success | DONE | f204b6f | Tests: `allDetailFetchesFailingIsAFailureEvenWithAHit`, `strictPartialFailureIsAFailure`, `syncResolveDoesNotFallBackToHitOnFailure`, `notFoundIsNotAnError` |
-| 4 | F-03 | important | Sync links a same-name app from a different developer | DONE | | Tests: `syncSkipsSameTitleHitFromDifferentDeveloper`, `syncWithNoCompatibleHitIsNoMatch`, `blankCreatorStillMatchesTopHit` |
-| 5 | F-14 | nit | ID lookup ignores `foreignDatabaseId` | TODO | | |
-| 6 | F-09 | nit | `.take(50)` drops labels for lower-ranked hits | TODO | | |
+| 4 | F-03 | important | Sync links a same-name app from a different developer | DONE | 31f5f5f | Tests: `syncSkipsSameTitleHitFromDifferentDeveloper`, `syncWithNoCompatibleHitIsNoMatch`, `blankCreatorStillMatchesTopHit` |
+| 5 | F-14 | nit | ID lookup ignores `foreignDatabaseId` | BLOCKED | — | `MediaEntry.foreignDatabaseId`/`foreignDatabaseSource` are read-only aliases for `externalId`/`externalSource` (not constructor params or columns), so `externalId=null` with non-null `foreignDatabaseId` cannot compile or exist, and ID lookup already uses `externalId`/`externalSource` |
+| 6 | F-09 | nit | `.take(50)` drops labels for lower-ranked hits | DONE | | Tests: `searchLabelsAllIdsNotJustFifty` |
 | 7 | F-01 | important | Broken icon makes Fetch Missing a forced overwrite | TODO | | |
 | 8 | F-05 | important | App Store throttle is per search, not per request | TODO | | |
 | 9 | F-08 | important | Two Software Sync jobs can start at once | TODO | | |
