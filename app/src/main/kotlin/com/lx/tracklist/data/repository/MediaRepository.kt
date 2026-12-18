@@ -933,7 +933,7 @@ class MediaRepository(
 
         // 3. Exact Title and Media Type
         val byTitle = dao.findByTitleAndType(targetUserId, impTitle, impType)
-            ?.takeIf { isMusicIdentityCompatible(it, imported) }
+            ?.takeIf { isMusicIdentityCompatible(it, imported) && isSoftwareIdentityCompatible(it, imported) }
         if (byTitle != null) {
             val existingCanon = ExternalSources.canonical(byTitle.externalSource, byTitle.externalId)
                 ?: byTitle.externalSource
@@ -967,7 +967,7 @@ class MediaRepository(
 
         for (existing in userEntries) {
             if (!isMediaTypeCompatible(existing.mediaType, impType)) continue
-            if (!isMusicIdentityCompatible(existing, imported)) continue
+            if (!isMusicIdentityCompatible(existing, imported) || !isSoftwareIdentityCompatible(existing, imported)) continue
 
             // If both entries have an authoritative externalSource (e.g. "MAL"), but different external IDs,
             // they are definitively two separate entries in that catalog. Never merge them!

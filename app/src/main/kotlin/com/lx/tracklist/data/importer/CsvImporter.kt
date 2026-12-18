@@ -165,6 +165,8 @@ object CsvImporter {
         val trackingUnitIdx = findHeaderIndex(normalizedHeaders, "trackingunit", "unit")
         val platformsIdx = findHeaderIndex(normalizedHeaders, "platforms", "gameplatforms", "platform")
         val gameProgressPercentIdx = findHeaderIndex(normalizedHeaders, "gameprogresspercent", "gameprogress", "completionpercent")
+        val hoursUsedIdx = findHeaderIndex(normalizedHeaders, "hoursused", "usedhours")
+        val totalHoursIdx = findHeaderIndex(normalizedHeaders, "totalhours", "targethours")
         val hoursIdx = findHeaderIndex(normalizedHeaders, "hours", "estimatedhours", "gameplayhours", "timetobeat")
         val originalLanguageIdx = findHeaderIndex(normalizedHeaders, "originallanguage", "language", "lang")
         val priorityIdx = findHeaderIndex(normalizedHeaders, "priority")
@@ -245,6 +247,10 @@ object CsvImporter {
             } else null
 
             val rawProgress = if (progressIdx in cols.indices) cols[progressIdx].trim().toDoubleOrNull() else null
+            val rawHoursUsed = if (hoursUsedIdx in cols.indices) cols[hoursUsedIdx].trim().toDoubleOrNull() else null
+            val rawTotalHours = if (totalHoursIdx in cols.indices) cols[totalHoursIdx].trim().toDoubleOrNull() else null
+            val softwareHoursUsed = (rawHoursUsed ?: rawProgress ?: 0.0).coerceAtLeast(0.0)
+            val softwareTotalHours = rawTotalHours?.takeIf { it > 0.0 } ?: MediaEntry.SOFTWARE_DEFAULT_TOTAL_HOURS
             val explicitEp = if (currentEpIdx in cols.indices) cols[currentEpIdx].toIntOrNull() else null
             val explicitCh = if (currentChIdx in cols.indices) cols[currentChIdx].toIntOrNull() else null
             val explicitPages = if (currentPagesIdx in cols.indices) cols[currentPagesIdx].toIntOrNull() else null
@@ -275,6 +281,7 @@ object CsvImporter {
             } else null
             val rawResolvedTrackingUnit = explicitTrackingUnit ?: when {
                 mediaType == MediaType.GAME -> TrackingUnit.PERCENTAGE
+                mediaType == MediaType.SOFTWARE -> TrackingUnit.CUSTOM
                 mediaType == MediaType.BOOK && !isBookLightNovel && (currentPages > 0 || totalPages > 0 || rawProgress != null) -> TrackingUnit.PAGES
                 currentVol > 0 && currentCh > 0 -> TrackingUnit.COMBINED
                 currentVol > 0 -> TrackingUnit.VOLUMES
@@ -344,54 +351,56 @@ object CsvImporter {
             val alternateTitle = if (alternateTitleIdx in cols.indices) cols[alternateTitleIdx].trim().takeIf { it.isNotBlank() } else null
             val coverUrl = if (coverUrlIdx in cols.indices) cols[coverUrlIdx].trim().takeIf { it.isNotBlank() } else null
 
-            entries.add(
-                MediaEntry(
-                    title = title,
-                    alternateTitle = alternateTitle,
-                    mediaType = mediaType,
-                    customCategory = customCategory,
-                    subCategory = subCategory,
-                    status = status,
-                    score = score,
-                    externalScore = externalScore,
-                    externalScoreSource = if (externalScore != null) (externalScoreSource ?: foreignSource) else null,
-                    currentEpisodes = currentEp,
-                    totalEpisodes = totalEp,
-                    totalSeasons = totalSeasons,
-                    currentVolumes = currentVol,
-                    totalVolumes = totalVol,
-                    currentChapters = currentCh,
-                    totalChapters = totalCh,
-                    currentPages = currentPages,
-                    totalPages = totalPages,
-                    trackingUnit = resolvedTrackingUnit,
-                    gamePlatforms = gamePlatforms,
-                    gameProgressPercent = gameProgressPercent,
-                    description = finalDesc,
-                    userComments = finalUserComments,
-                    tags = tags,
-                    priority = priority,
-                    isFavorite = isFavorite,
-                    isAdult = isAdult,
-                    originalLanguage = originalLanguage,
-                    coverImageUri = coverUrl,
-                    startDate = startDate,
-                    finishDate = finishDate,
-                    airedStartDate = releaseDate,
-                    externalId = foreignId,
-                    externalSource = foreignSource,
-                    rewatchCount = rewatchCount,
-                    isRewatching = isRewatching,
-                    episodeLengthMinutes = resolvedEpisodeLengthMinutes,
-                    currentTimeMinutes = parsedCurrentTime,
-                    currentTimeSeconds = parsedCurrentTimeSeconds,
-                    durationMinutes = resolvedDurationMinutes,
-                    creator = creator,
-                    movieSeriesName = albumName,
-                    movieSeriesNumber = trackNumber,
-                    musicAlbumId = musicAlbumId
-                )
+            val entry = MediaEntry(
+                title = title,
+                alternateTitle = alternateTitle,
+                mediaType = mediaType,
+                customCategory = customCategory,
+                subCategory = subCategory,
+                status = status,
+                score = score,
+                externalScore = externalScore,
+                externalScoreSource = if (externalScore != null) (externalScoreSource ?: foreignSource) else null,
+                currentEpisodes = currentEp,
+                totalEpisodes = totalEp,
+                totalSeasons = totalSeasons,
+                currentVolumes = currentVol,
+                totalVolumes = totalVol,
+                currentChapters = currentCh,
+                totalChapters = totalCh,
+                currentPages = currentPages,
+                totalPages = totalPages,
+                trackingUnit = resolvedTrackingUnit,
+                gamePlatforms = gamePlatforms,
+                gameProgressPercent = gameProgressPercent,
+                customUnitLabel = if (mediaType == MediaType.SOFTWARE) MediaEntry.SOFTWARE_HOURS_LABEL else null,
+                customUnitCurrent = if (mediaType == MediaType.SOFTWARE) softwareHoursUsed else 0.0,
+                customUnitTotal = if (mediaType == MediaType.SOFTWARE) softwareTotalHours else 0.0,
+                description = finalDesc,
+                userComments = finalUserComments,
+                tags = tags,
+                priority = priority,
+                isFavorite = isFavorite,
+                isAdult = isAdult,
+                originalLanguage = originalLanguage,
+                coverImageUri = coverUrl,
+                startDate = startDate,
+                finishDate = finishDate,
+                airedStartDate = releaseDate,
+                externalId = foreignId,
+                externalSource = foreignSource,
+                rewatchCount = rewatchCount,
+                isRewatching = isRewatching,
+                episodeLengthMinutes = resolvedEpisodeLengthMinutes,
+                currentTimeMinutes = parsedCurrentTime,
+                currentTimeSeconds = parsedCurrentTimeSeconds,
+                durationMinutes = resolvedDurationMinutes,
+                creator = creator,
+                movieSeriesName = albumName,
+                movieSeriesNumber = trackNumber,
+                musicAlbumId = musicAlbumId
             )
+            entries.add(if (entry.mediaType == MediaType.SOFTWARE) entry.normalizeSoftwareHours() else entry)
         }
 
         return JsonImportResult(entries = entries, errors = errors)
