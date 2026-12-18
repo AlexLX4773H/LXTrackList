@@ -32,6 +32,8 @@ object HostRateLimiter {
 
     const val JIKAN_HOST = "api.jikan.moe"
     const val ANILIST_HOST = "graphql.anilist.co"
+    const val WIKIDATA_HOST = "www.wikidata.org"
+    const val WIKIPEDIA_HOST = "en.wikipedia.org"
 
     /** Longest pause honored after a 429; AniList blocks a client for about a minute. */
     const val MAX_PAUSE_MS = 65_000L
@@ -46,7 +48,7 @@ object HostRateLimiter {
     private const val RETRY_AFTER_MARGIN_MS = 250L
 
     /** Hosts paused after a 429. Every other host behaves as before. */
-    private val PAUSE_ON_429_HOSTS = setOf(JIKAN_HOST, ANILIST_HOST)
+    private val PAUSE_ON_429_HOSTS = setOf(JIKAN_HOST, ANILIST_HOST, WIKIDATA_HOST, WIKIPEDIA_HOST)
 
     const val MIN_JIKAN_INTERVAL_MS = 350L
     const val MIN_MUSICBRAINZ_INTERVAL_MS = 1100L
@@ -63,6 +65,7 @@ object HostRateLimiter {
     /** MAL's web pages, read when AniList is stale; a page is far heavier than an API call. */
     const val MIN_MAL_PAGE_INTERVAL_MS = 1000L
     const val MIN_STEAMGRID_INTERVAL_MS = 250L
+    const val MIN_WIKIMEDIA_INTERVAL_MS = 350L
 
     private val HOST_INTERVALS_MS: Map<String, Long> = mapOf(
         "api.jikan.moe" to MIN_JIKAN_INTERVAL_MS,
@@ -79,7 +82,9 @@ object HostRateLimiter {
         "kitsu.app" to MIN_KITSU_INTERVAL_MS,
         "api.myanimelist.net" to MIN_MAL_INTERVAL_MS,
         "myanimelist.net" to MIN_MAL_PAGE_INTERVAL_MS,
-        "www.steamgriddb.com" to MIN_STEAMGRID_INTERVAL_MS
+        "www.steamgriddb.com" to MIN_STEAMGRID_INTERVAL_MS,
+        WIKIDATA_HOST to MIN_WIKIMEDIA_INTERVAL_MS,
+        WIKIPEDIA_HOST to MIN_WIKIMEDIA_INTERVAL_MS
     )
 
     private class HostSlot {
