@@ -32,7 +32,7 @@ Status values: `TODO` → `IN PROGRESS` → `DONE`, or `BLOCKED` (explain why in
 | 11 | F-06 | important | Adding as Completed keeps 0 hours | DONE | 4d2aef5 | Tests: `SoftwareSearchTest.addAsCompletedFillsHours`, `SoftwareImportExportTest.csvCompletedWithoutHoursFillsToTotal`, `SoftwareImportExportTest.jsonKeepsStoredHours` |
 | 12 | F-10 | nit | Detail refresh shows network errors as "no match" | DONE | 10700ab | Tests: `refreshFailureIsNotReportedAsNoMatch` |
 | 13 | F-11 | nit | Batch Completed does N single reads and no transaction | DONE | 5936716 | verified by compile + review |
-| 14 | F-13 | nit | Out-of-date 429 comments in `HostRateLimiter` | DONE | | comments only |
+| 14 | F-13 | nit | Out-of-date 429 comments in `HostRateLimiter` | DONE | b13daae | comments only |
 | — | F-12 | nit | `temp_device.db-shm/-wal` committed | SKIPPED | | Alex's decision: leave as is. **Don't touch these files.** |
 
 ---
@@ -330,8 +330,8 @@ Without `Retry-After`, Wikidata and Wikipedia get the same fallback as Jikan (2 
 | When | Command | Result |
 |---|---|---|
 | Baseline, before F-07 | `.\gradlew.bat :app:testDebugUnitTest` | 872 tests, 0 failures, 2 skipped (PASS) |
-| Final | `.\gradlew.bat :app:testDebugUnitTest` | |
-| Final | `.\gradlew.bat :app:assembleDebug` | |
+| Final | `.\gradlew.bat :app:testDebugUnitTest` | 893 tests, 0 failures, 2 skipped (PASS) |
+| Final | `.\gradlew.bat :app:assembleDebug` | BUILD SUCCESSFUL (exit 0) |
 
 ## Orchestrator review log
 
