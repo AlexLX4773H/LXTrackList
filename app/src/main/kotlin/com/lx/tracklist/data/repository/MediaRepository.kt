@@ -630,20 +630,28 @@ class MediaRepository(
         val userId = _activeUser.value.id
         val now = System.currentTimeMillis()
         if (status == MediaStatus.COMPLETED) {
-            val entries = ids.mapNotNull { id -> dao.getEntryByIdAndUserSync(id, userId) }
-            val softwareIds = softwareIdsNeedingHourFill(entries, status).toSet()
-            entries.filter { it.id in softwareIds }.forEach { entry ->
-                dao.update(
-                    entry.withSoftwareCompletedHours().copy(
-                        status = MediaStatus.COMPLETED,
-                        finishDate = entry.finishDate ?: now,
-                        updatedAt = now
+            suspend fun runBatch() {
+                val entries = dao.getEntriesByIdsTypeAndUser(userId, ids, MediaType.SOFTWARE)
+                val softwareIds = softwareIdsNeedingHourFill(entries, status).toSet()
+                entries.filter { it.id in softwareIds }.forEach { entry ->
+                    dao.update(
+                        entry.withSoftwareCompletedHours().copy(
+                            status = MediaStatus.COMPLETED,
+                            finishDate = entry.finishDate ?: now,
+                            updatedAt = now
+                        )
                     )
-                )
+                }
+                val otherIds = ids.filterNot { it in softwareIds }
+                if (otherIds.isNotEmpty()) {
+                    dao.updateStatusForIdsAndUser(userId, otherIds, status, now)
+                }
             }
-            val otherIds = ids.filterNot { it in softwareIds }
-            if (otherIds.isNotEmpty()) {
-                dao.updateStatusForIdsAndUser(userId, otherIds, status, now)
+            val db = database
+            if (db != null) {
+                db.withTransaction { runBatch() }
+            } else {
+                runBatch()
             }
             return
         }

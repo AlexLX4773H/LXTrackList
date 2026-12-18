@@ -64,6 +64,9 @@ interface MediaEntryDao {
     @Query("SELECT * FROM media_entries WHERE id = :id AND userId = :userId LIMIT 1")
     suspend fun getEntryByIdAndUserSync(id: Long, userId: Long): MediaEntry?
 
+    @Query("SELECT * FROM media_entries WHERE userId = :userId AND mediaType = :mediaType AND id IN (:ids)")
+    suspend fun getEntriesByIdsTypeAndUser(userId: Long, ids: List<Long>, mediaType: MediaType): List<MediaEntry>
+
     @Query("SELECT * FROM media_entries WHERE userId = :userId AND externalId = :externalId AND externalSource = :externalSource LIMIT 1")
     suspend fun findByExternalId(userId: Long, externalId: String, externalSource: String): MediaEntry?
 
