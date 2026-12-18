@@ -8,8 +8,10 @@ internal fun fakeSoftwareProviders(
     flathubSearch: suspend (query: String, limit: Int) -> Result<List<FlathubApp>> = { _, _ -> Result.success(emptyList()) },
     flathubApp: suspend (id: String) -> Result<FlathubApp?> = { Result.success(null) },
     appStoreSearch: suspend (query: String, limit: Int, beforeRequest: (suspend () -> Unit)?) -> Result<List<AppStoreApp>> = { _, _, _ -> Result.success(emptyList()) },
-    appStoreLookup: suspend (id: String, beforeRequest: (suspend () -> Unit)?) -> Result<AppStoreApp?> = { _, _ -> Result.success(null) }
+    appStoreLookup: suspend (id: String, beforeRequest: (suspend () -> Unit)?) -> Result<AppStoreApp?> = { _, _ -> Result.success(null) },
+    wikidataByStatement: suspend (prop: String, value: String) -> Result<String?> = { _, _ -> Result.success(null) }
 ): SoftwareProviders = SoftwareProviders(
+    wikidataByStatement = wikidataByStatement,
     wikidataSearch = wikidataSearch,
     wikidataEntity = wikidataEntity,
     wikidataLabels = wikidataLabels,

@@ -278,6 +278,110 @@ class SoftwareMetadataProvidersTest {
     }
 
     @Test
+    fun flathubOnlyMatchPicksUpWikidataThroughFlathubId() = runTest {
+        val freecad = sampleWikidataEntity(qid = "Q251322", label = "FreeCAD", osIds = listOf("QWIN", "QMAC"))
+        val statements = mutableListOf<Pair<String, String>>()
+        val fake = fakeSoftwareProviders(
+            flathubSearch = { _, _ -> Result.success(listOf(sampleFlathubApp("org.freecad.FreeCAD", "FreeCAD"))) },
+            flathubApp = { id -> Result.success(sampleFlathubApp(id, "FreeCAD")) },
+            wikidataByStatement = { prop, value ->
+                statements += prop to value
+                Result.success(if (prop == "P4655" && value == "org.freecad.FreeCAD") "Q251322" else null)
+            },
+            wikidataEntity = { qid -> Result.success(freecad.takeIf { qid == "Q251322" }) },
+            wikidataLabels = { Result.success(mapOf("QWIN" to "Microsoft Windows", "QMAC" to "macOS")) }
+        )
+        val entry = MediaEntry(title = "FreeCAD", mediaType = MediaType.SOFTWARE, status = MediaStatus.WATCHING)
+        val details = SoftwareMetadataManager.resolveSoftwareMetadataForSyncInternal(entry = entry, providers = fake).getOrNull()!!
+        assertEquals(listOf("P4655" to "org.freecad.FreeCAD"), statements)
+        assertEquals("Q251322", details.externalId)
+        assertEquals(ExternalSources.WIKIDATA, details.externalSource)
+        assertEquals("org.freecad.FreeCAD", details.flathubId)
+        assertEquals(listOf("Windows", "macOS", "Linux"), details.platforms)
+    }
+
+    @Test
+    fun appStoreOnlyMatchPicksUpWikidataThroughAppStoreId() = runTest {
+        val cricut = sampleWikidataEntity(qid = "Q9", label = "Design Space", osIds = listOf("QWIN"))
+        val fake = fakeSoftwareProviders(
+            appStoreSearch = { _, _, _ -> Result.success(listOf(sampleAppStoreApp("749471884", "Cricut Design Space"))) },
+            appStoreLookup = { id, _ -> Result.success(sampleAppStoreApp(id, "Cricut Design Space")) },
+            wikidataByStatement = { prop, value -> Result.success(if (prop == "P3861" && value == "749471884") "Q9" else null) },
+            wikidataEntity = { qid -> Result.success(cricut.takeIf { qid == "Q9" }) },
+            wikidataLabels = { Result.success(mapOf("QWIN" to "Microsoft Windows")) }
+        )
+        val entry = MediaEntry(title = "Cricut Design Space", mediaType = MediaType.SOFTWARE, status = MediaStatus.WATCHING)
+        val details = SoftwareMetadataManager.resolveSoftwareMetadataForSyncInternal(entry = entry, providers = fake).getOrNull()!!
+        assertEquals("Q9", details.externalId)
+        assertEquals(listOf("Windows", "iOS", "iPadOS"), details.platforms)
+    }
+
+    @Test
+    fun storeHitAlsoUsesWikidataHitMatchedByAlias() = runTest {
+        // The App Store hit matches the title exactly; Wikidata only knows the app as "Fusion 360" with an alias.
+        val fusion = sampleWikidataEntity(
+            qid = "Q110779090",
+            label = "Fusion 360",
+            aliases = listOf("Autodesk Fusion"),
+            osIds = listOf("QWIN", "QMAC")
+        )
+        val fake = fakeSoftwareProviders(
+            wikidataSearch = { _, _ -> Result.success(listOf(fusion)) },
+            wikidataEntity = { qid -> Result.success(fusion.takeIf { qid == "Q110779090" }) },
+            wikidataLabels = { Result.success(mapOf("QWIN" to "Microsoft Windows", "QMAC" to "macOS")) },
+            appStoreSearch = { _, _, _ -> Result.success(listOf(sampleAppStoreApp("991074843", "Autodesk Fusion"))) },
+            appStoreLookup = { id, _ -> Result.success(sampleAppStoreApp(id, "Autodesk Fusion")) }
+        )
+        val entry = MediaEntry(title = "Autodesk Fusion", mediaType = MediaType.SOFTWARE, status = MediaStatus.WATCHING)
+        val details = SoftwareMetadataManager.resolveSoftwareMetadataForSyncInternal(entry = entry, providers = fake).getOrNull()!!
+        assertEquals("Q110779090", details.externalId)
+        assertEquals("991074843", details.appStoreId)
+        assertEquals(listOf("Windows", "macOS", "iOS", "iPadOS"), details.platforms)
+    }
+
+    @Test
+    fun storeOnlyMatchWithoutWikidataItemIsUnchanged() = runTest {
+        val fake = fakeSoftwareProviders(
+            flathubSearch = { _, _ -> Result.success(listOf(sampleFlathubApp("com.bambulab.BambuStudio", "Bambu Studio"))) },
+            flathubApp = { id -> Result.success(sampleFlathubApp(id, "Bambu Studio")) },
+            wikidataByStatement = { _, _ -> Result.success(null) }
+        )
+        val entry = MediaEntry(title = "Bambu Studio", mediaType = MediaType.SOFTWARE, status = MediaStatus.WATCHING)
+        val details = SoftwareMetadataManager.resolveSoftwareMetadataForSyncInternal(entry = entry, providers = fake).getOrNull()!!
+        assertEquals("com.bambulab.BambuStudio", details.externalId)
+        assertEquals(ExternalSources.FLATHUB, details.externalSource)
+        assertEquals(listOf("Linux"), details.platforms)
+    }
+
+    @Test
+    fun failedStatementLookupDoesNotFailTheSync() = runTest {
+        val fake = fakeSoftwareProviders(
+            flathubSearch = { _, _ -> Result.success(listOf(sampleFlathubApp("com.bambulab.BambuStudio", "Bambu Studio"))) },
+            flathubApp = { id -> Result.success(sampleFlathubApp(id, "Bambu Studio")) },
+            wikidataByStatement = { _, _ -> Result.failure(IOException("HTTP 429")) }
+        )
+        val entry = MediaEntry(title = "Bambu Studio", mediaType = MediaType.SOFTWARE, status = MediaStatus.WATCHING)
+        val res = SoftwareMetadataManager.resolveSoftwareMetadataForSyncInternal(entry = entry, providers = fake)
+        assertEquals("com.bambulab.BambuStudio", res.getOrNull()?.externalId)
+    }
+
+    @Test
+    fun wikipediaInfoboxPlatformsAreMerged() = runTest {
+        val git = sampleWikidataEntity(qid = "Q186055", label = "Git", enwikiTitle = "Git", osIds = listOf("QWIN"))
+        val fake = fakeSoftwareProviders(
+            wikidataEntity = { Result.success(git) },
+            wikidataLabels = { Result.success(mapOf("QWIN" to "Microsoft Windows")) },
+            wikipediaIntro = { Result.success(WikipediaIntro("Git is a version control system.", null, listOf("POSIX", "Linux", "macOS", "Windows"))) }
+        )
+        val details = SoftwareMetadataManager.fetchDetailsInternal(
+            anchorTitle = "Git",
+            initialWdId = "Q186055",
+            providers = fake
+        ).getOrNull()!!
+        assertEquals(listOf("Windows", "macOS", "Linux"), details.platforms)
+    }
+
+    @Test
     fun mergedSearchHitKeepsAliases() {
         val flathub = SoftwareSearchResult(
             externalId = "org.videolan.VLC",
@@ -322,6 +426,37 @@ class SoftwareMetadataProvidersTest {
         assertEquals(60, recordedIds.distinct().size)
         assertTrue(hits[9].platforms.isNotEmpty())
     }
+
+    private fun sampleFlathubApp(appId: String, name: String) = FlathubApp(
+        appId = appId,
+        name = name,
+        summary = "$name summary",
+        description = null,
+        developerName = null,
+        license = null,
+        isFreeLicense = true,
+        iconUrl = null,
+        categories = emptyList(),
+        homepageUrl = null,
+        latestVersion = null
+    )
+
+    private fun sampleAppStoreApp(trackId: String, name: String) = AppStoreApp(
+        trackId = trackId,
+        name = name,
+        developer = null,
+        description = "$name description",
+        artworkUrl = null,
+        genres = emptyList(),
+        rating = null,
+        ratingCount = 0,
+        version = null,
+        releaseDateMillis = null,
+        price = 0.0,
+        viewUrl = null,
+        sellerUrl = null,
+        platforms = listOf("iOS", "iPadOS")
+    )
 
     private fun sampleWikidataEntity(
         qid: String,

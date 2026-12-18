@@ -21,7 +21,9 @@ internal class SoftwareProviders(
     val flathubSearch: suspend (query: String, limit: Int) -> Result<List<FlathubApp>>,
     val flathubApp: suspend (id: String) -> Result<FlathubApp?>,
     val appStoreSearch: suspend (query: String, limit: Int, beforeRequest: (suspend () -> Unit)?) -> Result<List<AppStoreApp>>,
-    val appStoreLookup: suspend (id: String, beforeRequest: (suspend () -> Unit)?) -> Result<AppStoreApp?>
+    val appStoreLookup: suspend (id: String, beforeRequest: (suspend () -> Unit)?) -> Result<AppStoreApp?>,
+    /** QID of the item with the given statement (P4655 Flathub ID, P3861 App Store ID), or `null`. */
+    val wikidataByStatement: suspend (prop: String, value: String) -> Result<String?>
 ) {
     companion object {
         val Live = SoftwareProviders(
@@ -36,12 +38,16 @@ internal class SoftwareProviders(
             },
             appStoreLookup = { id, beforeRequest ->
                 AppStoreSoftwareApiClient.lookup(id, beforeRequest)
-            }
+            },
+            wikidataByStatement = { prop, value -> WikidataApiClient.findQidByStatement(prop, value) }
         )
     }
 }
 
 object SoftwareMetadataManager {
+
+    private const val WIKIDATA_FLATHUB_ID_PROP = "P4655"
+    private const val WIKIDATA_APP_STORE_ID_PROP = "P3861"
 
     internal const val ALL_PROVIDERS_FAILED_MESSAGE =
         "Couldn't reach Wikidata, Flathub, or the App Store. Please check your connection and try again."
@@ -222,8 +228,14 @@ object SoftwareMetadataManager {
             ?: hits.firstOrNull { isSyncMatch(entry, it, useAliases = true) }
             ?: return Result.success(null)
 
-        val initialWdId = topHit.wikidataId?.takeIf { it.isNotBlank() }
+        val topHitWdId = topHit.wikidataId?.takeIf { it.isNotBlank() }
             ?: topHit.externalId.takeIf { ExternalSources.canonical(topHit.externalSource) == ExternalSources.WIKIDATA && it.isNotBlank() }
+        // A store hit can win on its exact title while Wikidata knows the same app under another name
+        // ("Autodesk Fusion" vs "Fusion 360"). Wikidata is the only source of Windows, so link it too.
+        val initialWdId = topHitWdId ?: hits.firstOrNull { hit ->
+            hit !== topHit && !hit.wikidataId.isNullOrBlank() &&
+                (isSyncMatch(entry, hit, useAliases = false) || isSyncMatch(entry, hit, useAliases = true))
+        }?.wikidataId
         val initialFhId = topHit.flathubId?.takeIf { it.isNotBlank() }
             ?: topHit.externalId.takeIf { ExternalSources.canonical(topHit.externalSource) == ExternalSources.FLATHUB && it.isNotBlank() }
         val initialAsId = topHit.appStoreId?.takeIf { it.isNotBlank() }
@@ -268,6 +280,11 @@ object SoftwareMetadataManager {
             } else {
                 wikidataEntity = wdRes.getOrNull()
             }
+        }
+        if (wikidataEntity == null && initialWdId.isNullOrBlank()) {
+            // Flathub and the App Store never report Windows; the Wikidata item that names this store
+            // listing usually does. Best effort: a failed lookup leaves the store data as it is.
+            wikidataEntity = findWikidataByStoreIds(initialFhId, initialAsId, providers)
         }
 
         val enwikiTitle = wikidataEntity?.enwikiTitle
@@ -357,6 +374,23 @@ object SoftwareMetadataManager {
             return@coroutineScope Result.success(hitFallback)
         }
         Result.success(null)
+    }
+
+    private suspend fun findWikidataByStoreIds(
+        flathubId: String?,
+        appStoreId: String?,
+        providers: SoftwareProviders
+    ): WikidataSoftwareEntity? {
+        val statements = listOfNotNull(
+            flathubId?.trim()?.takeIf { it.isNotBlank() }?.let { WIKIDATA_FLATHUB_ID_PROP to it },
+            appStoreId?.trim()?.takeIf { it.isNotBlank() }?.let { WIKIDATA_APP_STORE_ID_PROP to it }
+        )
+        for ((prop, value) in statements) {
+            val qid = providers.wikidataByStatement(prop, value).getOrNull() ?: continue
+            val entity = providers.wikidataEntity(qid).getOrNull()
+            if (entity != null) return entity
+        }
+        return null
     }
 
     internal fun mergeDetails(
@@ -461,7 +495,8 @@ object SoftwareMetadataManager {
         val wdPlatforms = (wikidata?.osIds.orEmpty() + wikidata?.platformIds.orEmpty()).mapNotNull { labels[it] }
         val fhPlatforms = if (flathub != null) listOf("Linux") else emptyList()
         val asPlatforms = appStore?.platforms.orEmpty()
-        val platforms = SoftwarePlatforms.fromProvider(wdPlatforms + fhPlatforms + asPlatforms)
+        val wpPlatforms = wikipedia?.platforms.orEmpty()
+        val platforms = SoftwarePlatforms.fromProvider(wdPlatforms + wpPlatforms + fhPlatforms + asPlatforms)
 
         val wdGenres = wikidata?.genreIds.orEmpty().mapNotNull { labels[it] }
         val isFreeFromWikidata = wikidata?.let { wd ->

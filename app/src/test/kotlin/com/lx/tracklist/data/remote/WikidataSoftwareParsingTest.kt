@@ -109,6 +109,82 @@ class WikidataSoftwareParsingTest {
         )
     }
 
+    @Test fun statementSearchUrlAndParse() {
+        assertEquals(
+            "https://www.wikidata.org/w/api.php?action=query&list=search&srsearch=haswbstatement%3AP4655%3Dorg.freecad.FreeCAD&srlimit=1&srprop=&format=json",
+            WikidataApiClient.buildStatementSearchUrl("P4655", "org.freecad.FreeCAD")
+        )
+        assertEquals("Q251322", WikidataApiClient.parseStatementSearch(FIXTURE_STATEMENT_HIT))
+        assertNull(WikidataApiClient.parseStatementSearch("""{"query":{"searchinfo":{"totalhits":0},"search":[]}}"""))
+        assertNull(WikidataApiClient.parseStatementSearch("not json"))
+    }
+
+    @Test fun wikipediaIntroUrlAlsoRequestsInfobox() {
+        assertEquals(
+            "https://en.wikipedia.org/w/api.php?action=query&prop=extracts|pageimages|revisions&exintro=1&explaintext=1&exchars=1200&piprop=thumbnail&pithumbsize=512" +
+                "&rvprop=content&rvslots=main&rvsection=0&format=json&formatversion=2&titles=Cura%20%28software%29",
+            WikidataApiClient.buildWikipediaIntroUrl("Cura (software)")
+        )
+    }
+
+    @Test fun infoboxOperatingSystemsSingleLineWithLinksAndRefs() {
+        val wikitext = """
+            {{Infobox software
+            | name = Fusion 360
+            | operating_system = [[Windows]], [[macOS]], [[web browser]],<ref name="FO">{{cite web |url=https://x |title=Fusion Online}}</ref> [[Android (operating system)|Android]], [[iOS]]<ref>{{cite web |url=https://y}}</ref>
+            | license = [[Proprietary software|Proprietary]]
+            }}
+        """.trimIndent()
+        assertEquals(
+            listOf("Windows", "macOS", "web browser", "Android", "iOS"),
+            WikidataApiClient.parseInfoboxPlatforms(wikitext)
+        )
+    }
+
+    @Test fun infoboxOperatingSystemsBreaksPipedLinksAndPlatformField() {
+        val wikitext = """
+            {{Infobox software
+            | operating_system = [[Linux]]<br />[[macOS]]<br />[[Unix]]<br />[[Microsoft Windows|Windows]]
+            | platform = [[x86-64]], [[ARM architecture family|ARM]]
+            }}
+        """.trimIndent()
+        assertEquals(
+            listOf("Linux", "macOS", "Unix", "Windows", "x86-64", "ARM"),
+            WikidataApiClient.parseInfoboxPlatforms(wikitext)
+        )
+    }
+
+    @Test fun infoboxOperatingSystemsMultiLineList() {
+        val wikitext = """
+            {{Infobox software
+            | operating_system = {{Plainlist|
+            * [[Microsoft Windows|Windows]]
+            * [[macOS]]
+            * {{nowrap|[[Linux]]}}
+            }}
+            | genre = [[Media player (software)|Media player]]
+            }}
+        """.trimIndent()
+        assertEquals(listOf("Windows", "macOS", "Linux"), WikidataApiClient.parseInfoboxPlatforms(wikitext))
+    }
+
+    @Test fun infoboxListTemplateSeparatesItemsWithPipes() {
+        // Live shape of the Steam article (2026-12-18)
+        val wikitext = "{{Infobox website\n| platform = {{Unbulleted list|[[Windows]]|[[macOS]]|[[Linux]]|[[iOS]]|[[Android (operating system)|Android]]}}\n| language_count = 29\n}}"
+        assertEquals(listOf("Windows", "macOS", "Linux", "iOS", "Android"), WikidataApiClient.parseInfoboxPlatforms(wikitext))
+    }
+
+    @Test fun infoboxWithoutOperatingSystemIsEmpty() {
+        assertEquals(emptyList<String>(), WikidataApiClient.parseInfoboxPlatforms("{{Infobox software\n| name = Postman\n}}"))
+        assertEquals(emptyList<String>(), WikidataApiClient.parseInfoboxPlatforms(""))
+    }
+
+    @Test fun wikipediaIntroCarriesInfoboxPlatforms() {
+        val intro = WikidataApiClient.parseWikipediaIntro(FIXTURE_INTRO_WITH_INFOBOX)!!
+        assertTrue(intro.extract.startsWith("Cura is"))
+        assertEquals(listOf("Windows", "macOS", "Linux"), intro.platforms)
+    }
+
     @Test fun descriptionBuilderStripsOldMetadata() {
         val d = buildSoftwareDescriptionWithMetadata(
             "Body\n\nDeveloper: Old\nWebsite: https://old\nWikipedia: https://old",
@@ -263,6 +339,27 @@ class WikidataSoftwareParsingTest {
               "entities": {
                 "Q1584393": {"id": "Q1584393", "labels": {"mul": {"language": "mul", "value": "VideoLAN"}}},
                 "Q1406": {"id": "Q1406", "labels": {"en": {"language": "en", "value": "Microsoft Windows"}, "mul": {"language": "mul", "value": "Windows"}}}
+              }
+            }
+        """.trimIndent()
+
+        private val FIXTURE_STATEMENT_HIT = """
+            {"batchcomplete":"","query":{"searchinfo":{"totalhits":1},"search":[{"ns":0,"title":"Q251322","pageid":243940}]}}
+        """.trimIndent()
+
+        private val FIXTURE_INTRO_WITH_INFOBOX = """
+            {
+              "query": {
+                "pages": [
+                  {
+                    "pageid": 1,
+                    "title": "Cura (software)",
+                    "extract": "Cura is an open source slicing application for 3D printers.",
+                    "revisions": [
+                      {"slots": {"main": {"content": "{{Infobox software\n| name = Cura\n| operating_system = [[Microsoft Windows|Windows]], [[macOS]], [[Linux]]\n}}\n'''Cura''' is"}}}
+                    ]
+                  }
+                ]
               }
             }
         """.trimIndent()

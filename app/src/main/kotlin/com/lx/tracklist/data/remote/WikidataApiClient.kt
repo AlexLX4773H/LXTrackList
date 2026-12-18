@@ -38,7 +38,9 @@ data class WikidataSoftwareEntity(
 
 data class WikipediaIntro(
     val extract: String,
-    val thumbnailUrl: String?
+    val thumbnailUrl: String?,
+    /** Raw operating system / platform names from the article's infobox, e.g. "Windows", "POSIX". */
+    val platforms: List<String> = emptyList()
 )
 
 object WikidataApiClient {
@@ -48,6 +50,14 @@ object WikidataApiClient {
 
     /** Term languages to request and read, in preference order: English, then the language-neutral "mul". */
     private val LABEL_LANGUAGES = listOf("en", "mul")
+
+    private val QID_REGEX = Regex("^Q\\d+$")
+    private val INFOBOX_PLATFORM_FIELD_REGEX = Regex("^\\s*\\|\\s*(?:operating[ _]system|platform)\\s*=(.*)$", RegexOption.IGNORE_CASE)
+    private val INFOBOX_FIELD_START_REGEX = Regex("^\\s*\\|\\s*[A-Za-z_][A-Za-z0-9_ ]*=")
+    private val LIST_TEMPLATE_OPEN_REGEX = Regex(
+        "\\{\\{\\s*(?:nowrap|plainlist|plain list|flatlist|flat list|ubl|unbulleted list|hlist|bulleted list)\\s*\\|",
+        RegexOption.IGNORE_CASE
+    )
 
     private val SOFTWARE_SIGNAL_PROPS = listOf(
         "P348", "P306", "P400", "P277", "P1324", "P4655", "P3861", "P3418", "P178"
@@ -129,7 +139,93 @@ object WikidataApiClient {
 
     internal fun buildWikipediaIntroUrl(enwikiTitle: String): String {
         val encoded = URLEncoder.encode(enwikiTitle.trim(), "UTF-8").replace("+", "%20")
-        return "$WIKIPEDIA_API?action=query&prop=extracts|pageimages&exintro=1&explaintext=1&exchars=1200&piprop=thumbnail&pithumbsize=512&format=json&formatversion=2&titles=$encoded"
+        // revisions/rvsection=0 brings the lead wikitext in the same request, for the infobox's operating systems.
+        return "$WIKIPEDIA_API?action=query&prop=extracts|pageimages|revisions&exintro=1&explaintext=1&exchars=1200&piprop=thumbnail&pithumbsize=512" +
+            "&rvprop=content&rvslots=main&rvsection=0&format=json&formatversion=2&titles=$encoded"
+    }
+
+    /** Full-text search for the item that has [prop] = [value], e.g. P4655 (Flathub ID) = org.freecad.FreeCAD. */
+    internal fun buildStatementSearchUrl(prop: String, value: String): String {
+        val encoded = URLEncoder.encode("haswbstatement:${prop.trim()}=${value.trim()}", "UTF-8").replace("+", "%20")
+        return "$WIKIDATA_API?action=query&list=search&srsearch=$encoded&srlimit=1&srprop=&format=json"
+    }
+
+    internal fun parseStatementSearch(json: String): String? {
+        return try {
+            JsonParser.parseString(json).asJsonObject
+                .getAsJsonObject("query")
+                ?.getAsJsonArray("search")
+                ?.firstOrNull()
+                ?.takeIf { it.isJsonObject }
+                ?.asJsonObject
+                ?.get("title")
+                ?.takeIf { it.isJsonPrimitive }
+                ?.asString
+                ?.trim()
+                ?.takeIf { QID_REGEX.matches(it) }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Reads the `operating_system` and `platform` fields of the infobox in [wikitext] and returns their
+     * entries as plain names, in order: link display text, with references, comments and list templates removed.
+     */
+    internal fun parseInfoboxPlatforms(wikitext: String): List<String> {
+        val lines = wikitext.lines()
+        val values = mutableListOf<String>()
+        var i = 0
+        while (i < lines.size) {
+            val match = INFOBOX_PLATFORM_FIELD_REGEX.find(lines[i])
+            if (match == null) {
+                i++
+                continue
+            }
+            val value = StringBuilder(match.groupValues[1])
+            var depth = braceDepth(value)
+            i++
+            while (i < lines.size) {
+                val line = lines[i]
+                val trimmed = line.trim()
+                if (depth <= 0 && (INFOBOX_FIELD_START_REGEX.containsMatchIn(line) || trimmed.startsWith("}}"))) break
+                value.append('\n').append(line)
+                depth += braceDepth(line)
+                i++
+            }
+            values += value.toString()
+        }
+        val seen = mutableSetOf<String>()
+        return values.flatMap { splitInfoboxValue(it) }
+            .filter { seen.add(it.lowercase(Locale.ROOT)) }
+    }
+
+    private fun braceDepth(text: CharSequence): Int {
+        val s = text.toString()
+        return Regex("\\{\\{").findAll(s).count() - Regex("\\}\\}").findAll(s).count()
+    }
+
+    private fun splitInfoboxValue(raw: String): List<String> {
+        var text = raw
+            .replace(Regex("<ref[^>/]*/>", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("<ref[^>]*>.*?</ref>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL)), "")
+            .replace(Regex("<!--.*?-->", RegexOption.DOT_MATCHES_ALL), "")
+            .replace(Regex("<br\\s*/?>", RegexOption.IGNORE_CASE), ",")
+            // [[target|display]] → display, [[target]] → target
+            .replace(Regex("\\[\\[([^\\]|]*)\\|([^\\]]*)]]")) { it.groupValues[2] }
+            .replace(Regex("\\[\\[([^\\]]*)]]")) { it.groupValues[1] }
+            // List wrappers keep their contents; any other template is dropped.
+            .replace(LIST_TEMPLATE_OPEN_REGEX, ",")
+        while (true) {
+            val next = text.replace(Regex("\\{\\{[^{}]*}}"), "")
+            if (next == text) break
+            text = next
+        }
+        // Links are resolved by now, so a remaining "|" separates list-template items: {{Unbulleted list|a|b}}.
+        return text.replace("}}", ",")
+            .split(',', '\n', '*', ';', '(', ')', '•', '·', '|')
+            .map { it.replace(Regex("'{2,}"), "").replace(Regex("\\s+"), " ").trim() }
+            .filter { it.isNotEmpty() }
     }
 
     fun commonsFileUrl(fileName: String, width: Int = 512): String {
@@ -271,7 +367,17 @@ object WikidataApiClient {
                 ?.asString
                 ?.trim()
                 ?.takeIf { it.isNotBlank() }
-            WikipediaIntro(extract = extract, thumbnailUrl = thumbnailUrl)
+            val leadWikitext = page.getAsJsonArray("revisions")
+                ?.firstOrNull()
+                ?.takeIf { it.isJsonObject }
+                ?.asJsonObject
+                ?.getAsJsonObject("slots")
+                ?.getAsJsonObject("main")
+                ?.get("content")
+                ?.takeIf { it.isJsonPrimitive }
+                ?.asString
+                .orEmpty()
+            WikipediaIntro(extract = extract, thumbnailUrl = thumbnailUrl, platforms = parseInfoboxPlatforms(leadWikitext))
         } catch (_: Exception) {
             null
         }
@@ -355,6 +461,20 @@ object WikidataApiClient {
                     merged.putAll(parseLabels(body))
                 }
                 Result.success(merged)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+    }
+
+    /** Finds the QID of the item that has [prop] = [value]; `null` when Wikidata has no such item. */
+    suspend fun findQidByStatement(prop: String, value: String): Result<String?> {
+        if (prop.isBlank() || value.isBlank()) return Result.success(null)
+        return withContext(Dispatchers.IO) {
+            try {
+                Result.success(parseStatementSearch(executeGet(buildStatementSearchUrl(prop, value))))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
