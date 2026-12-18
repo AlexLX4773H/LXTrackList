@@ -14,6 +14,8 @@ import com.lx.tracklist.data.remote.MangaDexApiClient
 import com.lx.tracklist.data.remote.MusicMetadataManager
 import com.lx.tracklist.data.remote.MusicSearchResult
 import com.lx.tracklist.data.remote.OpenLibraryApiClient
+import com.lx.tracklist.data.remote.SoftwareMetadataManager
+import com.lx.tracklist.data.remote.SoftwareSearchResult
 import com.lx.tracklist.data.remote.TmdbApiClient
 import com.lx.tracklist.data.remote.TmdbConfig
 import com.lx.tracklist.data.remote.TmdbSearchResult
@@ -42,11 +44,12 @@ internal data class ExternalResults(
     val tmdb: List<TmdbSearchResult> = emptyList(),
     val games: List<GameSearchResult> = emptyList(),
     val music: List<MusicSearchResult> = emptyList(),
+    val software: List<SoftwareSearchResult> = emptyList(),
     /** Why the search could not run, or the source's own error. Shown only when nothing was found. */
     val error: String? = null
 ) {
     val isEmpty: Boolean
-        get() = mal.isEmpty() && tmdb.isEmpty() && games.isEmpty() && music.isEmpty()
+        get() = mal.isEmpty() && tmdb.isEmpty() && games.isEmpty() && music.isEmpty() && software.isEmpty()
 
     /** [other]'s rows follow this one's. */
     operator fun plus(other: ExternalResults) = ExternalResults(
@@ -54,6 +57,7 @@ internal data class ExternalResults(
         tmdb = tmdb + other.tmdb,
         games = games + other.games,
         music = music + other.music,
+        software = software + other.software,
         error = error ?: other.error
     )
 }
@@ -265,7 +269,10 @@ internal object ExternalDbSearch {
         }
         ExternalDbSource.WIKIDATA,
         ExternalDbSource.FLATHUB,
-        ExternalDbSource.APP_STORE -> ExternalResults()
+        ExternalDbSource.APP_STORE -> {
+            val res = SoftwareMetadataManager.searchSoftware(query, limit = LIMIT)
+            ExternalResults(software = res.getOrDefault(emptyList()), error = res.exceptionOrNull()?.message)
+        }
     }
 
     /** Keeps the first row for each title, ignoring case; rows without a title are dropped. */

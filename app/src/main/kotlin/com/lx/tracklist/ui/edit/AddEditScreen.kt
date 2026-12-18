@@ -134,10 +134,12 @@ import com.lx.tracklist.data.model.MediaStatus
 import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.data.model.effectiveMediaType
 import com.lx.tracklist.data.model.Priority
+import com.lx.tracklist.data.model.SoftwarePlatforms
 import com.lx.tracklist.data.model.TrackingUnit
 import com.lx.tracklist.data.model.UserProfile
 import com.lx.tracklist.data.remote.GameSearchResult
 import com.lx.tracklist.data.remote.MusicSearchResult
+import com.lx.tracklist.data.remote.SoftwareSearchResult
 import com.lx.tracklist.ui.components.CoverImageSearchDialog
 import com.lx.tracklist.ui.components.LXBadge
 import com.lx.tracklist.ui.components.LXChip
@@ -188,8 +190,13 @@ fun AddEditScreen(
     var externalScoreSourceExpanded by remember { mutableStateOf(false) }
     val focusManager = LocalFocusManager.current
     val pendingFieldCommits = remember { LinkedHashMap<String, () -> Boolean>() }
+    val softwareValidationError = if (state.mediaType == MediaType.SOFTWARE) {
+        validateSoftwareHours(state.customUnitCurrent, state.customUnitTotal)
+    } else null
+    val isSaveDisabled = state.isSaving || state.isSaved || softwareValidationError != null
+
     val handleSave: () -> Unit = {
-        if (!state.isSaving && !state.isSaved) {
+        if (!isSaveDisabled) {
             val results = pendingFieldCommits.values.toList().map { it() }
             if (results.all { it }) {
                 focusManager.clearFocus()
@@ -274,12 +281,12 @@ fun AddEditScreen(
                 actions = {
                     IconButton(
                         onClick = handleSave,
-                        enabled = !state.isSaving && !state.isSaved
+                        enabled = !isSaveDisabled
                     ) {
                         Icon(
                             imageVector = Icons.Default.Check,
                             contentDescription = "Save",
-                            tint = if (state.isSaving || state.isSaved) LXTextSecondary else LXPrimaryGreen
+                            tint = if (isSaveDisabled) LXTextSecondary else LXPrimaryGreen
                         )
                     }
                 },
@@ -1511,7 +1518,144 @@ fun AddEditScreen(
                             )
                         }
 
-                        MediaType.SOFTWARE -> Unit
+                        MediaType.SOFTWARE -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Text(
+                                    text = "Platforms",
+                                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    color = LXTextPrimary
+                                )
+                                val presetPlatforms = remember { SoftwarePlatforms.CANONICAL }
+                                val currentPlatforms = remember(state.gamePlatforms) {
+                                    MediaEntry.splitRawGamePlatforms(state.gamePlatforms)
+                                }
+                                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides Dp.Unspecified) {
+                                    FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        presetPlatforms.forEach { platform ->
+                                            val isSelected = currentPlatforms.any {
+                                                it.equals(platform, ignoreCase = true) ||
+                                                    SoftwarePlatforms.canonicalize(it).equals(platform, ignoreCase = true)
+                                            }
+                                            FilterChip(
+                                                selected = isSelected,
+                                                onClick = { viewModel.toggleSoftwarePlatform(platform) },
+                                                label = { Text(platform, style = MaterialTheme.typography.labelMedium) },
+                                                modifier = Modifier.height(28.dp),
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = LXPrimaryGreen,
+                                                    selectedLabelColor = LXBackgroundBlack,
+                                                    containerColor = LXSurfaceElevated,
+                                                    labelColor = LXTextSecondary
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = state.gamePlatforms,
+                                    onValueChange = { viewModel.updateGamePlatforms(it) },
+                                    label = { Text("Platform(s) (comma-separated or custom)", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    placeholder = { Text("e.g. Windows, macOS, Linux, Android, iOS, Web") },
+                                    singleLine = true,
+                                    maxLines = 1,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    colors = outlinedColors()
+                                )
+                            }
+
+                            HorizontalDivider(color = LXBorder.copy(alpha = 0.5f))
+
+                            var isHoursUsedFocused by remember { mutableStateOf(false) }
+                            var isTotalHoursFocused by remember { mutableStateOf(false) }
+                            var hoursUsedText by remember(state.id, state.mediaType) {
+                                mutableStateOf(
+                                    if (state.customUnitCurrent > 0.0) {
+                                        MediaEntry.formatCustomUnitValue(state.customUnitCurrent)
+                                    } else ""
+                                )
+                            }
+                            var totalHoursText by remember(state.id, state.mediaType) {
+                                mutableStateOf(
+                                    state.customUnitTotal?.let { MediaEntry.formatCustomUnitValue(it) } ?: ""
+                                )
+                            }
+
+                            LaunchedEffect(state.customUnitCurrent, state.mediaType) {
+                                if (!isHoursUsedFocused) {
+                                    val expected = if (state.customUnitCurrent > 0.0) {
+                                        MediaEntry.formatCustomUnitValue(state.customUnitCurrent)
+                                    } else ""
+                                    if (hoursUsedText.toDoubleOrNull()?.coerceAtLeast(0.0) != state.customUnitCurrent &&
+                                        !(hoursUsedText.isEmpty() && state.customUnitCurrent == 0.0)
+                                    ) {
+                                        hoursUsedText = expected
+                                    }
+                                }
+                            }
+
+                            LaunchedEffect(state.customUnitTotal, state.mediaType) {
+                                if (!isTotalHoursFocused) {
+                                    val expected = state.customUnitTotal?.let { MediaEntry.formatCustomUnitValue(it) } ?: ""
+                                    if (totalHoursText.toDoubleOrNull() != state.customUnitTotal &&
+                                        !(totalHoursText.isEmpty() && state.customUnitTotal == null)
+                                    ) {
+                                        totalHoursText = expected
+                                    }
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                OutlinedTextField(
+                                    value = hoursUsedText,
+                                    onValueChange = { input ->
+                                        val filtered = input.replace(',', '.')
+                                        if (filtered.isEmpty() || filtered.matches(Regex("""^-?\d*\.?\d*$"""))) {
+                                            hoursUsedText = filtered
+                                            val parsed = filtered.toDoubleOrNull()
+                                            viewModel.updateCustomUnitCurrent(parsed ?: 0.0)
+                                        }
+                                    },
+                                    label = { Text("Hours used", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    placeholder = { Text("0") },
+                                    singleLine = true,
+                                    maxLines = 1,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .onFocusChanged { isHoursUsedFocused = it.isFocused },
+                                    colors = outlinedColors()
+                                )
+                                OutlinedTextField(
+                                    value = totalHoursText,
+                                    onValueChange = { input ->
+                                        val filtered = input.replace(',', '.')
+                                        if (filtered.isEmpty() || filtered.matches(Regex("""^-?\d*\.?\d*$"""))) {
+                                            totalHoursText = filtered
+                                            val parsed = filtered.toDoubleOrNull()
+                                            viewModel.updateSoftwareTotalHours(parsed)
+                                        }
+                                    },
+                                    label = { Text("Total hours", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    placeholder = { Text("100") },
+                                    isError = softwareValidationError != null,
+                                    supportingText = softwareValidationError?.let { err -> { Text(err, color = LXErrorRed) } },
+                                    singleLine = true,
+                                    maxLines = 1,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .onFocusChanged { isTotalHoursFocused = it.isFocused },
+                                    colors = outlinedColors()
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -2242,6 +2386,10 @@ fun AddEditScreen(
                     },
                     onSelectMusic = { item ->
                         viewModel.applySelectedMusicResult(item)
+                        showExternalSyncDialog = false
+                    },
+                    onSelectSoftware = { item ->
+                        viewModel.applySelectedSoftwareResult(item)
                         showExternalSyncDialog = false
                     }
                 )
@@ -3053,7 +3201,8 @@ private fun ExternalDbSyncDialog(
     onSelectMal: (JikanMediaDetails) -> Unit,
     onSelectTmdb: (TmdbSearchResult) -> Unit,
     onSelectGame: (GameSearchResult) -> Unit = {},
-    onSelectMusic: (MusicSearchResult) -> Unit = {}
+    onSelectMusic: (MusicSearchResult) -> Unit = {},
+    onSelectSoftware: (SoftwareSearchResult) -> Unit = {}
 ) {
     var searchInput by remember(initialQuery) { mutableStateOf(initialQuery) }
     var expandedItemKey by remember { mutableStateOf<String?>(null) }
@@ -3331,6 +3480,75 @@ private fun ExternalDbSyncDialog(
                                         expanded = isExpanded,
                                         onToggleExpand = { expandedItemKey = if (isExpanded) null else itemKey },
                                         onApply = { onSelectMusic(item) },
+                                        openOptions = openOptions,
+                                        onOpenUrl = { openExternalUrl(it) }
+                                    )
+                                }
+                            }
+                        }
+                    } else if (syncState.selectedSource == ExternalDbSource.WIKIDATA ||
+                        syncState.selectedSource == ExternalDbSource.FLATHUB ||
+                        syncState.selectedSource == ExternalDbSource.APP_STORE
+                    ) {
+                        if (syncState.softwareResults.isEmpty()) {
+                            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                                Text("Enter a software title and tap search.", color = LXTextSecondary, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier.fillMaxSize(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                itemsIndexed(
+                                    syncState.softwareResults,
+                                    key = { idx, item -> "${item.externalSource}_${item.externalId}_$idx" }
+                                ) { _, item ->
+                                    val itemKey = "software_${item.externalSource}_${item.externalId}_${item.title}"
+                                    val isExpanded = expandedItemKey == itemKey
+                                    val canonicalSrc = remember(item.externalSource) {
+                                        ExternalSources.canonical(item.externalSource) ?: item.externalSource
+                                    }
+                                    val openOptions = remember(item, canonicalSrc) {
+                                        item.webUrl?.takeIf { it.isNotBlank() }?.let { url ->
+                                            listOf(ExternalLinkHelper.ExternalOpenOption(canonicalSrc, url, url))
+                                        }.orEmpty()
+                                    }
+                                    val cardModel = remember(item, canonicalSrc) {
+                                        val subtitleStr = listOfNotNull(
+                                            item.developer?.takeIf { it.isNotBlank() }?.let { "Developer: $it" },
+                                            item.releaseYear?.takeIf { it.isNotBlank() }
+                                        ).joinToString(" • ").takeIf { it.isNotBlank() }
+                                        val metaItems = buildList {
+                                            if (item.platforms.isNotEmpty()) {
+                                                val shown = item.platforms.take(2).joinToString(", ")
+                                                val extra = if (item.platforms.size > 2) " +${item.platforms.size - 2}" else ""
+                                                add("$shown$extra")
+                                            }
+                                        }
+                                        val details = buildList {
+                                            item.developer?.takeIf { it.isNotBlank() }?.let { add("Developer:" to it) }
+                                            if (item.platforms.isNotEmpty()) add("Platforms:" to item.platforms.joinToString(", "))
+                                            if (item.tags.isNotEmpty()) add("Tags:" to item.tags.joinToString(", "))
+                                            item.license?.takeIf { it.isNotBlank() }?.let { add("License:" to it) }
+                                            item.releaseYear?.takeIf { it.isNotBlank() }?.let { add("Release Year:" to it) }
+                                        }
+                                        SyncResultCardModel(
+                                            title = item.title,
+                                            subtitle = subtitleStr,
+                                            coverUrl = item.iconUrl,
+                                            isMusicArtwork = true,
+                                            sourceLabel = canonicalSrc,
+                                            scoreText = formatScore(item.score),
+                                            metaItems = metaItems,
+                                            expandedDetails = details,
+                                            descriptionText = item.summary
+                                        )
+                                    }
+                                    SyncResultCard(
+                                        item = cardModel,
+                                        expanded = isExpanded,
+                                        onToggleExpand = { expandedItemKey = if (isExpanded) null else itemKey },
+                                        onApply = { onSelectSoftware(item) },
                                         openOptions = openOptions,
                                         onOpenUrl = { openExternalUrl(it) }
                                     )

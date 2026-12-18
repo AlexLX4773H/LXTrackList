@@ -12,6 +12,7 @@ import com.lx.tracklist.data.model.MediaStatus
 import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.data.model.MetadataMergeRules
 import com.lx.tracklist.data.model.Priority
+import com.lx.tracklist.data.model.SoftwarePlatforms
 import com.lx.tracklist.data.model.SubCategory
 import com.lx.tracklist.data.model.TrackingUnit
 import com.lx.tracklist.data.remote.GameApiConfig
@@ -20,6 +21,9 @@ import com.lx.tracklist.data.remote.GameSearchResult
 import com.lx.tracklist.data.remote.buildGameDescriptionWithMetadata
 import com.lx.tracklist.data.remote.JikanMediaDetails
 import com.lx.tracklist.data.remote.MusicSearchResult
+import com.lx.tracklist.data.remote.SoftwareDetails
+import com.lx.tracklist.data.remote.SoftwareMetadataManager
+import com.lx.tracklist.data.remote.SoftwareSearchResult
 import com.lx.tracklist.data.remote.TachiyomiResolverManager
 import com.lx.tracklist.data.remote.TmdbApiClient
 import com.lx.tracklist.data.remote.TmdbMediaDetails
@@ -65,6 +69,7 @@ data class ExternalSyncUiState(
     val tmdbResults: List<TmdbSearchResult> = emptyList(),
     val gameResults: List<GameSearchResult> = emptyList(),
     val musicResults: List<MusicSearchResult> = emptyList(),
+    val softwareResults: List<SoftwareSearchResult> = emptyList(),
     val errorMessage: String? = null,
     val successMessage: String? = null
 )
@@ -73,7 +78,8 @@ internal fun ExternalSyncUiState.withResults(results: ExternalResults) = copy(
     malResults = results.mal,
     tmdbResults = results.tmdb,
     gameResults = results.games,
-    musicResults = results.music
+    musicResults = results.music,
+    softwareResults = results.software
 )
 
 data class AddEditUiState(
@@ -183,6 +189,7 @@ class AddEditViewModel(
             customCategory = initialCustomCategory,
             subCategory = initialSubCategory,
             trackingUnit = defaultTrackingUnitFor(startMediaType),
+            customUnitLabel = if (startMediaType == MediaType.SOFTWARE) MediaEntry.SOFTWARE_HOURS_LABEL else "",
             status = status,
             startDate = if (status == MediaStatus.WATCHING) todayStartTimestamp() else null,
             isSaving = false,
@@ -471,10 +478,31 @@ class AddEditViewModel(
             state.copy(gamePlatforms = currentList.joinToString(", "))
         }
     }
+    fun toggleSoftwarePlatform(platform: String) {
+        _uiState.update { state ->
+            val currentList = MediaEntry.splitRawGamePlatforms(state.gamePlatforms).toMutableList()
+            val hasExact = currentList.any { it.equals(platform, ignoreCase = true) }
+            val hasMatchingToken = currentList.any {
+                it.equals(platform, ignoreCase = true) ||
+                    SoftwarePlatforms.canonicalize(it).equals(platform, ignoreCase = true)
+            }
+            if (hasExact) {
+                currentList.removeAll { it.equals(platform, ignoreCase = true) }
+            } else if (hasMatchingToken) {
+                currentList.removeAll {
+                    SoftwarePlatforms.canonicalize(it).equals(platform, ignoreCase = true)
+                }
+            } else {
+                currentList.add(platform)
+            }
+            state.copy(gamePlatforms = currentList.joinToString(", "))
+        }
+    }
     fun updateGameProgressPercent(value: Int) = _uiState.update { it.copy(gameProgressPercent = value.coerceIn(0, 100)) }
     fun updateCustomUnitLabel(value: String) = _uiState.update { it.copy(customUnitLabel = value) }
     fun updateCustomUnitCurrent(value: Double) = _uiState.update { it.copy(customUnitCurrent = value.coerceAtLeast(0.0)) }
     fun updateCustomUnitTotal(value: Double?) = _uiState.update { it.copy(customUnitTotal = value?.takeIf { it > 0.0 }) }
+    fun updateSoftwareTotalHours(value: Double?) = _uiState.update { it.copy(customUnitTotal = value) }
 
     fun saveEntry() {
         val s = _uiState.value
@@ -482,6 +510,13 @@ class AddEditViewModel(
         if (s.title.isBlank()) {
             _uiState.update { it.copy(errorMessage = "Title cannot be empty") }
             return
+        }
+        if (s.mediaType == MediaType.SOFTWARE) {
+            val hoursErr = validateSoftwareHours(s.customUnitCurrent.coerceAtLeast(0.0), s.customUnitTotal)
+            if (hoursErr != null) {
+                _uiState.update { it.copy(errorMessage = hoursErr) }
+                return
+            }
         }
 
         _uiState.update { it.copy(isSaving = true, errorMessage = null) }
@@ -704,6 +739,34 @@ class AddEditViewModel(
         }
         val appliedLabel = resolveAppliedSourceDisplayName(item.externalSource, _syncState.value.selectedSource)
         _syncState.update { it.copy(successMessage = "Applied '${item.title}' from $appliedLabel!") }
+    }
+
+    fun applySelectedSoftwareResult(item: SoftwareSearchResult) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val details = SoftwareMetadataManager.getSoftwareDetails(item).getOrNull()
+                ?: SoftwareDetails(
+                    externalId = item.externalId,
+                    externalSource = item.externalSource,
+                    title = item.title,
+                    description = item.summary,
+                    developers = listOfNotNull(item.developer),
+                    iconUrl = item.iconUrl,
+                    releaseDateMillis = item.releaseDateMillis,
+                    platforms = item.platforms,
+                    tags = item.tags,
+                    license = item.license,
+                    score = item.score,
+                    scoreSource = item.score?.let { item.externalSource },
+                    wikidataId = item.wikidataId,
+                    flathubId = item.flathubId,
+                    appStoreId = item.appStoreId
+                )
+            withContext(Dispatchers.Main) {
+                _uiState.update { current -> applySoftwareSelection(current, details) }
+                val appliedLabel = resolveAppliedSourceDisplayName(details.externalSource, _syncState.value.selectedSource)
+                _syncState.update { it.copy(successMessage = "Applied '${details.title}' from $appliedLabel!") }
+            }
+        }
     }
 
     fun clearSyncMessage() {
@@ -1052,12 +1115,42 @@ fun applyCategorySwitch(
     val keepPlaybackTime = keepWatchFields || targetMediaType == MediaType.MOVIE
     val isGameTarget = targetMediaType == MediaType.GAME
     val isMusicTarget = targetMediaType == MediaType.MUSIC
+    val isSoftwareTarget = targetMediaType == MediaType.SOFTWARE
+    val keepHoursFromGame = isSoftwareTarget &&
+        oldType == MediaType.GAME &&
+        current.trackingUnit == TrackingUnit.CUSTOM &&
+        current.customUnitLabel.equals(MediaEntry.SOFTWARE_HOURS_LABEL, ignoreCase = true)
+    val keepHoursToGame = oldType == MediaType.SOFTWARE && isGameTarget
+
+    val nextTrackingUnit = when {
+        isSoftwareTarget || keepHoursToGame -> TrackingUnit.CUSTOM
+        else -> defaultTrackingUnitFor(targetMediaType)
+    }
+    val nextCustomUnitLabel = when {
+        isSoftwareTarget || keepHoursToGame -> MediaEntry.SOFTWARE_HOURS_LABEL
+        isGameTarget -> current.customUnitLabel
+        else -> ""
+    }
+    val nextCustomUnitCurrent = when {
+        keepHoursFromGame || keepHoursToGame || isGameTarget -> current.customUnitCurrent
+        else -> 0.0
+    }
+    val nextCustomUnitTotal = when {
+        isSoftwareTarget -> if (keepHoursFromGame) {
+            current.customUnitTotal?.takeIf { it > 0.0 } ?: MediaEntry.SOFTWARE_DEFAULT_TOTAL_HOURS
+        } else {
+            MediaEntry.SOFTWARE_DEFAULT_TOTAL_HOURS
+        }
+        keepHoursToGame -> current.customUnitTotal?.takeIf { it > 0.0 } ?: MediaEntry.SOFTWARE_DEFAULT_TOTAL_HOURS
+        isGameTarget -> current.customUnitTotal
+        else -> null
+    }
 
     return current.copy(
         mediaType = targetMediaType,
         customCategory = targetCustomCategory,
         subCategory = null,
-        trackingUnit = defaultTrackingUnitFor(targetMediaType),
+        trackingUnit = nextTrackingUnit,
         durationMinutes = nextDurationMinutes,
         episodeLengthMinutes = if (keepWatchFields) current.episodeLengthMinutes else null,
         currentTimeSeconds = if (keepPlaybackTime) current.currentTimeSeconds else null,
@@ -1068,13 +1161,13 @@ fun applyCategorySwitch(
         movieSeriesName = "",
         movieSeriesNumber = null,
         musicAlbumId = if (isMusicTarget) current.musicAlbumId else null,
-        gamePlatforms = if (isGameTarget) current.gamePlatforms else "",
+        gamePlatforms = "",
         isGameFranchise = if (isGameTarget) current.isGameFranchise else false,
         gameSeriesEntries = if (isGameTarget) current.gameSeriesEntries else emptyList(),
         gameProgressPercent = if (isGameTarget) current.gameProgressPercent else 0,
-        customUnitLabel = if (isGameTarget) current.customUnitLabel else "",
-        customUnitCurrent = if (isGameTarget) current.customUnitCurrent else 0.0,
-        customUnitTotal = if (isGameTarget) current.customUnitTotal else null
+        customUnitLabel = nextCustomUnitLabel,
+        customUnitCurrent = nextCustomUnitCurrent,
+        customUnitTotal = nextCustomUnitTotal
     )
 }
 
@@ -1107,16 +1200,32 @@ fun describeCategorySwitchChanges(
 
     if (oldType == MediaType.GAME) {
         if (current.gamePlatforms.isNotBlank()) add("Platforms will clear")
-        if (current.trackingUnit != defaultTrackingUnitFor(targetMediaType) ||
-            current.gameProgressPercent > 0 ||
-            current.customUnitCurrent > 0.0 ||
-            current.customUnitLabel.isNotBlank()
-        ) {
-            add("Game tracking unit & progress will reset")
+        val keepHoursIntoSoftware = targetMediaType == MediaType.SOFTWARE &&
+            current.trackingUnit == TrackingUnit.CUSTOM &&
+            current.customUnitLabel.equals(MediaEntry.SOFTWARE_HOURS_LABEL, ignoreCase = true)
+        if (!keepHoursIntoSoftware) {
+            if (current.trackingUnit != defaultTrackingUnitFor(targetMediaType) ||
+                current.gameProgressPercent > 0 ||
+                current.customUnitCurrent > 0.0 ||
+                current.customUnitLabel.isNotBlank()
+            ) {
+                add("Game tracking unit & progress will reset")
+            }
+            if (targetMediaType == MediaType.SOFTWARE) {
+                add("Tracking will switch to Hours (100h target)")
+            }
         }
         if (current.isGameFranchise || current.gameSeriesEntries.isNotEmpty()) {
             add("Game franchise data will clear")
         }
+    } else if (oldType == MediaType.SOFTWARE) {
+        if (current.gamePlatforms.isNotBlank()) add("Platforms will clear")
+        if (targetMediaType != MediaType.GAME) {
+            add("Hours progress will reset")
+        }
+    } else if (targetMediaType == MediaType.SOFTWARE) {
+        if (current.gamePlatforms.isNotBlank()) add("Platforms will clear")
+        add("Tracking will switch to Hours (100h target)")
     } else if (targetMediaType == MediaType.GAME && current.trackingUnit != TrackingUnit.PERCENTAGE) {
         add("Tracking unit resets to Percentage")
     } else if (oldType.isReadType && current.trackingUnit != defaultTrackingUnitFor(targetMediaType)) {
@@ -1195,12 +1304,20 @@ fun applyEdits(
     val albumId = s.musicAlbumId?.trim()?.ifBlank { null }
     val platforms = s.gamePlatforms.trim().ifBlank { null }
     val gamePct = s.gameProgressPercent.coerceIn(0, 100)
-    val unitLabel = s.customUnitLabel.trim().ifBlank { null }
+    val unitLabel = if (s.mediaType == MediaType.SOFTWARE) {
+        MediaEntry.SOFTWARE_HOURS_LABEL
+    } else {
+        s.customUnitLabel.trim().ifBlank { null }
+    }
     val unitCur = s.customUnitCurrent.coerceAtLeast(0.0)
-    val unitTotal = s.customUnitTotal?.takeIf { it > 0.0 } ?: 0.0
+    val unitTotal = if (s.mediaType == MediaType.SOFTWARE) {
+        s.customUnitTotal?.takeIf { it > 0.0 } ?: MediaEntry.SOFTWARE_DEFAULT_TOTAL_HOURS
+    } else {
+        s.customUnitTotal?.takeIf { it > 0.0 } ?: 0.0
+    }
     val effectiveTrackingUnit = TrackingUnit.sanitizeForMediaType(s.trackingUnit, s.mediaType)
 
-    return original?.copy(
+    val saved = original?.copy(
         userId = effectiveUserId,
         title = s.title.trim(),
         alternateTitle = formattedAltTitle,
@@ -1320,6 +1437,7 @@ fun applyEdits(
         customUnitTotal = unitTotal,
         updatedAt = now
     )
+    return if (saved.mediaType == MediaType.SOFTWARE) saved.normalizeSoftwareHours() else saved
 }
 
 /**
@@ -1524,6 +1642,96 @@ internal fun applyTmdbSelection(
         seasonEpisodes = if (targetMediaType == MediaType.SHOW && !fullDetails?.seasonEpisodes.isNullOrEmpty() && current.seasonEpisodes.all { it <= 0 }) {
             fullDetails.seasonEpisodes.orEmpty()
         } else current.seasonEpisodes
+    )
+}
+
+/** Validates Software total hours against bounds and hours already used. */
+internal fun validateSoftwareHours(used: Double, total: Double?): String? {
+    val effectiveTotal = total ?: MediaEntry.SOFTWARE_DEFAULT_TOTAL_HOURS
+    if (effectiveTotal <= 0.0) return "Total hours must be greater than 0."
+    if (effectiveTotal > 99999.0) return "Total hours must be at most 99999."
+    if (effectiveTotal < used) {
+        return "Total hours must be at least the hours used (${MediaEntry.formatCustomUnitValue(used)}h)"
+    }
+    return null
+}
+
+/**
+ * Merges picked Software provider metadata into the Add/Edit form without altering title, status,
+ * or hours tracking, while preserving custom local covers.
+ */
+internal fun applySoftwareSelection(
+    state: AddEditUiState,
+    details: SoftwareDetails
+): AddEditUiState {
+    val existingAlts = state.alternateTitles +
+        state.alternateTitle.split("\n").map { it.trim() }.filter { it.isNotBlank() }
+    val titleTrimmed = state.title.trim()
+    val seenAltKeys = HashSet<String>()
+    val mergedAlts = (existingAlts + listOf(details.title) + details.alternateTitles)
+        .map { it.trim() }
+        .filter { alt ->
+            alt.isNotBlank() &&
+                !alt.equals(titleTrimmed, ignoreCase = true) &&
+                seenAltKeys.add(alt.lowercase(Locale.ROOT))
+        }
+
+    val incomingDev = details.developers
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .distinct()
+        .joinToString(", ")
+        .takeIf { it.isNotBlank() }
+    val incomingDesc = details.description?.trim()?.takeIf { it.isNotBlank() }
+    val incomingTags = details.tags
+        .map { it.trim() }
+        .filter { it.isNotBlank() }
+        .distinct()
+        .take(8)
+        .joinToString(", ")
+        .takeIf { it.isNotBlank() }
+
+    val curCover = state.coverImageUri.trim()
+    val canReplaceCover = curCover.isBlank() ||
+        curCover.startsWith("http://", ignoreCase = true) ||
+        curCover.startsWith("https://", ignoreCase = true)
+    val nextCover = if (canReplaceCover && !details.iconUrl.isNullOrBlank()) {
+        details.iconUrl.trim()
+    } else {
+        state.coverImageUri
+    }
+
+    val curPlatforms = MediaEntry.splitRawGamePlatforms(state.gamePlatforms).toMutableList()
+    details.platforms.forEach { raw ->
+        val p = SoftwarePlatforms.canonicalize(raw)
+        if (!p.isNullOrBlank() && curPlatforms.none { it.equals(p, ignoreCase = true) }) {
+            curPlatforms.add(p)
+        }
+    }
+    val mergedPlatforms = curPlatforms.joinToString(", ")
+
+    val canonExtSrc = (ExternalSources.canonical(details.externalSource) ?: details.externalSource)
+        .takeIf { it.isNotBlank() } ?: state.externalSource
+    val canonScoreSrc = if (details.score != null) {
+        val rawScoreSrc = details.scoreSource?.takeIf { it.isNotBlank() } ?: canonExtSrc
+        ExternalSources.canonical(rawScoreSrc) ?: rawScoreSrc
+    } else {
+        state.externalScoreSource
+    }
+
+    return state.copy(
+        alternateTitle = mergedAlts.joinToString("\n"),
+        alternateTitles = mergedAlts,
+        creator = incomingDev ?: state.creator,
+        description = if (state.description.isBlank() && incomingDesc != null) incomingDesc else state.description,
+        tags = if (state.tags.isBlank() && incomingTags != null) incomingTags else state.tags,
+        coverImageUri = nextCover,
+        airedStartDate = details.releaseDateMillis ?: state.airedStartDate,
+        gamePlatforms = mergedPlatforms,
+        externalId = details.externalId.takeIf { it.isNotBlank() } ?: state.externalId,
+        externalSource = canonExtSrc,
+        externalScore = details.score ?: state.externalScore,
+        externalScoreSource = canonScoreSrc
     )
 }
 
