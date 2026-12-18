@@ -16,7 +16,14 @@ object SoftwareMetadataManager {
     internal const val ALL_PROVIDERS_FAILED_MESSAGE =
         "Couldn't reach Wikidata, Flathub, or the App Store. Please check your connection and try again."
 
-    suspend fun searchSoftware(query: String, limit: Int = 20): Result<List<SoftwareSearchResult>> {
+    suspend fun searchSoftware(query: String, limit: Int = 20): Result<List<SoftwareSearchResult>> =
+        searchSoftwareInternal(query, limit, beforeAppStoreSearch = null)
+
+    private suspend fun searchSoftwareInternal(
+        query: String,
+        limit: Int = 20,
+        beforeAppStoreSearch: (suspend () -> Unit)? = null
+    ): Result<List<SoftwareSearchResult>> {
         val clean = query.trim()
         if (clean.isBlank()) return Result.success(emptyList())
         return searchWith(
@@ -24,7 +31,10 @@ object SoftwareMetadataManager {
             limit = limit,
             wikidata = { searchWikidataHits(clean) },
             flathub = { FlathubApiClient.searchApps(clean, limit = 10).map { list -> list.map { it.toSearchResult() } } },
-            appStore = { AppStoreSoftwareApiClient.search(clean, limit = 5).map { list -> list.map { it.toSearchResult() } } }
+            appStore = {
+                beforeAppStoreSearch?.invoke()
+                AppStoreSoftwareApiClient.search(clean, limit = 5).map { list -> list.map { it.toSearchResult() } }
+            }
         )
     }
 
@@ -164,7 +174,7 @@ object SoftwareMetadataManager {
         }
 
         if (entry.title.isBlank()) return Result.success(null)
-        val searchRes = searchSoftware(entry.title, limit = 10)
+        val searchRes = searchSoftwareInternal(entry.title, limit = 10, beforeAppStoreSearch = beforeAppStoreLookup)
         if (searchRes.isFailure) return Result.failure(searchRes.exceptionOrNull()!!)
         val topHit = searchRes.getOrNull()?.firstOrNull() ?: return Result.success(null)
         if (!TitleMatch.isConfidentExactMatch(entry.title, topHit.title, null, entry.alternateTitle)) {

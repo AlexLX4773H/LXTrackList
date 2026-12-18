@@ -15,6 +15,7 @@ import com.lx.tracklist.data.remote.BookSyncManager
 import com.lx.tracklist.data.remote.GameSyncManager
 import com.lx.tracklist.data.remote.JikanSyncManager
 import com.lx.tracklist.data.remote.MusicSyncManager
+import com.lx.tracklist.data.remote.SoftwareSyncManager
 import com.lx.tracklist.data.remote.SyncForegroundService
 import com.lx.tracklist.data.remote.SyncJob
 import com.lx.tracklist.data.remote.SyncRouter
@@ -184,9 +185,13 @@ class HomeViewModel(private val repository: MediaRepository) : ViewModel() {
 
     private val syncProgressFlow = combine(
         combine(JikanSyncManager.syncState, TmdbSyncManager.syncState, BookSyncManager.syncState) { j, t, b -> Triple(j, t, b) },
-        combine(GameSyncManager.syncState, MusicSyncManager.syncState, TachiyomiResolverManager.resolveState) { g, m, r -> Triple(g, m, r) }
-    ) { (j, t, b), (g, m, r) ->
-        val running = j.isRunning || t.isRunning || b.isRunning || g.isRunning || m.isRunning || r.isRunning
+        combine(GameSyncManager.syncState, MusicSyncManager.syncState, SoftwareSyncManager.syncState, TachiyomiResolverManager.resolveState) { g, m, s, r -> listOf(g, m, s, r) }
+    ) { (j, t, b), other ->
+        val g = other[0] as com.lx.tracklist.data.remote.GameSyncProgress
+        val m = other[1] as com.lx.tracklist.data.remote.MusicSyncProgress
+        val s = other[2] as com.lx.tracklist.data.remote.SoftwareSyncProgress
+        val r = other[3] as com.lx.tracklist.data.remote.TachiyomiResolveProgress
+        val running = j.isRunning || t.isRunning || b.isRunning || g.isRunning || m.isRunning || s.isRunning || r.isRunning
         val status = when {
             r.isRunning -> r.statusMessage ?: "Resolving Tachiyomi entries..."
             j.isRunning -> j.statusMessage ?: "Syncing Anime / Manga..."
@@ -194,6 +199,7 @@ class HomeViewModel(private val repository: MediaRepository) : ViewModel() {
             b.isRunning -> b.statusMessage ?: "Syncing Books..."
             g.isRunning -> g.statusMessage ?: "Syncing Games..."
             m.isRunning -> m.statusMessage ?: "Syncing Music..."
+            s.isRunning -> s.statusMessage ?: "Syncing Software..."
             else -> null
         }
         val completed = (if (j.isRunning) j.completedCount else 0) +
@@ -201,12 +207,14 @@ class HomeViewModel(private val repository: MediaRepository) : ViewModel() {
                 (if (b.isRunning) b.completedCount else 0) +
                 (if (g.isRunning) g.completedCount else 0) +
                 (if (m.isRunning) m.completedCount else 0) +
+                (if (s.isRunning) s.completedCount else 0) +
                 (if (r.isRunning) r.completedCount else 0)
         val total = (if (j.isRunning) j.totalCount else 0) +
                 (if (t.isRunning) t.totalCount else 0) +
                 (if (b.isRunning) b.totalCount else 0) +
                 (if (g.isRunning) g.totalCount else 0) +
                 (if (m.isRunning) m.totalCount else 0) +
+                (if (s.isRunning) s.totalCount else 0) +
                 (if (r.isRunning) r.totalCount else 0)
         SyncProgressInfo(running, status, completed, total)
     }
@@ -543,6 +551,7 @@ class HomeViewModel(private val repository: MediaRepository) : ViewModel() {
         val bookIds = grouped[SyncJob.BOOKS].orEmpty().map { it.id }.toSet()
         val gameIds = grouped[SyncJob.GAMES].orEmpty().map { it.id }.toSet()
         val musicIds = grouped[SyncJob.MUSIC].orEmpty().map { it.id }.toSet()
+        val softwareIds = grouped[SyncJob.SOFTWARE].orEmpty().map { it.id }.toSet()
         val tachiyomiIds = grouped[SyncJob.RESOLVE_IDS].orEmpty().map { it.id }.toSet()
 
         val user = repository.activeUser.value
@@ -603,6 +612,16 @@ class HomeViewModel(private val repository: MediaRepository) : ViewModel() {
                 profileName = user.name,
                 forceRefresh = forceRefresh,
                 targetEntryIds = musicIds
+            )
+        }
+        if (softwareIds.isNotEmpty()) {
+            SoftwareSyncManager.syncLibrary(
+                context = context,
+                repository = repository,
+                profileId = user.id,
+                profileName = user.name,
+                forceRefresh = forceRefresh,
+                targetEntryIds = softwareIds
             )
         }
     }

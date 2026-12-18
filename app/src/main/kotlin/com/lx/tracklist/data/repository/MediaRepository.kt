@@ -188,6 +188,7 @@ class MediaRepository(
             com.lx.tracklist.data.remote.BookSyncManager.cancelSync(context)
             com.lx.tracklist.data.remote.GameSyncManager.cancelSync(context)
             com.lx.tracklist.data.remote.MusicSyncManager.cancelSync(context)
+            com.lx.tracklist.data.remote.SoftwareSyncManager.cancelSync(context)
             com.lx.tracklist.data.remote.TachiyomiResolverManager.cancelResolution(context)
             com.lx.tracklist.data.remote.mal.MalSyncManager.cancelSync(context)
         } catch (_: Exception) {}

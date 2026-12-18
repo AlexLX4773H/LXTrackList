@@ -95,4 +95,23 @@ class SoftwareSyncTest {
         assertEquals(listOf("Wikidata", "Flathub", "App Store"), store.map { it.title })
         assertEquals("https://apps.apple.com/app/id1232780281", store[2].url)
     }
+
+    @Test
+    fun eligibilityAndNeedsSync() {
+        val e = MediaEntry(title = "Blender", mediaType = MediaType.SOFTWARE, status = MediaStatus.WATCHING)
+        org.junit.Assert.assertTrue(SoftwareSyncManager.isSoftwareSource(e))
+        org.junit.Assert.assertTrue(SoftwareSyncManager.isSoftwareSource(e.copy(externalSource = "App Store", externalId = "1")))
+        org.junit.Assert.assertFalse(SoftwareSyncManager.isSoftwareSource(e.copy(mediaType = MediaType.GAME)))
+        org.junit.Assert.assertTrue(SoftwareSyncManager.needsSync(e, forceRefresh = false)) // no cover/creator/description
+        val complete = e.copy(
+            coverImageUri = "https://x",
+            creator = "Blender Foundation",
+            description = "d",
+            externalId = "Q173136",
+            externalSource = "Wikidata",
+            lastMetadataSyncAt = System.currentTimeMillis()
+        )
+        org.junit.Assert.assertFalse(SoftwareSyncManager.needsSync(complete, forceRefresh = false))
+        org.junit.Assert.assertTrue(SoftwareSyncManager.needsSync(complete, forceRefresh = true))
+    }
 }
