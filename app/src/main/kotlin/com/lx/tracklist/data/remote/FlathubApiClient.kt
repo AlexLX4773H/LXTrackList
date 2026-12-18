@@ -10,6 +10,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.net.URLEncoder
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 data class FlathubApp(
@@ -46,10 +47,14 @@ object FlathubApiClient {
 
     internal fun parseSearchHits(json: String): List<FlathubApp> {
         return try {
-            val root = JsonParser.parseString(json).asJsonObject
-            val hits = root.getAsJsonArray("hits") ?: return emptyList()
+            val root = JsonParser.parseString(json).takeIf { it.isJsonObject }?.asJsonObject ?: return emptyList()
+            val hits = root.get("hits")?.takeIf { it.isJsonArray }?.asJsonArray ?: return emptyList()
             hits.mapNotNull { elem ->
-                elem.takeIf { it.isJsonObject }?.asJsonObject?.let(::parseAppObject)
+                try {
+                    elem?.takeIf { it.isJsonObject }?.asJsonObject?.let(::parseAppObject)
+                } catch (_: Exception) {
+                    null
+                }
             }
         } catch (_: Exception) {
             emptyList()
@@ -78,29 +83,25 @@ object FlathubApiClient {
             ?.asBoolean
             ?: false
 
-        val largestIcon = obj.getAsJsonArray("icons")
+        val largestIcon = obj.arrayOrNull("icons")
             ?.mapNotNull { elem ->
                 val iconObj = elem.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
                 val url = iconObj.stringOrNull("url") ?: return@mapNotNull null
-                val width = iconObj.get("width")?.takeIf { it.isJsonPrimitive }?.asInt ?: 0
+                val width = iconObj.get("width")?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }?.asInt ?: 0
                 width to url
             }
             ?.maxByOrNull { it.first }
             ?.second
         val iconUrl = largestIcon ?: obj.stringOrNull("icon")
 
-        val categories = (obj.getAsJsonArray("categories") ?: obj.getAsJsonArray("main_categories"))
-            ?.mapNotNull { elem ->
-                elem.takeIf { it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotBlank() }
-            }
-            ?.map(::humanizeCategory)
-            ?.filter { it.isNotBlank() }
-            ?.distinct()
-            ?: emptyList()
+        val seenCategories = HashSet<String>()
+        val categories = (obj.stringList("categories") + obj.stringList("main_categories") + obj.stringList("sub_categories"))
+            .map(::humanizeCategory)
+            .filter { it.isNotBlank() && seenCategories.add(it.lowercase(Locale.ROOT)) }
 
-        val homepageUrl = obj.getAsJsonObject("urls")?.stringOrNull("homepage")
+        val homepageUrl = obj.objectOrNull("urls")?.stringOrNull("homepage")
 
-        val releases = obj.getAsJsonArray("releases")
+        val releases = obj.arrayOrNull("releases")
             ?.mapNotNull { elem ->
                 val rel = elem.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
                 val version = rel.stringOrNull("version") ?: return@mapNotNull null
@@ -151,6 +152,7 @@ object FlathubApiClient {
             .replace(Regex("([A-Z]+)([A-Z][a-z])"), "$1 $2")
             .replace(Regex("\\s+"), " ")
             .trim()
+            .replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.ROOT) else it.toString() }
 
     suspend fun searchApps(query: String, limit: Int = 10): Result<List<FlathubApp>> {
         if (query.isBlank()) return Result.success(emptyList())
@@ -218,4 +220,29 @@ object FlathubApiClient {
 
     private fun JsonObject.stringOrNull(key: String): String? =
         get(key)?.takeIf { it.isJsonPrimitive }?.asString?.trim()?.takeIf { it.isNotBlank() }
+
+    private fun JsonObject.arrayOrNull(key: String) =
+        get(key)?.takeIf { it.isJsonArray }?.asJsonArray
+
+    private fun JsonObject.objectOrNull(key: String) =
+        get(key)?.takeIf { it.isJsonObject }?.asJsonObject
+
+    private fun JsonObject.stringList(key: String): List<String> {
+        return try {
+            val elem = get(key) ?: return emptyList()
+            when {
+                elem.isJsonNull -> emptyList()
+                elem.isJsonArray -> elem.asJsonArray.mapNotNull { item ->
+                    item?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+                        ?.asString?.trim()?.takeIf { it.isNotBlank() }
+                }
+                elem.isJsonPrimitive && elem.asJsonPrimitive.isString -> {
+                    listOfNotNull(elem.asString.trim().takeIf { it.isNotBlank() })
+                }
+                else -> emptyList()
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
 }

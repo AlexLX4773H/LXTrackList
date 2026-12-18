@@ -52,7 +52,83 @@ class FlathubAndAppStoreParsingTest {
         assertNull(AppStoreSoftwareApiClient.parseResults(APPSTORE_FEW_RATINGS, AppStoreEntity.IOS).single().toSearchResult().score)
     }
 
+    @Test fun liveSearchHitWithStringMainCategoryParses() {
+        val hits = FlathubApiClient.parseSearchHits(FLATHUB_LIVE_SEARCH_HIT)
+        assertEquals(1, hits.size)
+        val hit = hits.single()
+        assertEquals("org.blender.Blender", hit.appId)
+        assertEquals("Blender Foundation", hit.developerName)
+        assertEquals(
+            "https://dl.flathub.org/media/org/blender/Blender/01beb69fc29f78483cfd73d724fc8fc8/icons/128x128/org.blender.Blender.png",
+            hit.iconUrl
+        )
+        assertEquals("GPL-3.0", hit.license)
+        assertTrue("Expected Graphics in ${hit.categories}", "Graphics" in hit.categories)
+        assertTrue("Expected 3D Graphics in ${hit.categories}", "3D Graphics" in hit.categories)
+        assertEquals(listOf("Graphics", "3D Graphics"), hit.categories)
+    }
+
+    @Test fun oneMalformedHitDoesNotDropTheOthers() {
+        val json = """
+            {
+              "hits": [
+                {
+                  "app_id": "org.example.WrongTypes",
+                  "name": "Wrong Types",
+                  "icons": "oops",
+                  "urls": "oops"
+                },
+                {
+                  "app_id": "org.blender.Blender",
+                  "name": "Blender",
+                  "summary": "Free and open source 3D creation suite",
+                  "developer_name": "Blender Foundation",
+                  "main_categories": "graphics",
+                  "sub_categories": ["3DGraphics"],
+                  "icon": "https://dl.flathub.org/media/org/blender/Blender/01beb69fc29f78483cfd73d724fc8fc8/icons/128x128/org.blender.Blender.png",
+                  "project_license": "GPL-3.0",
+                  "is_free_license": true
+                }
+              ]
+            }
+        """.trimIndent()
+        val hits = FlathubApiClient.parseSearchHits(json)
+        assertEquals(2, hits.size)
+        assertEquals("org.example.WrongTypes", hits[0].appId)
+        assertNull(hits[0].iconUrl)
+        assertNull(hits[0].homepageUrl)
+        assertEquals("org.blender.Blender", hits[1].appId)
+
+        val missingIdOrNameJson = """
+            {
+              "hits": [
+                {"name": "No App Id"},
+                {"app_id": "org.no.Name"},
+                "not-an-object",
+                {
+                  "app_id": "org.blender.Blender",
+                  "name": "Blender",
+                  "releases": "oops"
+                }
+              ]
+            }
+        """.trimIndent()
+        val filteredHits = FlathubApiClient.parseSearchHits(missingIdOrNameJson)
+        assertEquals(listOf("org.blender.Blender"), filteredHits.map { it.appId })
+        assertNull(filteredHits.single().latestVersion)
+    }
+
+    @Test fun humanizeCategoryCapitalises() {
+        assertEquals("Graphics", FlathubApiClient.humanizeCategory("graphics"))
+        assertEquals("3D Graphics", FlathubApiClient.humanizeCategory("3DGraphics"))
+        assertEquals("Audio Video", FlathubApiClient.humanizeCategory("AudioVideo"))
+    }
+
     companion object {
+        private val FLATHUB_LIVE_SEARCH_HIT = """
+            {"hits": [{"app_id": "org.blender.Blender", "name": "Blender", "summary": "Free and open source 3D creation suite", "developer_name": "Blender Foundation", "main_categories": "graphics", "sub_categories": ["3DGraphics"], "icon": "https://dl.flathub.org/media/org/blender/Blender/01beb69fc29f78483cfd73d724fc8fc8/icons/128x128/org.blender.Blender.png", "project_license": "GPL-3.0", "is_free_license": true}]}
+        """.trimIndent()
+
         private val FLATHUB_SEARCH = """
             {
               "hits": [
