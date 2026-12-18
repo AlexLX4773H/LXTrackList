@@ -22,8 +22,10 @@ import com.lx.tracklist.data.remote.buildGameDescriptionWithMetadata
 import com.lx.tracklist.data.remote.JikanApiClient
 import com.lx.tracklist.data.remote.JikanMediaDetails
 import com.lx.tracklist.data.remote.MangaDexApiClient
+import com.lx.tracklist.data.remote.SoftwareDiscoveryRequest
 import com.lx.tracklist.data.remote.SoftwareMetadataManager
 import com.lx.tracklist.data.remote.SoftwareSearchResult
+import com.lx.tracklist.data.remote.matchesDiscoveryFilters
 import com.lx.tracklist.data.remote.TmdbApiClient
 import com.lx.tracklist.data.remote.TmdbSearchResult
 import com.lx.tracklist.data.repository.MediaRepository
@@ -592,6 +594,70 @@ internal fun filterAndSortGameSearchResults(
     }
 }
 
+/** Maps the Software Discover filter to a data-layer browse request; years only count in By Year mode. */
+internal fun DiscoveryFilter.Software.toDiscoveryRequest(page: Int): SoftwareDiscoveryRequest {
+    val byYear = mode == ContentDiscoveryMode.BY_YEAR
+    val (minYr, maxYr) = if (byYear) resolveYearBounds(startYear, endYear, year) else null to null
+    return SoftwareDiscoveryRequest(
+        byYear = byYear,
+        startYear = minYr,
+        endYear = maxYr,
+        includedTags = includedTags,
+        excludedTags = excludedTags,
+        includedPlatforms = includedPlatforms,
+        excludedPlatforms = excludedPlatforms,
+        page = page
+    )
+}
+
+/**
+ * Applies the Software Discover filter to text-search hits: platforms, genres and tags, the year range in
+ * By Year mode, then the sort. Most Popular keeps exact title matches for [query] first.
+ */
+internal fun filterAndSortSoftwareSearchResults(
+    results: List<SoftwareSearchResult>,
+    filter: DiscoveryFilter.Software,
+    query: String
+): List<SoftwareSearchResult> {
+    val (minYr, maxYr) = if (filter.mode == ContentDiscoveryMode.BY_YEAR) {
+        resolveYearBounds(filter.startYear, filter.endYear, filter.year)
+    } else {
+        null to null
+    }
+    val filtered = results.filter { hit ->
+        matchesYearBounds(hit.releaseYear, minYr, maxYr) &&
+            hit.matchesDiscoveryFilters(
+                includedTags = filter.includedTags,
+                excludedTags = filter.excludedTags,
+                includedPlatforms = filter.includedPlatforms,
+                excludedPlatforms = filter.excludedPlatforms
+            )
+    }
+    return when (filter.sortOrder) {
+        SoftwareSortOrder.POPULARITY -> {
+            val normQuery = SoftwareMetadataManager.normalizeTitle(query)
+            filtered.sortedWith(
+                compareByDescending<SoftwareSearchResult> { normQuery.isNotEmpty() && SoftwareMetadataManager.normalizeTitle(it.title) == normQuery }
+                    .thenByDescending { it.popularity ?: -1.0 }
+            )
+        }
+        SoftwareSortOrder.RELEASE_DATE, SoftwareSortOrder.TITLE -> sortSoftwareBrowseResults(filtered, filter.sortOrder)
+    }
+}
+
+/**
+ * Sorts browsed Software (already filtered by the data layer). Most Popular keeps the browse rank,
+ * which comes from Wikidata/Wikipedia page views.
+ */
+internal fun sortSoftwareBrowseResults(
+    hits: List<SoftwareSearchResult>,
+    sortOrder: SoftwareSortOrder
+): List<SoftwareSearchResult> = when (sortOrder) {
+    SoftwareSortOrder.POPULARITY -> hits
+    SoftwareSortOrder.RELEASE_DATE -> hits.sortedByDescending { it.releaseDateMillis ?: Long.MIN_VALUE }
+    SoftwareSortOrder.TITLE -> hits.sortedBy { it.title.lowercase(Locale.ROOT) }
+}
+
 internal fun sortFilteredSearchResultItems(
     items: List<SearchResultItem>,
     filter: DiscoveryFilter?
@@ -680,7 +746,7 @@ internal fun supportsSearchPagination(
     category: SearchCategory,
     filter: DiscoveryFilter?
 ): Boolean = category != SearchCategory.MUSIC &&
-    category != SearchCategory.SOFTWARE &&
+    (category != SearchCategory.SOFTWARE || filter is DiscoveryFilter.Software) &&
     filter !is DiscoveryFilter.Music
 
 internal fun resolveCanLoadMoreForSearch(
@@ -923,6 +989,7 @@ class SearchViewModel(
             is DiscoveryFilter.Book -> applyBookDiscoveryFilter(filter, context)
             is DiscoveryFilter.Game -> applyGameDiscoveryFilter(filter, context)
             is DiscoveryFilter.Music -> applyMusicDiscoveryFilter(filter, context)
+            is DiscoveryFilter.Software -> applySoftwareDiscoveryFilter(filter, context)
         }
     }
 
@@ -1093,9 +1160,30 @@ class SearchViewModel(
         )
     }
 
+    fun removeSoftwareTagFilter(tag: String, context: Context? = null) {
+        val currentFilter = _uiState.value.activeDiscoveryFilter as? DiscoveryFilter.Software ?: return
+        val newIncluded = currentFilter.includedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
+        val newExcluded = currentFilter.excludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
+        applySoftwareDiscoveryFilter(
+            currentFilter.copy(includedTags = newIncluded, excludedTags = newExcluded),
+            context = context
+        )
+    }
+
+    fun removeSoftwarePlatformFilter(platform: String, context: Context? = null) {
+        val currentFilter = _uiState.value.activeDiscoveryFilter as? DiscoveryFilter.Software ?: return
+        val newIncluded = currentFilter.includedPlatforms.filter { !it.equals(platform, ignoreCase = true) }.toSet()
+        val newExcluded = currentFilter.excludedPlatforms.filter { !it.equals(platform, ignoreCase = true) }.toSet()
+        applySoftwareDiscoveryFilter(
+            currentFilter.copy(includedPlatforms = newIncluded, excludedPlatforms = newExcluded),
+            context = context
+        )
+    }
+
     fun removePlatformFilter(platform: String, context: Context? = null) {
         when (_uiState.value.activeDiscoveryFilter) {
             is DiscoveryFilter.Game -> removeGamePlatformFilter(platform, context)
+            is DiscoveryFilter.Software -> removeSoftwarePlatformFilter(platform, context)
             else -> {}
         }
     }
@@ -1111,6 +1199,7 @@ class SearchViewModel(
             is DiscoveryFilter.Book -> removeBookTagFilter(tag, context)
             is DiscoveryFilter.Game -> removeGameTagFilter(tag, context)
             is DiscoveryFilter.Music -> removeMusicTagFilter(tag, context)
+            is DiscoveryFilter.Software -> removeSoftwareTagFilter(tag, context)
             null -> {}
         }
     }
@@ -1530,6 +1619,56 @@ class SearchViewModel(
         }
     }
 
+    fun applySoftwareDiscoveryFilter(filter: DiscoveryFilter.Software, context: Context? = null) {
+        searchJob?.cancel()
+        val currentQuery = _uiState.value.query.trim()
+        activeSearchKey = "DISCOVER:SOFTWARE:${filter.mode}:${filter.startYear}:${filter.endYear}:${filter.year}:${filter.sortOrder}:${filter.includedTags.sorted()}:${filter.excludedTags.sorted()}:${filter.includedPlatforms.sorted()}:${filter.excludedPlatforms.sorted()}"
+        _uiState.update {
+            it.copy(
+                selectedCategory = SearchCategory.SOFTWARE,
+                activeDiscoveryFilter = filter,
+                isLoading = true,
+                currentPage = 1,
+                canLoadMore = false,
+                errorMessage = null,
+                results = emptyList()
+            )
+        }
+        if (currentQuery.length >= 2) {
+            searchJob = viewModelScope.launch {
+                executeSearch(currentQuery, SearchCategory.SOFTWARE, context)
+            }
+            return
+        }
+        searchJob = viewModelScope.launch {
+            try {
+                val page = withContext(Dispatchers.IO) {
+                    SoftwareMetadataManager.discoverSoftware(filter.toDiscoveryRequest(page = 1)).getOrThrow()
+                }
+                val results = sortSoftwareBrowseResults(page.hits, filter.sortOrder)
+                    .map { mapSoftwareToSearchResult(it) }
+                _uiState.update {
+                    it.copy(
+                        results = results,
+                        isLoading = false,
+                        canLoadMore = page.hasMore,
+                        errorMessage = if (results.isEmpty() && !page.hasMore) "No software found matching filter" else null
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        results = emptyList(),
+                        isLoading = false,
+                        errorMessage = e.message ?: "Failed to discover software"
+                    )
+                }
+            }
+        }
+    }
+
     fun applyMusicDiscoveryFilter(filter: DiscoveryFilter.Music, context: Context? = null) {
         searchJob?.cancel()
         val currentQuery = _uiState.value.query.trim()
@@ -1883,6 +2022,19 @@ class SearchViewModel(
                         }
                         filter is DiscoveryFilter.Music -> {
                             FilteredSearchOutcome(emptyList(), nextPage, canLoadMoreOverride = false)
+                        }
+                        filter is DiscoveryFilter.Software -> {
+                            if (query.length >= 2) {
+                                FilteredSearchOutcome(emptyList(), nextPage, canLoadMoreOverride = false)
+                            } else {
+                                val page = SoftwareMetadataManager.discoverSoftware(filter.toDiscoveryRequest(nextPage)).getOrThrow()
+                                FilteredSearchOutcome(
+                                    items = sortSoftwareBrowseResults(page.hits, filter.sortOrder)
+                                        .map { mapSoftwareToSearchResult(it) },
+                                    lastPage = nextPage,
+                                    canLoadMoreOverride = page.hasMore
+                                )
+                            }
                         }
                         currentState.selectedCategory == SearchCategory.MOVIES && query.length >= 2 -> {
                             val list = TmdbApiClient.searchMoviesMultiple(
@@ -2380,6 +2532,24 @@ class SearchViewModel(
                                 items = list.map { music -> mapMusicToSearchResult(music) },
                                 lastPage = 1,
                                 canLoadMoreOverride = false
+                            )
+                        }
+                        is DiscoveryFilter.Software -> {
+                            if (query.isNotBlank()) {
+                                val raw = SoftwareMetadataManager.searchSoftware(query, limit = 20).getOrThrow()
+                                return@withContext FilteredSearchOutcome(
+                                    items = filterAndSortSoftwareSearchResults(raw, activeFilter, query)
+                                        .map { mapSoftwareToSearchResult(it) },
+                                    lastPage = 1,
+                                    canLoadMoreOverride = false
+                                )
+                            }
+                            val page = SoftwareMetadataManager.discoverSoftware(activeFilter.toDiscoveryRequest(page = 1)).getOrThrow()
+                            return@withContext FilteredSearchOutcome(
+                                items = sortSoftwareBrowseResults(page.hits, activeFilter.sortOrder)
+                                    .map { mapSoftwareToSearchResult(it) },
+                                lastPage = 1,
+                                canLoadMoreOverride = page.hasMore
                             )
                         }
                     }

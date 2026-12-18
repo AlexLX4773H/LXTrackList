@@ -4,6 +4,8 @@ import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
 import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.data.model.MetadataMergeRules
+import com.lx.tracklist.data.model.SoftwareGenreKind
+import com.lx.tracklist.data.model.SoftwareGenres
 import com.lx.tracklist.data.model.SoftwarePlatforms
 import com.lx.tracklist.data.model.TitleMatch
 import com.lx.tracklist.data.repository.MediaRepository
@@ -11,6 +13,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import java.io.IOException
+import java.util.Calendar
 import java.util.Locale
 
 internal class SoftwareProviders(
@@ -23,7 +26,11 @@ internal class SoftwareProviders(
     val appStoreSearch: suspend (query: String, limit: Int, beforeRequest: (suspend () -> Unit)?) -> Result<List<AppStoreApp>>,
     val appStoreLookup: suspend (id: String, beforeRequest: (suspend () -> Unit)?) -> Result<AppStoreApp?>,
     /** QID of the item with the given statement (P4655 Flathub ID, P3861 App Store ID), or `null`. */
-    val wikidataByStatement: suspend (prop: String, value: String) -> Result<String?>
+    val wikidataByStatement: suspend (prop: String, value: String) -> Result<String?>,
+    /** One page of [WikidataApiClient.buildBrowseQuery] results, most popular first. */
+    val wikidataBrowse: suspend (srsearch: String, offset: Int, limit: Int) -> Result<WikidataBrowsePage>,
+    /** One page of software first released in a year, most popular first. */
+    val wikidataBrowseReleasedIn: suspend (year: Int, offset: Int, limit: Int) -> Result<WikidataBrowsePage>
 ) {
     companion object {
         val Live = SoftwareProviders(
@@ -39,7 +46,11 @@ internal class SoftwareProviders(
             appStoreLookup = { id, beforeRequest ->
                 AppStoreSoftwareApiClient.lookup(id, beforeRequest)
             },
-            wikidataByStatement = { prop, value -> WikidataApiClient.findQidByStatement(prop, value) }
+            wikidataByStatement = { prop, value -> WikidataApiClient.findQidByStatement(prop, value) },
+            wikidataBrowse = { srsearch, offset, limit -> WikidataApiClient.browseSoftware(srsearch, offset, limit) },
+            wikidataBrowseReleasedIn = { year, offset, limit ->
+                WikidataApiClient.browseSoftwareReleasedIn(year, offset, limit)
+            }
         )
     }
 }
@@ -48,6 +59,18 @@ object SoftwareMetadataManager {
 
     private const val WIKIDATA_FLATHUB_ID_PROP = "P4655"
     private const val WIKIDATA_APP_STORE_ID_PROP = "P3861"
+
+    /** Results per Discover page; per year when browsing by year. */
+    internal const val DISCOVERY_PAGE_SIZE = 30
+
+    /** By Year searches at most this many years of a range, newest first. */
+    internal const val MAX_DISCOVERY_YEARS = 8
+
+    /**
+     * Browsed items with fewer Wikipedia articles than this go to the end of their page: page views
+     * alone rank a few bot-visited obscure items near the top.
+     */
+    private const val OBSCURE_SITELINKS = 3
 
     internal const val ALL_PROVIDERS_FAILED_MESSAGE =
         "Couldn't reach Wikidata, Flathub, or the App Store. Please check your connection and try again."
@@ -141,6 +164,111 @@ object SoftwareMetadataManager {
                 .thenByDescending { !it.iconUrl.isNullOrBlank() }
                 .thenBy { sourcePriority(it.externalSource) }
         ).take(limit.coerceAtLeast(0))
+    }
+
+    /** Discover with no search text: one page of popular software, or of software released in the request's years. */
+    suspend fun discoverSoftware(request: SoftwareDiscoveryRequest): Result<SoftwareDiscoveryPage> =
+        discoverSoftwareInternal(request, SoftwareProviders.Live)
+
+    internal suspend fun discoverSoftwareInternal(
+        request: SoftwareDiscoveryRequest,
+        providers: SoftwareProviders = SoftwareProviders.Live
+    ): Result<SoftwareDiscoveryPage> {
+        val page = request.page.coerceAtLeast(1)
+        val offset = (page - 1) * DISCOVERY_PAGE_SIZE
+        val browsed = if (request.byYear) {
+            browseYears(request, offset, providers)
+        } else {
+            providers.wikidataBrowse(buildBrowseQueryFor(request), offset, DISCOVERY_PAGE_SIZE)
+        }
+        if (browsed.isFailure) return Result.failure(browsed.exceptionOrNull() ?: IOException(ALL_PROVIDERS_FAILED_MESSAGE))
+        val browsePage = browsed.getOrThrow()
+        val entities = if (request.byYear) browsePage.entities.filter(::isAppLike) else browsePage.entities
+        val (known, obscure) = entities.partition { it.sitelinkCount >= OBSCURE_SITELINKS }
+        val (minYear, maxYear) = discoveryYears(request).let { it.minOrNull() to it.maxOrNull() }
+        val hits = entitiesToHits(known + obscure, providers)
+            .filter { hit ->
+                // Wikipedia's infobox can name a later release; trust Wikidata's date when it has one.
+                val year = hit.releaseYear?.toIntOrNull()
+                !request.byYear || year == null || minYear == null || maxYear == null || year in minYear..maxYear
+            }
+            .filter {
+                it.matchesDiscoveryFilters(
+                    includedTags = request.includedTags,
+                    excludedTags = request.excludedTags,
+                    includedPlatforms = request.includedPlatforms,
+                    excludedPlatforms = request.excludedPlatforms
+                )
+            }
+        return Result.success(SoftwareDiscoveryPage(hits, browsePage.hasMore))
+    }
+
+    private fun buildBrowseQueryFor(request: SoftwareDiscoveryRequest): String {
+        // Licence tags are filtered locally: most items carry a licence (P275), not a licence class.
+        val includedGenres = request.includedTags.mapNotNull { SoftwareGenres.find(it) }
+            .filter { it.kind == SoftwareGenreKind.GENRE }
+        val includedClasses = includedGenres.flatMap { it.wikidataClassIds }
+        val byGenre = includedGenres.isNotEmpty() && includedGenres.all { it.wikidataClassIds.isNotEmpty() }
+        val classIds = if (byGenre) includedClasses else SoftwareGenres.allBrowseClassIds().toList()
+        val excludedClasses = request.excludedTags.mapNotNull { SoftwareGenres.find(it) }
+            .filter { it.kind == SoftwareGenreKind.GENRE }
+            .flatMap { it.wikidataClassIds }
+        return WikidataApiClient.buildBrowseQuery(
+            classIds = classIds,
+            includedPlatformIds = SoftwarePlatformQids.qidsFor(request.includedPlatforms),
+            excludedPlatformIds = SoftwarePlatformQids.qidsFor(request.excludedPlatforms),
+            excludedClassIds = excludedClasses,
+            requireOperatingSystem = !byGenre && request.includedPlatforms.isEmpty()
+        )
+    }
+
+    /**
+     * Searches each year of the range and interleaves their ranked results, newest year first;
+     * fails only when every year fails.
+     */
+    private suspend fun browseYears(
+        request: SoftwareDiscoveryRequest,
+        offset: Int,
+        providers: SoftwareProviders
+    ): Result<WikidataBrowsePage> {
+        val years = discoveryYears(request)
+        val results = coroutineScope {
+            years.map { year -> async { providers.wikidataBrowseReleasedIn(year, offset, DISCOVERY_PAGE_SIZE) } }
+                .map { it.await() }
+        }
+        val pages = results.mapNotNull { it.getOrNull() }
+        if (pages.isEmpty()) {
+            return Result.failure(results.firstNotNullOfOrNull { it.exceptionOrNull() } ?: IOException(ALL_PROVIDERS_FAILED_MESSAGE))
+        }
+        return Result.success(
+            WikidataBrowsePage(
+                entities = interleave(pages.map { it.entities }).distinctBy { it.qid },
+                hasMore = pages.any { it.hasMore }
+            )
+        )
+    }
+
+    /** The years By Year searches, newest first: the request's range (default this year), capped to [MAX_DISCOVERY_YEARS]. */
+    private fun discoveryYears(request: SoftwareDiscoveryRequest): List<Int> {
+        if (!request.byYear) return emptyList()
+        val currentYear = Calendar.getInstance().get(Calendar.YEAR)
+        val first = request.startYear ?: request.endYear ?: currentYear
+        val last = request.endYear ?: request.startYear ?: currentYear
+        return (maxOf(first, last) downTo minOf(first, last)).take(MAX_DISCOVERY_YEARS)
+    }
+
+    /**
+     * Wikipedia's software infobox also describes AI models, design languages and online services;
+     * keep items that are a software class or name an operating system.
+     */
+    private fun isAppLike(entity: WikidataSoftwareEntity): Boolean {
+        val classes = SoftwareGenres.allBrowseClassIds()
+        return entity.osIds.isNotEmpty() || entity.instanceOfIds.any { it in classes }
+    }
+
+    private fun <T> interleave(lists: List<List<T>>): List<T> {
+        val longest = lists.maxOfOrNull { it.size } ?: 0
+        return (0 until longest).flatMap { i -> lists.mapNotNull { it.getOrNull(i) } }
     }
 
     suspend fun getSoftwareDetails(hit: SoftwareSearchResult): Result<SoftwareDetails> =
@@ -565,9 +693,15 @@ object SoftwareMetadataManager {
     ): Result<List<SoftwareSearchResult>> {
         val entitiesRes = providers.wikidataSearch(query, 10)
         if (entitiesRes.isFailure) return Result.failure(entitiesRes.exceptionOrNull()!!)
-        val entities = entitiesRes.getOrDefault(emptyList())
-        if (entities.isEmpty()) return Result.success(emptyList())
+        return Result.success(entitiesToHits(entitiesRes.getOrDefault(emptyList()), providers))
+    }
 
+    /** Search hits for Wikidata [entities], with developer, platform and licence names fetched in one batch. */
+    private suspend fun entitiesToHits(
+        entities: List<WikidataSoftwareEntity>,
+        providers: SoftwareProviders
+    ): List<SoftwareSearchResult> {
+        if (entities.isEmpty()) return emptyList()
         val devIds = entities.flatMap { it.developerIds }
         val extraIds = entities.flatMap { it.osIds + it.platformIds + it.licenseIds }
         val labelIds = (devIds + extraIds).distinct()
@@ -577,10 +711,12 @@ object SoftwareMetadataManager {
             emptyMap()
         }
 
-        val hits = entities.map { e ->
+        return entities.map { e ->
             val dev = e.developerIds.mapNotNull { labels[it] }.distinct().joinToString(", ").takeIf { it.isNotBlank() }
             val plats = SoftwarePlatforms.fromProvider((e.osIds + e.platformIds).mapNotNull { labels[it] })
             val lic = e.licenseIds.mapNotNull { labels[it] }.distinct().joinToString(", ").takeIf { it.isNotBlank() }
+            val tags = (SoftwareGenres.fromWikidataClasses(e.instanceOfIds + e.genreIds) + SoftwareGenres.licenseTags(lic))
+                .distinct()
             SoftwareSearchResult(
                 externalId = e.qid,
                 externalSource = ExternalSources.WIKIDATA,
@@ -590,17 +726,17 @@ object SoftwareMetadataManager {
                 iconUrl = e.logoFile?.let { WikidataApiClient.commonsFileUrl(it) },
                 releaseDateMillis = e.releaseDateMillis,
                 platforms = plats,
-                tags = emptyList(),
+                tags = tags,
                 license = lic,
                 score = null,
                 webUrl = "https://www.wikidata.org/wiki/${e.qid}",
                 wikidataId = e.qid,
                 flathubId = e.flathubId,
                 appStoreId = e.appStoreId,
-                aliases = e.aliases
+                aliases = e.aliases,
+                popularity = SoftwarePopularity.fromSitelinks(e.sitelinkCount)
             )
         }
-        return Result.success(hits)
     }
 
     /**
@@ -682,7 +818,8 @@ object SoftwareMetadataManager {
             wikidataId = anchor.wikidataId ?: other.wikidataId,
             flathubId = anchor.flathubId ?: other.flathubId,
             appStoreId = anchor.appStoreId ?: other.appStoreId,
-            aliases = (anchor.aliases + other.aliases).distinctBy { it.lowercase(Locale.ROOT) }
+            aliases = (anchor.aliases + other.aliases).distinctBy { it.lowercase(Locale.ROOT) },
+            popularity = listOfNotNull(anchor.popularity, other.popularity).maxOrNull()
         )
     }
 

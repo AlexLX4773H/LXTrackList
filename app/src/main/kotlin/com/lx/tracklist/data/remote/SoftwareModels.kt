@@ -27,7 +27,9 @@ data class SoftwareSearchResult(
     val flathubId: String? = null,
     val appStoreId: String? = null,
     /** Other names for the software (Wikidata aliases). Software Sync matches on these when no title matches. */
-    val aliases: List<String> = emptyList()
+    val aliases: List<String> = emptyList(),
+    /** 0..1 on a log scale (see [SoftwarePopularity]); `null` when no provider reports a popularity signal. */
+    val popularity: Double? = null
 ) {
     val releaseYear: String?
         get() = releaseDateMillis?.let { MediaEntry.extractYearFromMillis(it) }
@@ -243,7 +245,8 @@ fun FlathubApp.toSearchResult(): SoftwareSearchResult {
         license = license,
         score = null,
         webUrl = "https://flathub.org/apps/$appId",
-        flathubId = appId
+        flathubId = appId,
+        popularity = SoftwarePopularity.fromInstalls(installsLastMonth)
     )
 }
 
@@ -262,6 +265,7 @@ fun AppStoreApp.toSearchResult(): SoftwareSearchResult {
         license = null,
         score = scaledScore,
         webUrl = viewUrl?.takeIf { it.isNotBlank() } ?: "https://apps.apple.com/app/id$trackId",
-        appStoreId = trackId
+        appStoreId = trackId,
+        popularity = SoftwarePopularity.fromRatingCount(ratingCount)
     )
 }

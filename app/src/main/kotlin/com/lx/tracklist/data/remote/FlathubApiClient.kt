@@ -24,7 +24,9 @@ data class FlathubApp(
     val iconUrl: String?,
     val categories: List<String>,
     val homepageUrl: String?,
-    val latestVersion: String?
+    val latestVersion: String?,
+    /** Installs over the last month, from search hits; `null` for app details. */
+    val installsLastMonth: Long? = null
 )
 
 object FlathubApiClient {
@@ -123,7 +125,10 @@ object FlathubApiClient {
             iconUrl = iconUrl,
             categories = categories,
             homepageUrl = homepageUrl,
-            latestVersion = latestVersion
+            latestVersion = latestVersion,
+            installsLastMonth = obj.get("installs_last_month")
+                ?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isNumber }
+                ?.asLong
         )
     }
 

@@ -77,6 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.lx.tracklist.data.model.MediaType
+import com.lx.tracklist.data.model.SoftwareGenres
 import com.lx.tracklist.ui.components.getCategoryIcon
 import com.lx.tracklist.ui.library.TagSelectionState
 import com.lx.tracklist.ui.theme.LXBackgroundBlack
@@ -111,6 +112,7 @@ fun SearchDiscoverySheet(
     onApplyBook: (DiscoveryFilter.Book) -> Unit,
     onApplyGame: (DiscoveryFilter.Game) -> Unit = {},
     onApplyMusic: (DiscoveryFilter.Music) -> Unit = {},
+    onApplySoftware: (DiscoveryFilter.Software) -> Unit = {},
     onResetFilter: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -148,6 +150,33 @@ fun SearchDiscoverySheet(
     }
     var gameExcludedPlatforms by remember {
         mutableStateOf(gameFilter?.excludedPlatforms ?: emptySet())
+    }
+
+    // Software state
+    val softwareFilter = activeFilter as? DiscoveryFilter.Software
+    var selectedSoftwareMode by remember {
+        mutableStateOf(softwareFilter?.mode ?: ContentDiscoveryMode.MOST_POPULAR)
+    }
+    var selectedSoftwareStartYear by remember {
+        mutableStateOf<Int?>(softwareFilter?.startYear ?: softwareFilter?.year ?: currentYear)
+    }
+    var selectedSoftwareEndYear by remember {
+        mutableStateOf<Int?>(softwareFilter?.endYear ?: softwareFilter?.year ?: currentYear)
+    }
+    var selectedSoftwareSort by remember {
+        mutableStateOf(softwareFilter?.sortOrder ?: SoftwareSortOrder.POPULARITY)
+    }
+    var softwareIncludedTags by remember {
+        mutableStateOf(softwareFilter?.includedTags ?: emptySet())
+    }
+    var softwareExcludedTags by remember {
+        mutableStateOf(softwareFilter?.excludedTags ?: emptySet())
+    }
+    var softwareIncludedPlatforms by remember {
+        mutableStateOf(softwareFilter?.includedPlatforms ?: emptySet())
+    }
+    var softwareExcludedPlatforms by remember {
+        mutableStateOf(softwareFilter?.excludedPlatforms ?: emptySet())
     }
 
     // Anime state
@@ -424,7 +453,7 @@ fun SearchDiscoverySheet(
         SearchCategory.BOOKS -> bookIncludedTags
         SearchCategory.GAMES -> gameIncludedTags
         SearchCategory.MUSIC -> musicIncludedTags
-        SearchCategory.SOFTWARE -> emptySet()
+        SearchCategory.SOFTWARE -> softwareIncludedTags
     }
 
     val activeExcludedTags: Set<String> = when (category) {
@@ -437,7 +466,7 @@ fun SearchDiscoverySheet(
         SearchCategory.BOOKS -> bookExcludedTags
         SearchCategory.GAMES -> gameExcludedTags
         SearchCategory.MUSIC -> musicExcludedTags
-        SearchCategory.SOFTWARE -> emptySet()
+        SearchCategory.SOFTWARE -> softwareExcludedTags
     }
 
     val backDispatcherOwner = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current
@@ -643,7 +672,11 @@ fun SearchDiscoverySheet(
                     }
                 }
             }
-            SearchCategory.SOFTWARE -> Unit
+            SearchCategory.SOFTWARE -> {
+                val (inc, exc) = cycleTriState(clean, softwareIncludedTags, softwareExcludedTags)
+                softwareIncludedTags = inc
+                softwareExcludedTags = exc
+            }
         }
     }
 
@@ -694,7 +727,10 @@ fun SearchDiscoverySheet(
                 musicIncludedTags = emptySet()
                 musicExcludedTags = emptySet()
             }
-            SearchCategory.SOFTWARE -> Unit
+            SearchCategory.SOFTWARE -> {
+                softwareIncludedTags = emptySet()
+                softwareExcludedTags = emptySet()
+            }
         }
     }
 
@@ -777,7 +813,11 @@ fun SearchDiscoverySheet(
                 ) {
                     val isOrTagCategory = category == SearchCategory.GAMES || category == SearchCategory.MUSIC
                     Text(
-                        text = if (isOrTagCategory) "$DISCOVERY_TRI_STATE_INSTRUCTION (any of)" else DISCOVERY_TRI_STATE_INSTRUCTION,
+                        text = when {
+                            isOrTagCategory -> "$DISCOVERY_TRI_STATE_INSTRUCTION (any of)"
+                            category == SearchCategory.SOFTWARE -> "$DISCOVERY_TRI_STATE_INSTRUCTION (any genre, every tag)"
+                            else -> DISCOVERY_TRI_STATE_INSTRUCTION
+                        },
                         style = MaterialTheme.typography.labelMedium,
                         color = LXTextSecondary,
                         fontWeight = FontWeight.Medium
@@ -811,6 +851,7 @@ fun SearchDiscoverySheet(
                     placeholder = when (category) {
                         SearchCategory.ANIME, SearchCategory.MANGA, SearchCategory.MANHWA, SearchCategory.LIGHT_NOVELS -> "Search tags, genres, themes..."
                         SearchCategory.BOOKS -> "Search genres, subjects..."
+                        SearchCategory.SOFTWARE -> "Search genres, tags..."
                         else -> "Search genres..."
                     },
                     modifier = Modifier.fillMaxWidth()
@@ -864,7 +905,9 @@ fun SearchDiscoverySheet(
                         SearchCategory.MUSIC -> MusicTagRegistry.filterMusicGenres(tagSearchQuery).map {
                             TagDisplayItem(it.name, "Genre")
                         }
-                        SearchCategory.SOFTWARE -> emptyList()
+                        SearchCategory.SOFTWARE -> SoftwareGenres.filter(tagSearchQuery).map {
+                            TagDisplayItem(it.name, it.kind.displayName, it.subtitle)
+                        }
                     }
                 }
 
@@ -3035,7 +3078,53 @@ fun SearchDiscoverySheet(
                     )
                 }
 
-                SearchCategory.SOFTWARE -> Unit
+                SearchCategory.SOFTWARE -> {
+                    SoftwareDiscoveryContent(
+                        selectedMode = selectedSoftwareMode,
+                        onSelectMode = { selectedSoftwareMode = it },
+                        startYear = selectedSoftwareStartYear,
+                        endYear = selectedSoftwareEndYear,
+                        onRangeChange = { s, e ->
+                            selectedSoftwareStartYear = s
+                            selectedSoftwareEndYear = e
+                        },
+                        selectedSort = selectedSoftwareSort,
+                        onSelectSort = { selectedSoftwareSort = it },
+                        includedTags = softwareIncludedTags,
+                        excludedTags = softwareExcludedTags,
+                        onOpenTags = { showTagsSubMenu = true },
+                        onRemoveIncludedTag = { tag ->
+                            softwareIncludedTags = softwareIncludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
+                        },
+                        onRemoveExcludedTag = { tag ->
+                            softwareExcludedTags = softwareExcludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
+                        },
+                        includedPlatforms = softwareIncludedPlatforms,
+                        excludedPlatforms = softwareExcludedPlatforms,
+                        onCyclePlatform = { platform ->
+                            val (inc, exc) = cycleTriState(platform, softwareIncludedPlatforms, softwareExcludedPlatforms)
+                            softwareIncludedPlatforms = inc
+                            softwareExcludedPlatforms = exc
+                        },
+                        onApply = {
+                            val byYear = selectedSoftwareMode == ContentDiscoveryMode.BY_YEAR
+                            onApplySoftware(
+                                DiscoveryFilter.Software(
+                                    mode = selectedSoftwareMode,
+                                    year = if (byYear) (selectedSoftwareEndYear ?: selectedSoftwareStartYear ?: currentYear) else null,
+                                    startYear = if (byYear) selectedSoftwareStartYear else null,
+                                    endYear = if (byYear) selectedSoftwareEndYear else null,
+                                    sortOrder = selectedSoftwareSort,
+                                    includedTags = softwareIncludedTags,
+                                    excludedTags = softwareExcludedTags,
+                                    includedPlatforms = softwareIncludedPlatforms,
+                                    excludedPlatforms = softwareExcludedPlatforms
+                                )
+                            )
+                            onDismiss()
+                        }
+                    )
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))

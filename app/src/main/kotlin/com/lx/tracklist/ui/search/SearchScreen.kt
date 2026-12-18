@@ -207,6 +207,9 @@ fun SearchScreen(
             onApplyMusic = { musicFilter ->
                 viewModel.applyMusicDiscoveryFilter(musicFilter, context)
             },
+            onApplySoftware = { softwareFilter ->
+                viewModel.applySoftwareDiscoveryFilter(softwareFilter, context)
+            },
             onResetFilter = {
                 viewModel.clearDiscoveryFilter(context)
             }
@@ -267,24 +270,22 @@ fun SearchScreen(
                     )
                 },
                 actions = {
-                    if (state.selectedCategory != SearchCategory.SOFTWARE) {
-                        IconButton(
-                            onClick = { showDiscoverySheet = true }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = Icons.Default.Menu,
-                                    contentDescription = "Discovery Options",
-                                    tint = if (state.activeDiscoveryFilter != null) LXPrimaryGreen else LXTextPrimary
+                    IconButton(
+                        onClick = { showDiscoverySheet = true }
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Menu,
+                                contentDescription = "Discovery Options",
+                                tint = if (state.activeDiscoveryFilter != null) LXPrimaryGreen else LXTextPrimary
+                            )
+                            if (state.activeDiscoveryFilter != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .align(Alignment.TopEnd)
+                                        .background(LXPrimaryGreen, CircleShape)
                                 )
-                                if (state.activeDiscoveryFilter != null) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .align(Alignment.TopEnd)
-                                            .background(LXPrimaryGreen, CircleShape)
-                                    )
-                                }
                             }
                         }
                     }
@@ -651,6 +652,10 @@ fun SearchScreen(
                                         MusicDiscoveryMode.BY_YEAR -> Icons.Default.MusicNote
                                         MusicDiscoveryMode.BY_GENRE -> Icons.Default.MusicNote
                                         MusicDiscoveryMode.TOP_CHARTS -> Icons.Default.LocalFireDepartment
+                                    }
+                                    is DiscoveryFilter.Software -> when (filter.mode) {
+                                        ContentDiscoveryMode.BY_YEAR -> getCategoryIcon(MediaType.SOFTWARE)
+                                        ContentDiscoveryMode.MOST_POPULAR -> Icons.Default.LocalFireDepartment
                                     }
                                 },
                                 contentDescription = null,

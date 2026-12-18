@@ -33,7 +33,21 @@ data class WikidataSoftwareEntity(
     val latestVersion: String?,
     val flathubId: String?,
     val appStoreId: String?,
-    val isSoftware: Boolean
+    val isSoftware: Boolean,
+    /** Number of wiki pages about the item; counted only when every sitelink was requested. */
+    val sitelinkCount: Int = 0
+)
+
+/** One page of browse results, in rank order. */
+data class WikidataBrowsePage(
+    val entities: List<WikidataSoftwareEntity>,
+    val hasMore: Boolean
+)
+
+/** Item ids from one page of a search, and whether the search has more pages. */
+internal data class WikidataSearchPage(
+    val ids: List<String>,
+    val hasMore: Boolean
 )
 
 data class WikipediaIntro(
@@ -47,6 +61,8 @@ object WikidataApiClient {
     private const val WIKIDATA_API = "https://www.wikidata.org/w/api.php"
     private const val WIKIPEDIA_API = "https://en.wikipedia.org/w/api.php"
     private const val VIDEO_GAME_QID = "Q7889"
+    private const val WIKIMEDIA_PROJECT_PAGE_QID = "Q14204246"
+    private const val POPULAR_PROFILE = "popular_inclinks_pv"
 
     /** Term languages to request and read, in preference order: English, then the language-neutral "mul". */
     private val LABEL_LANGUAGES = listOf("en", "mul")
@@ -99,9 +115,112 @@ object WikidataApiClient {
         return "$WIKIDATA_API?action=wbsearchentities&search=$encoded&language=en&uselang=en&type=item&limit=$limit&format=json"
     }
 
-    internal fun buildEntitiesUrl(ids: List<String>, props: String): String {
+    /**
+     * [allSitelinks] asks for every wiki's sitelink, so [WikidataSoftwareEntity.sitelinkCount] can rank
+     * popularity; otherwise only English Wikipedia's is returned.
+     */
+    internal fun buildEntitiesUrl(ids: List<String>, props: String, allSitelinks: Boolean = false): String {
         val joinedIds = ids.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(50).joinToString("|")
-        return "$WIKIDATA_API?action=wbgetentities&ids=$joinedIds&props=$props&languages=${LABEL_LANGUAGES.joinToString("|")}&sitefilter=enwiki&format=json"
+        val siteFilter = if (allSitelinks) "" else "&sitefilter=enwiki"
+        return "$WIKIDATA_API?action=wbgetentities&ids=$joinedIds&props=$props&languages=${LABEL_LANGUAGES.joinToString("|")}$siteFilter&format=json"
+    }
+
+    /**
+     * CirrusSearch keywords for browsing software: items that are an instance of one of [classIds], run
+     * on one of [includedPlatformIds] (operating system P306 or platform P400), are none of
+     * [excludedClassIds], run on none of [excludedPlatformIds], and are not video games or Wikipedia's own
+     * project pages (tools like AutoWikiBrowser).
+     * [requireOperatingSystem] also requires an operating system (P306): with only broad classes, that keeps
+     * apps and drops languages, kernels and file formats.
+     */
+    internal fun buildBrowseQuery(
+        classIds: Collection<String>,
+        includedPlatformIds: Collection<String>,
+        excludedPlatformIds: Collection<String>,
+        excludedClassIds: Collection<String>,
+        requireOperatingSystem: Boolean = false
+    ): String {
+        fun classes(ids: Collection<String>) = ids.distinct().joinToString("|") { "P31=$it" }
+        fun platforms(ids: Collection<String>) = ids.distinct().joinToString("|") { "P306=$it|P400=$it" }
+        val parts = mutableListOf<String>()
+        if (classIds.isNotEmpty()) parts.add("haswbstatement:${classes(classIds)}")
+        if (includedPlatformIds.isNotEmpty()) {
+            parts.add("haswbstatement:${platforms(includedPlatformIds)}")
+        } else if (requireOperatingSystem) {
+            parts.add("haswbstatement:P306")
+        }
+        if (excludedClassIds.isNotEmpty()) parts.add("-haswbstatement:${classes(excludedClassIds)}")
+        if (excludedPlatformIds.isNotEmpty()) parts.add("-haswbstatement:${platforms(excludedPlatformIds)}")
+        parts.add("-haswbstatement:P31=$VIDEO_GAME_QID|P31=$WIKIMEDIA_PROJECT_PAGE_QID")
+        return parts.joinToString(" ")
+    }
+
+    /** Full-text search ranked by incoming links and page views, the closest Wikidata has to "most popular". */
+    internal fun buildBrowseSearchUrl(srsearch: String, offset: Int, limit: Int): String {
+        val encoded = URLEncoder.encode(srsearch, "UTF-8").replace("+", "%20")
+        return "$WIKIDATA_API?action=query&list=search&srsearch=$encoded&srsort=relevance&srqiprofile=$POPULAR_PROFILE" +
+            "&srlimit=$limit&sroffset=$offset&srprop=&format=json"
+    }
+
+    internal fun parseSearchPage(json: String): WikidataSearchPage {
+        return try {
+            val root = JsonParser.parseString(json).asJsonObject
+            val ids = root.getAsJsonObject("query")
+                ?.getAsJsonArray("search")
+                ?.mapNotNull { elem ->
+                    elem.takeIf { it.isJsonObject }
+                        ?.asJsonObject
+                        ?.get("title")
+                        ?.takeIf { it.isJsonPrimitive }
+                        ?.asString
+                        ?.trim()
+                        ?.takeIf { QID_REGEX.matches(it) }
+                }
+                .orEmpty()
+            WikidataSearchPage(ids, hasMore = root.has("continue"))
+        } catch (_: Exception) {
+            WikidataSearchPage(emptyList(), hasMore = false)
+        }
+    }
+
+    /**
+     * English Wikipedia articles whose software infobox says the first release was in [year]
+     * (`| released = {{Start date and age|YYYY|...}}`), ranked by popularity, with their Wikidata items.
+     * Wikidata's own search cannot filter by date.
+     */
+    internal fun buildWikipediaYearSearchUrl(year: Int, offset: Int, limit: Int): String {
+        val search = "hastemplate:\"Infobox software\" insource:\"released Start date and age $year\""
+        val encoded = URLEncoder.encode(search, "UTF-8").replace("+", "%20")
+        return "$WIKIPEDIA_API?action=query&generator=search&gsrsearch=$encoded&gsrnamespace=0" +
+            "&gsrlimit=$limit&gsroffset=$offset&gsrsort=relevance&gsrqiprofile=$POPULAR_PROFILE" +
+            "&prop=pageprops&ppprop=wikibase_item&format=json&formatversion=2"
+    }
+
+    internal fun parseWikipediaYearSearch(json: String): WikidataSearchPage {
+        return try {
+            val root = JsonParser.parseString(json).asJsonObject
+            val ids = root.getAsJsonObject("query")
+                ?.getAsJsonArray("pages")
+                ?.mapNotNull { elem ->
+                    val page = elem.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+                    val qid = page.getAsJsonObject("pageprops")
+                        ?.get("wikibase_item")
+                        ?.takeIf { it.isJsonPrimitive }
+                        ?.asString
+                        ?.trim()
+                        ?.takeIf { QID_REGEX.matches(it) }
+                        ?: return@mapNotNull null
+                    val index = page.get("index")?.takeIf { it.isJsonPrimitive }?.asInt ?: Int.MAX_VALUE
+                    index to qid
+                }
+                ?.sortedBy { it.first }
+                ?.map { it.second }
+                ?.distinct()
+                .orEmpty()
+            WikidataSearchPage(ids, hasMore = root.has("continue"))
+        } catch (_: Exception) {
+            WikidataSearchPage(emptyList(), hasMore = false)
+        }
     }
 
     /**
@@ -268,7 +387,8 @@ object WikidataApiClient {
                 val label = readTerm(obj, "labels").orEmpty()
                 val description = readTerm(obj, "descriptions")
                 val aliases = readAliases(obj)
-                val enwikiTitle = obj.getAsJsonObject("sitelinks")
+                val sitelinks = obj.getAsJsonObject("sitelinks")
+                val enwikiTitle = sitelinks
                     ?.getAsJsonObject("enwiki")
                     ?.get("title")
                     ?.takeIf { it.isJsonPrimitive }
@@ -321,7 +441,8 @@ object WikidataApiClient {
                     latestVersion = latestVersion,
                     flathubId = flathubId,
                     appStoreId = appStoreId,
-                    isSoftware = isSoftware
+                    isSoftware = isSoftware,
+                    sitelinkCount = sitelinks?.size() ?: 0
                 )
             }
         } catch (_: Exception) {
@@ -418,19 +539,42 @@ object WikidataApiClient {
                 val searchBody = executeGet(buildSearchUrl(query, limit))
                 val ids = parseSearchIds(searchBody)
                 if (ids.isEmpty()) return@withContext Result.success(emptyList())
-                val entitiesBody = executeGet(
-                    buildEntitiesUrl(ids, "labels|descriptions|aliases|claims|sitelinks")
-                )
-                val byId = parseEntities(entitiesBody)
-                    .filter { it.isSoftware }
-                    .associateBy { it.qid }
-                Result.success(ids.mapNotNull { byId[it] })
+                Result.success(fetchSoftwareEntitiesInOrder(ids))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 Result.failure(e)
             }
         }
+    }
+
+    /** One page of software matching the CirrusSearch keywords [srsearch] (see [buildBrowseQuery]), most popular first. */
+    suspend fun browseSoftware(srsearch: String, offset: Int, limit: Int): Result<WikidataBrowsePage> =
+        browsePage { parseSearchPage(executeGet(buildBrowseSearchUrl(srsearch, offset, limit))) }
+
+    /** One page of software first released in [year], by English Wikipedia's infobox, most popular first. */
+    suspend fun browseSoftwareReleasedIn(year: Int, offset: Int, limit: Int): Result<WikidataBrowsePage> =
+        browsePage { parseWikipediaYearSearch(executeGet(buildWikipediaYearSearchUrl(year, offset, limit))) }
+
+    private suspend fun browsePage(search: () -> WikidataSearchPage): Result<WikidataBrowsePage> =
+        withContext(Dispatchers.IO) {
+            try {
+                val page = search()
+                Result.success(WikidataBrowsePage(fetchSoftwareEntitiesInOrder(page.ids), page.hasMore))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
+        }
+
+    /** Software entities for [ids] (50 per request), in the order given, with every sitelink for popularity. */
+    private fun fetchSoftwareEntitiesInOrder(ids: List<String>): List<WikidataSoftwareEntity> {
+        if (ids.isEmpty()) return emptyList()
+        val byId = ids.distinct().chunked(50).flatMap { chunk ->
+            parseEntities(executeGet(buildEntitiesUrl(chunk, "labels|descriptions|aliases|claims|sitelinks", allSitelinks = true)))
+        }.filter { it.isSoftware }.associateBy { it.qid }
+        return ids.distinct().mapNotNull { byId[it] }
     }
 
     suspend fun getEntity(qid: String): Result<WikidataSoftwareEntity?> {
