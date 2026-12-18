@@ -80,6 +80,35 @@ class WikidataSoftwareParsingTest {
         )
     }
 
+    @Test fun entitiesUrlRequestsEnglishAndMultilingual() {
+        assertEquals(
+            "https://www.wikidata.org/w/api.php?action=wbgetentities&ids=Q171477|Q8041&props=labels&languages=en|mul&sitefilter=enwiki&format=json",
+            WikidataApiClient.buildEntitiesUrl(listOf("Q171477", "Q8041"), "labels")
+        )
+    }
+
+    @Test fun entityFallsBackToMultilingualLabelDescriptionAndAliases() {
+        // Live shape of Q171477 (2026-12-18): name only under "mul", no "en" label
+        val vlc = WikidataApiClient.parseEntities(FIXTURE_MUL_ONLY).single()
+        assertEquals("VLC media player", vlc.label)
+        assertEquals("free and open-source media player", vlc.description)
+        assertEquals(listOf("VLC"), vlc.aliases)
+    }
+
+    @Test fun entityPrefersEnglishOverMultilingual() {
+        val e = WikidataApiClient.parseEntities(FIXTURE_EN_AND_MUL).single()
+        assertEquals("PuTTY (en)", e.label)
+        assertEquals("SSH and telnet client", e.description)
+        assertEquals(listOf("putty-en", "putty-mul"), e.aliases)
+    }
+
+    @Test fun labelsFallBackToMultilingual() {
+        assertEquals(
+            mapOf("Q1584393" to "VideoLAN", "Q1406" to "Microsoft Windows"),
+            WikidataApiClient.parseLabels(FIXTURE_LABELS_MUL)
+        )
+    }
+
     @Test fun descriptionBuilderStripsOldMetadata() {
         val d = buildSoftwareDescriptionWithMetadata(
             "Body\n\nDeveloper: Old\nWebsite: https://old\nWikipedia: https://old",
@@ -185,6 +214,55 @@ class WikidataSoftwareParsingTest {
               "entities": {
                 "Q883799": {"id": "Q883799", "labels": {"en": {"language": "en", "value": "Blender Foundation"}}},
                 "Q1406": {"id": "Q1406", "labels": {"en": {"language": "en", "value": "Microsoft Windows"}}}
+              }
+            }
+        """.trimIndent()
+
+        private val FIXTURE_MUL_ONLY = """
+            {
+              "entities": {
+                "Q171477": {
+                  "id": "Q171477",
+                  "labels": {"mul": {"language": "mul", "value": "VLC media player"}},
+                  "descriptions": {"mul": {"language": "mul", "value": "free and open-source media player"}},
+                  "aliases": {"mul": [{"language": "mul", "value": "VLC"}]},
+                  "claims": {
+                    "P31": [{"rank": "normal", "mainsnak": {"snaktype": "value", "datavalue": {"type": "wikibase-entityid", "value": {"id": "Q7397"}}}}]
+                  },
+                  "sitelinks": {"enwiki": {"site": "enwiki", "title": "VLC media player"}}
+                }
+              }
+            }
+        """.trimIndent()
+
+        private val FIXTURE_EN_AND_MUL = """
+            {
+              "entities": {
+                "Q210435": {
+                  "id": "Q210435",
+                  "labels": {
+                    "mul": {"language": "mul", "value": "PuTTY"},
+                    "en": {"language": "en", "value": "PuTTY (en)"}
+                  },
+                  "descriptions": {"en": {"language": "en", "value": "SSH and telnet client"}},
+                  "aliases": {
+                    "en": [{"language": "en", "value": "putty-en"}],
+                    "mul": [{"language": "mul", "value": "putty-mul"}, {"language": "mul", "value": "PUTTY-EN"}]
+                  },
+                  "claims": {
+                    "P31": [{"rank": "normal", "mainsnak": {"snaktype": "value", "datavalue": {"type": "wikibase-entityid", "value": {"id": "Q7397"}}}}]
+                  },
+                  "sitelinks": {}
+                }
+              }
+            }
+        """.trimIndent()
+
+        private val FIXTURE_LABELS_MUL = """
+            {
+              "entities": {
+                "Q1584393": {"id": "Q1584393", "labels": {"mul": {"language": "mul", "value": "VideoLAN"}}},
+                "Q1406": {"id": "Q1406", "labels": {"en": {"language": "en", "value": "Microsoft Windows"}, "mul": {"language": "mul", "value": "Windows"}}}
               }
             }
         """.trimIndent()

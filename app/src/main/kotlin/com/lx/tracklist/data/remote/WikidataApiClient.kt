@@ -46,6 +46,9 @@ object WikidataApiClient {
     private const val WIKIPEDIA_API = "https://en.wikipedia.org/w/api.php"
     private const val VIDEO_GAME_QID = "Q7889"
 
+    /** Term languages to request and read, in preference order: English, then the language-neutral "mul". */
+    private val LABEL_LANGUAGES = listOf("en", "mul")
+
     private val SOFTWARE_SIGNAL_PROPS = listOf(
         "P348", "P306", "P400", "P277", "P1324", "P4655", "P3861", "P3418", "P178"
     )
@@ -88,7 +91,40 @@ object WikidataApiClient {
 
     internal fun buildEntitiesUrl(ids: List<String>, props: String): String {
         val joinedIds = ids.map { it.trim() }.filter { it.isNotBlank() }.distinct().take(50).joinToString("|")
-        return "$WIKIDATA_API?action=wbgetentities&ids=$joinedIds&props=$props&languages=en&sitefilter=enwiki&format=json"
+        return "$WIKIDATA_API?action=wbgetentities&ids=$joinedIds&props=$props&languages=${LABEL_LANGUAGES.joinToString("|")}&sitefilter=enwiki&format=json"
+    }
+
+    /**
+     * Reads a single-valued term (label or description) in [LABEL_LANGUAGES] order. Many items now keep
+     * their name only under "mul" (the language-neutral label), e.g. VLC media player (Q171477).
+     */
+    private fun readTerm(obj: JsonObject, field: String): String? {
+        val terms = obj.getAsJsonObject(field) ?: return null
+        return LABEL_LANGUAGES.firstNotNullOfOrNull { lang ->
+            terms.getAsJsonObject(lang)
+                ?.get("value")
+                ?.takeIf { it.isJsonPrimitive }
+                ?.asString
+                ?.trim()
+                ?.takeIf { it.isNotBlank() }
+        }
+    }
+
+    /** Reads aliases in [LABEL_LANGUAGES] order, deduplicated case-insensitively. */
+    private fun readAliases(obj: JsonObject): List<String> {
+        val aliasesObj = obj.getAsJsonObject("aliases") ?: return emptyList()
+        val seen = mutableSetOf<String>()
+        return LABEL_LANGUAGES.flatMap { lang ->
+            aliasesObj.getAsJsonArray(lang)?.mapNotNull { aliasElem ->
+                aliasElem.takeIf { it.isJsonObject }
+                    ?.asJsonObject
+                    ?.get("value")
+                    ?.takeIf { it.isJsonPrimitive }
+                    ?.asString
+                    ?.trim()
+                    ?.takeIf { it.isNotBlank() }
+            } ?: emptyList()
+        }.filter { seen.add(it.lowercase(Locale.ROOT)) }
     }
 
     internal fun buildWikipediaIntroUrl(enwikiTitle: String): String {
@@ -133,32 +169,9 @@ object WikidataApiClient {
                 val obj = elem.asJsonObject
                 if (obj.has("missing")) return@mapNotNull null
                 val qid = obj.get("id")?.takeIf { it.isJsonPrimitive }?.asString?.trim() ?: key
-                val label = obj.getAsJsonObject("labels")
-                    ?.getAsJsonObject("en")
-                    ?.get("value")
-                    ?.takeIf { it.isJsonPrimitive }
-                    ?.asString
-                    ?.trim()
-                    .orEmpty()
-                val description = obj.getAsJsonObject("descriptions")
-                    ?.getAsJsonObject("en")
-                    ?.get("value")
-                    ?.takeIf { it.isJsonPrimitive }
-                    ?.asString
-                    ?.trim()
-                    ?.takeIf { it.isNotBlank() }
-                val aliases = obj.getAsJsonObject("aliases")
-                    ?.getAsJsonArray("en")
-                    ?.mapNotNull { aliasElem ->
-                        aliasElem.takeIf { it.isJsonObject }
-                            ?.asJsonObject
-                            ?.get("value")
-                            ?.takeIf { it.isJsonPrimitive }
-                            ?.asString
-                            ?.trim()
-                            ?.takeIf { it.isNotBlank() }
-                    }
-                    ?: emptyList()
+                val label = readTerm(obj, "labels").orEmpty()
+                val description = readTerm(obj, "descriptions")
+                val aliases = readAliases(obj)
                 val enwikiTitle = obj.getAsJsonObject("sitelinks")
                     ?.getAsJsonObject("enwiki")
                     ?.get("title")
@@ -229,13 +242,7 @@ object WikidataApiClient {
                 val obj = elem.takeIf { it.isJsonObject }?.asJsonObject ?: continue
                 if (obj.has("missing")) continue
                 val qid = obj.get("id")?.takeIf { it.isJsonPrimitive }?.asString?.trim() ?: key
-                val label = obj.getAsJsonObject("labels")
-                    ?.getAsJsonObject("en")
-                    ?.get("value")
-                    ?.takeIf { it.isJsonPrimitive }
-                    ?.asString
-                    ?.trim()
-                    ?.takeIf { it.isNotBlank() }
+                val label = readTerm(obj, "labels")
                 if (label != null) {
                     out[qid] = label
                 }
