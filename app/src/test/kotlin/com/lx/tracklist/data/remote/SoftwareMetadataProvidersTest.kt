@@ -1,8 +1,14 @@
 package com.lx.tracklist.data.remote
 
+import com.lx.tracklist.data.model.ExternalSources
+import com.lx.tracklist.data.model.MediaEntry
+import com.lx.tracklist.data.model.MediaStatus
+import com.lx.tracklist.data.model.MediaType
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.IOException
 
 class SoftwareMetadataProvidersTest {
 
@@ -12,4 +18,158 @@ class SoftwareMetadataProvidersTest {
         val result = SoftwareMetadataManager.searchSoftwareInternal("blender", providers = fake)
         assertEquals(Result.success(emptyList<SoftwareSearchResult>()), result)
     }
+
+    @Test
+    fun allDetailFetchesFailingIsAFailureEvenWithAHit() = runTest {
+        val hit = SoftwareSearchResult(
+            externalId = "Q173136",
+            externalSource = ExternalSources.WIKIDATA,
+            title = "Blender",
+            developer = "Blender Foundation",
+            summary = "3D suite",
+            wikidataId = "Q173136",
+            flathubId = "org.blender.Blender"
+        )
+        val fake = fakeSoftwareProviders(
+            wikidataEntity = { Result.failure(IOException("down")) },
+            flathubApp = { Result.failure(IOException("down")) }
+        )
+        val result = SoftwareMetadataManager.fetchDetailsInternal(
+            anchorTitle = "Blender",
+            initialWdId = "Q173136",
+            initialFhId = "org.blender.Blender",
+            fallbackHit = hit,
+            strict = false,
+            providers = fake
+        )
+        assertTrue(result.isFailure)
+    }
+
+    @Test
+    fun strictPartialFailureIsAFailure() = runTest {
+        val entity = sampleWikidataEntity(
+            qid = "Q173136",
+            label = "Blender",
+            description = "3D suite",
+            enwikiTitle = "Blender (software)"
+        )
+        val fake = fakeSoftwareProviders(
+            wikidataEntity = { Result.success(entity) },
+            wikipediaIntro = { Result.failure(IOException("wiki down")) }
+        )
+        val strictRes = SoftwareMetadataManager.fetchDetailsInternal(
+            anchorTitle = "Blender",
+            initialWdId = "Q173136",
+            strict = true,
+            providers = fake
+        )
+        assertTrue(strictRes.isFailure)
+
+        val lenientRes = SoftwareMetadataManager.fetchDetailsInternal(
+            anchorTitle = "Blender",
+            initialWdId = "Q173136",
+            strict = false,
+            providers = fake
+        )
+        assertTrue(lenientRes.isSuccess)
+        val details = lenientRes.getOrNull()!!
+        assertEquals("Q173136", details.externalId)
+        assertEquals("Blender", details.title)
+        assertTrue(details.description!!.contains("3D suite"))
+    }
+
+    @Test
+    fun syncResolveDoesNotFallBackToHitOnFailure() = runTest {
+        val flathubHit = FlathubApp(
+            appId = "org.blender.Blender",
+            name = "Blender",
+            summary = "3D creation suite",
+            description = null,
+            developerName = "Blender Foundation",
+            license = "GPL-3.0",
+            isFreeLicense = true,
+            iconUrl = "https://dl.flathub.org/icon.png",
+            categories = listOf("Graphics"),
+            homepageUrl = null,
+            latestVersion = null
+        )
+        val fake = fakeSoftwareProviders(
+            flathubSearch = { _, _ -> Result.success(listOf(flathubHit)) },
+            flathubApp = { Result.failure(IOException("down")) }
+        )
+        val entry = MediaEntry(
+            title = "Blender",
+            mediaType = MediaType.SOFTWARE,
+            status = MediaStatus.WATCHING
+        )
+        val res = SoftwareMetadataManager.resolveSoftwareMetadataForSyncInternal(
+            entry = entry,
+            providers = fake
+        )
+        assertTrue(res.isFailure)
+    }
+
+    @Test
+    fun notFoundIsNotAnError() = runTest {
+        val flathubApp = FlathubApp(
+            appId = "org.blender.Blender",
+            name = "Blender",
+            summary = "3D suite",
+            description = "Full description",
+            developerName = "Blender Foundation",
+            license = "GPL-3.0",
+            isFreeLicense = true,
+            iconUrl = "https://dl.flathub.org/icon.png",
+            categories = listOf("Graphics"),
+            homepageUrl = "https://www.blender.org",
+            latestVersion = "5.3"
+        )
+        val fake = fakeSoftwareProviders(
+            wikidataEntity = { Result.success(null) },
+            flathubApp = { Result.success(flathubApp) }
+        )
+        val res = SoftwareMetadataManager.fetchDetailsInternal(
+            anchorTitle = "Blender",
+            initialWdId = "Q999999",
+            initialFhId = "org.blender.Blender",
+            strict = true,
+            providers = fake
+        )
+        assertTrue(res.isSuccess)
+        val details = res.getOrNull()!!
+        assertEquals("org.blender.Blender", details.externalId)
+        assertEquals(ExternalSources.FLATHUB, details.externalSource)
+        assertEquals(listOf("Blender Foundation"), details.developers)
+    }
+
+    private fun sampleWikidataEntity(
+        qid: String,
+        label: String,
+        description: String? = null,
+        enwikiTitle: String? = null,
+        developerIds: List<String> = emptyList(),
+        osIds: List<String> = emptyList(),
+        platformIds: List<String> = emptyList(),
+        licenseIds: List<String> = emptyList()
+    ) = WikidataSoftwareEntity(
+        qid = qid,
+        label = label,
+        description = description,
+        aliases = emptyList(),
+        enwikiTitle = enwikiTitle,
+        developerIds = developerIds,
+        publisherIds = emptyList(),
+        licenseIds = licenseIds,
+        osIds = osIds,
+        platformIds = platformIds,
+        instanceOfIds = listOf("Q7397"),
+        genreIds = emptyList(),
+        websiteUrl = null,
+        logoFile = null,
+        releaseDateMillis = null,
+        latestVersion = null,
+        flathubId = null,
+        appStoreId = null,
+        isSoftware = true
+    )
 }

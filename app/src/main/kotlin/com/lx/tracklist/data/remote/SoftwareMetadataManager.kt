@@ -145,6 +145,7 @@ object SoftwareMetadataManager {
             initialAsId = hit.appStoreId?.takeIf { it.isNotBlank() }
                 ?: hit.externalId.takeIf { ExternalSources.canonical(hit.externalSource) == ExternalSources.APP_STORE && it.isNotBlank() },
             fallbackHit = hit,
+            strict = false,
             beforeAppStoreRequest = null
         ).mapCatching { details ->
             details ?: throw IOException("No software metadata returned for \"${hit.title}\"")
@@ -163,6 +164,7 @@ object SoftwareMetadataManager {
             initialFhId = cleanId?.takeIf { canon == ExternalSources.FLATHUB },
             initialAsId = cleanId?.takeIf { canon == ExternalSources.APP_STORE },
             fallbackHit = null,
+            strict = false,
             beforeAppStoreRequest = null
         ).mapCatching { details ->
             details ?: throw IOException("No software metadata returned for \"$title\"")
@@ -195,6 +197,7 @@ object SoftwareMetadataManager {
                 initialFhId = cleanId.takeIf { canonSrc == ExternalSources.FLATHUB },
                 initialAsId = cleanId.takeIf { canonSrc == ExternalSources.APP_STORE },
                 fallbackHit = null,
+                strict = true,
                 beforeAppStoreRequest = beforeAppStoreRequest,
                 providers = providers
             )
@@ -229,9 +232,11 @@ object SoftwareMetadataManager {
             initialFhId = initialFhId,
             initialAsId = initialAsId,
             fallbackHit = topHit,
+            strict = true,
             beforeAppStoreRequest = beforeAppStoreRequest,
             providers = providers
         )
+        if (detailsRes.isFailure) return Result.failure(detailsRes.exceptionOrNull()!!)
         return Result.success(detailsRes.getOrNull() ?: hitToDetails(topHit))
     }
 
@@ -241,6 +246,7 @@ object SoftwareMetadataManager {
         initialFhId: String? = null,
         initialAsId: String? = null,
         fallbackHit: SoftwareSearchResult? = null,
+        strict: Boolean = false,
         beforeAppStoreRequest: (suspend () -> Unit)? = null,
         providers: SoftwareProviders = SoftwareProviders.Live
     ): Result<SoftwareDetails?> = coroutineScope {
@@ -324,6 +330,13 @@ object SoftwareMetadataManager {
             } else r.getOrNull()
         }
 
+        if (attempted > 0 && failures >= attempted && lastError != null) {
+            return@coroutineScope Result.failure(lastError)
+        }
+        if (strict && failures > 0 && lastError != null) {
+            return@coroutineScope Result.failure(lastError)
+        }
+
         val merged = mergeDetails(
             anchorTitle = anchorTitle,
             wikidata = wikidataEntity,
@@ -339,9 +352,6 @@ object SoftwareMetadataManager {
         val hitFallback = fallbackHit?.takeIf { hasAnyHitContent(it) }?.let(::hitToDetails)
         if (hitFallback != null) {
             return@coroutineScope Result.success(hitFallback)
-        }
-        if (attempted > 0 && failures >= attempted && lastError != null) {
-            return@coroutineScope Result.failure(lastError)
         }
         Result.success(null)
     }
