@@ -846,6 +846,16 @@ internal fun resolveDetailProgressInfo(entry: MediaEntry): ProgressInfo {
     }
 }
 
+/** Formats the progress hero counter, preserving decimals for Software and custom-unit Game hours. */
+internal fun detailHeroCurrentText(entry: MediaEntry, current: Double): String =
+    if (entry.mediaType == MediaType.SOFTWARE ||
+        (entry.mediaType == MediaType.GAME && entry.trackingUnit == TrackingUnit.CUSTOM)
+    ) {
+        MediaEntry.formatCustomUnitValue(current)
+    } else {
+        "${current.toInt()}"
+    }
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun CopyableEntityTitle(title: String) {
@@ -917,7 +927,9 @@ private fun DetailProgressCard(
 
     fun openProgressDialog(
         targetSeason: Int = entry.currentSeasons,
-        targetInput: String = if (entry.mediaType == MediaType.GAME && entry.trackingUnit == TrackingUnit.CUSTOM) {
+        targetInput: String = if (entry.mediaType == MediaType.SOFTWARE ||
+            (entry.mediaType == MediaType.GAME && entry.trackingUnit == TrackingUnit.CUSTOM)
+        ) {
             if (entry.customUnitCurrent > 0.0) MediaEntry.formatCustomUnitValue(entry.customUnitCurrent) else ""
         } else {
             "${info.current.toInt()}"
@@ -1079,11 +1091,7 @@ private fun DetailProgressCard(
                         verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        val currentText = if (entry.mediaType == MediaType.GAME && entry.trackingUnit == TrackingUnit.CUSTOM) {
-                            MediaEntry.formatCustomUnitValue(info.current)
-                        } else {
-                            "${info.current.toInt()}"
-                        }
+                        val currentText = detailHeroCurrentText(entry, info.current)
                         Text(
                             text = currentText,
                             style = MaterialTheme.typography.headlineLarge,
@@ -1591,11 +1599,12 @@ private fun DetailProgressCard(
                             )
                         }
                     } else if (!isMovie) {
-                        val isCustomGame = entry.mediaType == MediaType.GAME && entry.effectiveGameTrackingUnit() == TrackingUnit.CUSTOM
+                        val isCustomHours = entry.mediaType == MediaType.SOFTWARE ||
+                            (entry.mediaType == MediaType.GAME && entry.effectiveGameTrackingUnit() == TrackingUnit.CUSTOM)
                         OutlinedTextField(
                             value = editInput,
                             onValueChange = { input ->
-                                if (isCustomGame) {
+                                if (isCustomHours) {
                                     val filtered = input.replace(',', '.')
                                     if (filtered.isEmpty() || filtered.matches(Regex("""^\d*\.?\d*$"""))) {
                                         editInput = filtered
@@ -1604,7 +1613,7 @@ private fun DetailProgressCard(
                                     if (input.all { c -> c.isDigit() }) editInput = input
                                 }
                             },
-                            keyboardOptions = KeyboardOptions(keyboardType = if (isCustomGame) KeyboardType.Decimal else KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(keyboardType = if (isCustomHours) KeyboardType.Decimal else KeyboardType.Number),
                             singleLine = true,
                             label = { Text(info.unit) },
                             modifier = Modifier.fillMaxWidth(),
@@ -1719,7 +1728,8 @@ private fun DetailProgressCard(
                             return@Button
                         }
 
-                        val isCustomGame = entry.mediaType == MediaType.GAME && entry.effectiveGameTrackingUnit() == TrackingUnit.CUSTOM
+                        val isCustomHours = entry.mediaType == MediaType.SOFTWARE ||
+                            (entry.mediaType == MediaType.GAME && entry.effectiveGameTrackingUnit() == TrackingUnit.CUSTOM)
                         if (isMovie) {
                             onSetMovieProgress(editMovieCompleted, if (editMovieCompleted) null else parsedPlayback.value)
                         } else if (isShowWithSeasons) {
@@ -1728,7 +1738,7 @@ private fun DetailProgressCard(
                             if (parsedEp != null) {
                                 onSetShowProgress(parsedSeason, parsedEp, parsedPlayback.value)
                             }
-                        } else if (isCustomGame) {
+                        } else if (isCustomHours) {
                             val parsedDouble = editInput.toDoubleOrNull() ?: 0.0
                             onSetProgress(parsedDouble, null)
                         } else {
@@ -1787,7 +1797,11 @@ private fun DetailDatesCard(entry: MediaEntry) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (hasAiredData) {
-                if (entry.mediaType == MediaType.MOVIE || entry.mediaType == MediaType.GAME || entry.mediaType == MediaType.MUSIC) {
+                if (entry.mediaType == MediaType.MOVIE ||
+                    entry.mediaType == MediaType.GAME ||
+                    entry.mediaType == MediaType.MUSIC ||
+                    entry.mediaType == MediaType.SOFTWARE
+                ) {
                     val isNya = entry.isNotYetAiredOrPublished
                     val countdown = if (isNya) entry.getTimeUntilNextEpisode(prefixIn = true) else null
                     if (isNya && !countdown.isNullOrBlank()) {
@@ -4232,6 +4246,10 @@ private fun DetailMetadataChipsRow(
         }
         if (entry.mediaType == MediaType.GAME) {
             entry.getGamePlatformList().forEach { platform ->
+                GamePlatformChip(platform = platform, color = LXPrimaryGreen)
+            }
+        } else if (entry.mediaType == MediaType.SOFTWARE) {
+            entry.getSoftwarePlatformList().forEach { platform ->
                 GamePlatformChip(platform = platform, color = LXPrimaryGreen)
             }
         }

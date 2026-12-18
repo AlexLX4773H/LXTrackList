@@ -630,24 +630,7 @@ class DetailViewModel(
                 set(Calendar.MILLISECOND, 0)
             }.timeInMillis
 
-            val newStartDate = if (newStatus == MediaStatus.WATCHING && cur.startDate == null) {
-                todayStart
-            } else {
-                cur.startDate
-            }
-
-            val newFinishDate = if (newStatus == MediaStatus.COMPLETED && cur.finishDate == null) {
-                todayStart
-            } else {
-                cur.finishDate
-            }
-
-            val updated = cur.copy(
-                status = newStatus,
-                startDate = newStartDate,
-                finishDate = newFinishDate,
-                updatedAt = now
-            )
+            val updated = applyStatusChange(cur, newStatus, todayStart, now)
             repository.update(updated)
         }
     }
@@ -1242,7 +1225,25 @@ class DetailViewModel(
                         )
                     }
                 }
-                MediaType.SOFTWARE -> cur.copy(updatedAt = now)
+                MediaType.SOFTWARE -> {
+                    val total = cur.softwareTotalHours()
+                    val upperBound = max(total, cur.customUnitCurrent)
+                    val value = clampedDouble.coerceAtMost(upperBound)
+                    val newStatus = when {
+                        value >= total -> MediaStatus.COMPLETED
+                        cur.status == MediaStatus.COMPLETED && value < total -> MediaStatus.WATCHING
+                        else -> cur.status
+                    }
+                    cur.copy(
+                        trackingUnit = TrackingUnit.CUSTOM,
+                        customUnitLabel = MediaEntry.SOFTWARE_HOURS_LABEL,
+                        customUnitTotal = total,
+                        customUnitCurrent = value,
+                        status = newStatus,
+                        finishDate = if (newStatus == MediaStatus.COMPLETED && cur.finishDate == null) now else cur.finishDate,
+                        updatedAt = now
+                    )
+                }
             }
         }
 
@@ -1533,7 +1534,40 @@ class DetailViewModel(
                 currentPages = if (cur.totalPages > 0) cur.totalPages else cur.currentPages,
                 gameProgressPercent = if (cur.mediaType == MediaType.GAME) 100 else cur.gameProgressPercent,
                 customUnitCurrent = if (cur.mediaType == MediaType.GAME && effCustomTotal > 0.0) effCustomTotal else cur.customUnitCurrent
+            ).withSoftwareCompletedHours()
+        }
+
+        /**
+         * Updates [MediaStatus] with the same start/finish date defaults used by the detail screen
+         * and fills Software hours to their target when marking Completed.
+         */
+        internal fun applyStatusChange(
+            cur: MediaEntry,
+            newStatus: MediaStatus,
+            todayStart: Long,
+            now: Long = System.currentTimeMillis()
+        ): MediaEntry {
+            val newStartDate = if (newStatus == MediaStatus.WATCHING && cur.startDate == null) {
+                todayStart
+            } else {
+                cur.startDate
+            }
+            val newFinishDate = if (newStatus == MediaStatus.COMPLETED && cur.finishDate == null) {
+                todayStart
+            } else {
+                cur.finishDate
+            }
+            val updated = cur.copy(
+                status = newStatus,
+                startDate = newStartDate,
+                finishDate = newFinishDate,
+                updatedAt = now
             )
+            return if (newStatus == MediaStatus.COMPLETED) {
+                updated.withSoftwareCompletedHours()
+            } else {
+                updated
+            }
         }
 
         internal fun applyStartRewatch(cur: MediaEntry, now: Long = System.currentTimeMillis()): MediaEntry {

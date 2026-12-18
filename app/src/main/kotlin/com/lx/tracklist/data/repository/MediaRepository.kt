@@ -57,6 +57,16 @@ enum class ConflictStrategy {
     MERGE
 }
 
+/**
+ * Returns IDs of Software entries needing hour fill when batch-updating to Completed, else empty.
+ */
+internal fun softwareIdsNeedingHourFill(entries: List<MediaEntry>, status: MediaStatus): List<Long> =
+    if (status == MediaStatus.COMPLETED) {
+        entries.filter { it.mediaType == MediaType.SOFTWARE }.map { it.id }
+    } else {
+        emptyList()
+    }
+
 data class DuplicateMergePair(
     val primary: MediaEntry,
     val duplicate: MediaEntry
@@ -616,7 +626,27 @@ class MediaRepository(
 
     suspend fun batchUpdateStatus(ids: List<Long>, status: MediaStatus) {
         if (ids.isEmpty()) return
-        dao.updateStatusForIdsAndUser(_activeUser.value.id, ids, status, System.currentTimeMillis())
+        val userId = _activeUser.value.id
+        val now = System.currentTimeMillis()
+        if (status == MediaStatus.COMPLETED) {
+            val entries = ids.mapNotNull { id -> dao.getEntryByIdAndUserSync(id, userId) }
+            val softwareIds = softwareIdsNeedingHourFill(entries, status).toSet()
+            entries.filter { it.id in softwareIds }.forEach { entry ->
+                dao.update(
+                    entry.withSoftwareCompletedHours().copy(
+                        status = MediaStatus.COMPLETED,
+                        finishDate = entry.finishDate ?: now,
+                        updatedAt = now
+                    )
+                )
+            }
+            val otherIds = ids.filterNot { it in softwareIds }
+            if (otherIds.isNotEmpty()) {
+                dao.updateStatusForIdsAndUser(userId, otherIds, status, now)
+            }
+            return
+        }
+        dao.updateStatusForIdsAndUser(userId, ids, status, now)
     }
 
     suspend fun batchUpdateFavorite(ids: List<Long>, isFavorite: Boolean) {
