@@ -62,7 +62,8 @@ enum class DetailRefreshProvider {
     BOOKS,
     GAMES,
     MUSIC,
-    RESOLVE_IDS
+    RESOLVE_IDS,
+    SOFTWARE
 }
 
 data class DetailRefreshPlan(
@@ -462,6 +463,7 @@ class DetailViewModel(
                             externalId = cur.externalId
                         )
                     }
+                    DetailRefreshProvider.SOFTWARE -> Result.success(emptyList())
                 }
 
                 if (fetchResult.isSuccess) {
@@ -1230,6 +1232,7 @@ class DetailViewModel(
                         )
                     }
                 }
+                MediaType.SOFTWARE -> cur.copy(updatedAt = now)
             }
         }
 
@@ -1602,12 +1605,14 @@ class DetailViewModel(
                     ExternalSources.GOOGLE_BOOKS, ExternalSources.OPEN_LIBRARY -> DetailRefreshProvider.BOOKS
                     ExternalSources.IGDB, ExternalSources.RAWG -> DetailRefreshProvider.GAMES
                     ExternalSources.APPLE_MUSIC, ExternalSources.MUSICBRAINZ -> DetailRefreshProvider.MUSIC
+                    ExternalSources.WIKIDATA, ExternalSources.FLATHUB, ExternalSources.APP_STORE -> DetailRefreshProvider.SOFTWARE
                     else -> null
                 }
                 if (explicitProvider != null) {
                     val label = when (explicitProvider) {
                         DetailRefreshProvider.TMDB -> "The Movie Database (TMDB)"
                         DetailRefreshProvider.MAL -> "MyAnimeList (MAL)"
+                        DetailRefreshProvider.SOFTWARE -> "Wikidata / Flathub / App Store"
                         else -> canonicalSrc
                     }
                     return DetailRefreshPlan(
@@ -1628,6 +1633,7 @@ class DetailViewModel(
                 SyncJob.BOOKS -> DetailRefreshProvider.BOOKS
                 SyncJob.GAMES -> DetailRefreshProvider.GAMES
                 SyncJob.MUSIC -> DetailRefreshProvider.MUSIC
+                SyncJob.SOFTWARE -> DetailRefreshProvider.SOFTWARE
                 SyncJob.RESOLVE_IDS -> DetailRefreshProvider.RESOLVE_IDS
             }
             val label = when (provider) {
@@ -1644,6 +1650,7 @@ class DetailViewModel(
                 }
                 DetailRefreshProvider.GAMES -> "IGDB / RAWG"
                 DetailRefreshProvider.MUSIC -> "Apple Music / iTunes / MusicBrainz"
+                DetailRefreshProvider.SOFTWARE -> "Wikidata / Flathub / App Store"
                 DetailRefreshProvider.RESOLVE_IDS -> "MAL / MangaDex / AniList / Kitsu"
                 DetailRefreshProvider.ANILIST -> ExternalSources.ANILIST
                 DetailRefreshProvider.MANGADEX -> ExternalSources.MANGADEX

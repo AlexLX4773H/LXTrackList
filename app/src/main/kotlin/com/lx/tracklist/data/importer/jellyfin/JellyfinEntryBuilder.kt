@@ -47,6 +47,7 @@ object JellyfinEntryBuilder {
                     .map { trackEntry(it, userData, nowMillis) }
                 MediaType.ANIME, MediaType.SHOW -> items.filter { it.kind == JellyfinItemKind.SERIES }
                     .map { seriesEntry(it, type, episodesBySeries[it.id].orEmpty(), backup, userData, nowMillis) }
+                MediaType.SOFTWARE -> emptyList()
                 else -> emptyList()
             }
             result[library.id] = entries.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.title })

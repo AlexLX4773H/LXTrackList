@@ -52,7 +52,8 @@ enum class SearchCategory(val displayName: String, val sourceName: String) {
     BOOKS("Books", "Google Books / Open Library"),
     LIGHT_NOVELS("Light Novels", "AniList / MAL"),
     GAMES("Games", "IGDB / RAWG"),
-    MUSIC("Music", "Apple Music / MusicBrainz");
+    MUSIC("Music", "Apple Music / MusicBrainz"),
+    SOFTWARE("Software", "Wikidata / Flathub / App Store");
 
     fun toMediaType(): MediaType = when (this) {
         ANIME -> MediaType.ANIME
@@ -63,6 +64,7 @@ enum class SearchCategory(val displayName: String, val sourceName: String) {
         BOOKS, LIGHT_NOVELS -> MediaType.BOOK
         GAMES -> MediaType.GAME
         MUSIC -> MediaType.MUSIC
+        SOFTWARE -> MediaType.SOFTWARE
     }
 }
 
@@ -106,6 +108,7 @@ internal fun formatSearchCardSubtitle(item: SearchResultItem): String? {
         }
         MediaType.MOVIE -> item.durationMinutes?.takeIf { it > 0 }?.let { DurationFormatter.formatRuntime(it) }
         MediaType.GAME -> item.durationMinutes?.takeIf { it > 0 }?.let { "Avg 100%: ${DurationFormatter.formatRuntime(it)}" }
+        MediaType.SOFTWARE -> null
     }
     if (!primaryUnits.isNullOrBlank()) {
         parts.add(primaryUnits)
@@ -169,6 +172,7 @@ internal fun formatSearchPreviewUnits(
         val album = item.albumName?.takeIf { it.isNotBlank() }
         listOfNotNull(album, dur).joinToString(" • ").takeIf { it.isNotBlank() }
     }
+    MediaType.SOFTWARE -> null
 }
 
 internal fun formatSearchPlaceholder(category: SearchCategory): String = when (category) {
@@ -181,6 +185,7 @@ internal fun formatSearchPlaceholder(category: SearchCategory): String = when (c
     SearchCategory.LIGHT_NOVELS -> "Search light novels on AniList / MAL..."
     SearchCategory.GAMES -> "Search games on IGDB / RAWG..."
     SearchCategory.MUSIC -> "Search songs, albums, or artists (Apple Music / MusicBrainz)..."
+    SearchCategory.SOFTWARE -> "Search software and apps (Wikidata / Flathub / App Store)..."
 }
 
 internal fun formatSearchAttribution(
@@ -2609,6 +2614,7 @@ class SearchViewModel(
                         if (res.isFailure) throw res.exceptionOrNull() ?: Exception("Failed to search music")
                         res.getOrDefault(emptyList()).map { music -> mapMusicToSearchResult(music) }
                     }
+                    SearchCategory.SOFTWARE -> emptyList()
                 }
                 FilteredSearchOutcome(
                     items = plainItems,

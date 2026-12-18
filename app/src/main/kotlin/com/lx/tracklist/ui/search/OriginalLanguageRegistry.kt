@@ -61,7 +61,8 @@ object OriginalLanguageRegistry {
             SearchCategory.TV_SHOWS -> listOf("en", "th", "ja", "ko", "zh", "es", "fr", "de", "hi")
             SearchCategory.BOOKS -> listOf("en", "ja", "fr", "es", "de", "zh", "it", "ru")
             SearchCategory.GAMES,
-            SearchCategory.MUSIC -> listOf("en", "ja", "ko", "zh", "fr", "de", "es")
+            SearchCategory.MUSIC,
+            SearchCategory.SOFTWARE -> listOf("en", "ja", "ko", "zh", "fr", "de", "es")
             null -> listOf("en", "ja", "ko", "zh", "fr", "es", "de", "it", "pt", "hi", "th")
         }
         return codes.mapNotNull { findByCode(it) }
@@ -85,6 +86,7 @@ object OriginalLanguageRegistry {
             SearchCategory.BOOKS,
             SearchCategory.GAMES,
             SearchCategory.MUSIC,
+            SearchCategory.SOFTWARE,
             null -> {
                 ALL_LANGUAGES
             }

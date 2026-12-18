@@ -7,7 +7,7 @@ import org.junit.Test
 class MediaTypeTest {
 
     @Test
-    fun `category verbs match expected table across all 8 media types`() {
+    fun `category verbs match expected table across all 9 media types`() {
         val watchTypes = listOf(MediaType.ANIME, MediaType.MOVIE, MediaType.SHOW)
         for (type in watchTypes) {
             assertEquals("Watch", type.consumeVerb())
@@ -49,10 +49,19 @@ class MediaTypeTest {
         assertEquals("Relistened", MediaType.MUSIC.repeatedLabel())
         assertEquals("Times Relistened", MediaType.MUSIC.timesRepeatedLabel())
         assertEquals("My Listening Dates", MediaType.MUSIC.personalDatesLabel())
+
+        assertEquals("Use", MediaType.SOFTWARE.consumeVerb())
+        assertEquals("Used", MediaType.SOFTWARE.consumeVerbPast())
+        assertEquals("Using", MediaType.SOFTWARE.consumeVerbIng())
+        assertEquals("Revisit", MediaType.SOFTWARE.repeatVerb())
+        assertEquals("Revisiting", MediaType.SOFTWARE.repeatingLabel())
+        assertEquals("Revisited", MediaType.SOFTWARE.repeatedLabel())
+        assertEquals("Times Revisited", MediaType.SOFTWARE.timesRepeatedLabel())
+        assertEquals("My Usage Dates", MediaType.SOFTWARE.personalDatesLabel())
     }
 
     @Test
-    fun `getDisplayLabel matches all 8 types by 5 statuses`() {
+    fun `getDisplayLabel matches all 9 types by 5 statuses`() {
         val expectedByType = mapOf(
             MediaType.ANIME to listOf("Watching", "Plan to Watch", "Completed", "On Hold", "Dropped"),
             MediaType.MOVIE to listOf("Watching", "Plan to Watch", "Completed", "On Hold", "Dropped"),
@@ -61,7 +70,8 @@ class MediaTypeTest {
             MediaType.MANHWA to listOf("Reading", "Plan to Read", "Completed", "On Hold", "Dropped"),
             MediaType.BOOK to listOf("Reading", "Plan to Read", "Completed", "On Hold", "Dropped"),
             MediaType.GAME to listOf("Playing", "Plan to Play", "Completed", "On Hold", "Dropped"),
-            MediaType.MUSIC to listOf("Listening", "Plan to Listen", "Completed", "On Hold", "Dropped")
+            MediaType.MUSIC to listOf("Listening", "Plan to Listen", "Completed", "On Hold", "Dropped"),
+            MediaType.SOFTWARE to listOf("Using", "Plan to Use", "Completed", "On Hold", "Dropped")
         )
         val statuses = listOf(
             MediaStatus.WATCHING,
@@ -84,7 +94,7 @@ class MediaTypeTest {
     }
 
     @Test
-    fun `release-state badges and labels cover all 8 media types`() {
+    fun `release-state badges and labels cover all 9 media types`() {
         val expectedUnreleasedBadges = mapOf(
             MediaType.ANIME to "NYA",
             MediaType.SHOW to "NYA",
@@ -93,7 +103,8 @@ class MediaTypeTest {
             MediaType.MANHWA to "NYP",
             MediaType.BOOK to "NYP",
             MediaType.GAME to "UNRELEASED",
-            MediaType.MUSIC to "UNRELEASED"
+            MediaType.MUSIC to "UNRELEASED",
+            MediaType.SOFTWARE to "UNRELEASED"
         )
         val expectedUnreleasedLabels = mapOf(
             MediaType.ANIME to "Not Yet Aired",
@@ -103,7 +114,8 @@ class MediaTypeTest {
             MediaType.MANHWA to "Not Yet Published",
             MediaType.BOOK to "Not Yet Published",
             MediaType.GAME to "Unreleased",
-            MediaType.MUSIC to "Unreleased"
+            MediaType.MUSIC to "Unreleased",
+            MediaType.SOFTWARE to "Unreleased"
         )
         val expectedOngoingBadges = mapOf(
             MediaType.ANIME to "AIRING",
@@ -113,7 +125,8 @@ class MediaTypeTest {
             MediaType.BOOK to "PUBLISHING",
             MediaType.MOVIE to null,
             MediaType.GAME to null,
-            MediaType.MUSIC to null
+            MediaType.MUSIC to null,
+            MediaType.SOFTWARE to null
         )
         val expectedOngoingLabels = mapOf(
             MediaType.ANIME to "Airing",
@@ -123,7 +136,8 @@ class MediaTypeTest {
             MediaType.BOOK to "Publishing",
             MediaType.MOVIE to null,
             MediaType.GAME to null,
-            MediaType.MUSIC to null
+            MediaType.MUSIC to null,
+            MediaType.SOFTWARE to null
         )
 
         for (type in MediaType.entries) {
@@ -183,7 +197,8 @@ class MediaTypeTest {
             MediaType.SHOW to "TV Show",
             MediaType.BOOK to "Book",
             MediaType.GAME to "Game",
-            MediaType.MUSIC to "Track"
+            MediaType.MUSIC to "Track",
+            MediaType.SOFTWARE to "Software"
         )
         for (type in MediaType.entries) {
             assertEquals(expectedSingular.getValue(type), type.singularName)

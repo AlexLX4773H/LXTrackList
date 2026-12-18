@@ -43,6 +43,7 @@ fun CustomCategory.summarySubtitle(): String {
             "${base.displayName} • ${TrackingUnit.sanitizeForMediaType(trackingUnit, base).displayName}"
         MediaType.GAME -> "${base.displayName} • Progress"
         MediaType.MUSIC -> "${base.displayName} • Tracks"
+        MediaType.SOFTWARE -> "${base.displayName} • Hours"
     }
 }
 

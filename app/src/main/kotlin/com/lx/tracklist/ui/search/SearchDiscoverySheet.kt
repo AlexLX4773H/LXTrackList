@@ -382,6 +382,7 @@ fun SearchDiscoverySheet(
         SearchCategory.BOOKS -> selectedBookLanguages
         SearchCategory.GAMES -> selectedGameLanguages
         SearchCategory.MUSIC -> selectedMusicLanguages
+        SearchCategory.SOFTWARE -> emptySet()
     }
 
     fun setCategoryLanguages(languages: Set<String>) {
@@ -395,6 +396,7 @@ fun SearchDiscoverySheet(
             SearchCategory.BOOKS -> selectedBookLanguages = languages
             SearchCategory.GAMES -> selectedGameLanguages = languages
             SearchCategory.MUSIC -> selectedMusicLanguages = languages
+            SearchCategory.SOFTWARE -> Unit
         }
     }
 
@@ -422,6 +424,7 @@ fun SearchDiscoverySheet(
         SearchCategory.BOOKS -> bookIncludedTags
         SearchCategory.GAMES -> gameIncludedTags
         SearchCategory.MUSIC -> musicIncludedTags
+        SearchCategory.SOFTWARE -> emptySet()
     }
 
     val activeExcludedTags: Set<String> = when (category) {
@@ -434,6 +437,7 @@ fun SearchDiscoverySheet(
         SearchCategory.BOOKS -> bookExcludedTags
         SearchCategory.GAMES -> gameExcludedTags
         SearchCategory.MUSIC -> musicExcludedTags
+        SearchCategory.SOFTWARE -> emptySet()
     }
 
     val backDispatcherOwner = androidx.activity.compose.LocalOnBackPressedDispatcherOwner.current
@@ -639,6 +643,7 @@ fun SearchDiscoverySheet(
                     }
                 }
             }
+            SearchCategory.SOFTWARE -> Unit
         }
     }
 
@@ -689,6 +694,7 @@ fun SearchDiscoverySheet(
                 musicIncludedTags = emptySet()
                 musicExcludedTags = emptySet()
             }
+            SearchCategory.SOFTWARE -> Unit
         }
     }
 
@@ -858,6 +864,7 @@ fun SearchDiscoverySheet(
                         SearchCategory.MUSIC -> MusicTagRegistry.filterMusicGenres(tagSearchQuery).map {
                             TagDisplayItem(it.name, "Genre")
                         }
+                        SearchCategory.SOFTWARE -> emptyList()
                     }
                 }
 
@@ -3027,6 +3034,8 @@ fun SearchDiscoverySheet(
                         }
                     )
                 }
+
+                SearchCategory.SOFTWARE -> Unit
             }
 
             Spacer(modifier = Modifier.height(16.dp))

@@ -46,6 +46,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -775,6 +776,7 @@ fun SearchScreen(
                                 SearchCategory.BOOKS, SearchCategory.LIGHT_NOVELS -> Icons.Default.Book
                                 SearchCategory.GAMES -> Icons.Default.SportsEsports
                                 SearchCategory.MUSIC -> Icons.Default.MusicNote
+                                SearchCategory.SOFTWARE -> Icons.Default.Apps
                                 else -> Icons.Default.Search
                             },
                             contentDescription = null,

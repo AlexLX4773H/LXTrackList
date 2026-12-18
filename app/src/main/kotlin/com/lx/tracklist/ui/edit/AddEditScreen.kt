@@ -1510,6 +1510,8 @@ fun AddEditScreen(
                                 colors = outlinedColors()
                             )
                         }
+
+                        MediaType.SOFTWARE -> Unit
                     }
                 }
             }

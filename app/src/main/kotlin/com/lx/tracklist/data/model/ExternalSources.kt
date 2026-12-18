@@ -19,6 +19,9 @@ object ExternalSources {
     const val APPLE_MUSIC = "Apple Music"
     const val MUSICBRAINZ = "MusicBrainz"
     const val TACHIYOMI = "Tachiyomi"
+    const val WIKIDATA = "Wikidata"
+    const val FLATHUB = "Flathub"
+    const val APP_STORE = "App Store"
 
     /**
      * Normalizes [raw] provider strings to canonical names without an entry external ID context.
@@ -46,6 +49,9 @@ object ExternalSources {
             "ITUNES", "APPLE MUSIC", "APPLE_MUSIC" -> APPLE_MUSIC
             "MUSICBRAINZ" -> MUSICBRAINZ
             "TACHIYOMI", "MIHON" -> TACHIYOMI
+            "WIKIDATA" -> WIKIDATA
+            "FLATHUB" -> FLATHUB
+            "APP STORE", "APPSTORE", "APP_STORE" -> APP_STORE
             "CSV" -> if (externalId.isNullOrBlank()) null else trimmed
             else -> trimmed
         }
@@ -61,6 +67,7 @@ object ExternalSources {
         MediaType.MOVIE, MediaType.SHOW -> listOf(TMDB)
         MediaType.GAME -> listOf(IGDB, RAWG)
         MediaType.MUSIC -> listOf(APPLE_MUSIC, MUSICBRAINZ)
+        MediaType.SOFTWARE -> listOf(WIKIDATA, FLATHUB, APP_STORE)
     }
 
     /**

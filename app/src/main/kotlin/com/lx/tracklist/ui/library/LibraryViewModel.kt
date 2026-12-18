@@ -193,7 +193,7 @@ internal fun resolveAiringFilterCopy(
             badgeLabel = "Finished"
         )
     }
-    MediaType.MOVIE, MediaType.GAME, MediaType.MUSIC -> when (state) {
+    MediaType.MOVIE, MediaType.GAME, MediaType.MUSIC, MediaType.SOFTWARE -> when (state) {
         AiringFilterOption.ALL -> AiringFilterUiCopy(
             title = "Unreleased / Released",
             subtitle = "Tap: Only Unreleased → Only Released → Off",

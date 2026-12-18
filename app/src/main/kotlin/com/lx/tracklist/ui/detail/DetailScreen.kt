@@ -839,6 +839,10 @@ internal fun resolveDetailProgressInfo(entry: MediaEntry): ProgressInfo {
             val durStr = entry.formatMusicDuration().takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
             ProgressInfo(if (isDone) 1 else 0, 1, "1", "Track", "Tracks listened$durStr")
         }
+        MediaType.SOFTWARE -> {
+            val total = entry.softwareTotalHours()
+            ProgressInfo(entry.customUnitCurrent, total, MediaEntry.formatCustomUnitValue(total), "Hours", "Hours used")
+        }
     }
 }
 
@@ -879,6 +883,7 @@ private fun progressEditPrompt(entry: MediaEntry): String = when (entry.mediaTyp
         "Enter progress %"
     }
     MediaType.MOVIE, MediaType.MUSIC -> "Enter progress"
+    MediaType.SOFTWARE -> "Enter hours used"
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -1421,7 +1426,7 @@ private fun DetailProgressCard(
                         val countdownStr = entry.getTimeUntilNextEpisode(prefixIn = true)
                         if (!scheduleStr.isNullOrBlank() || !countdownStr.isNullOrBlank()) {
                             val verb = when (entry.mediaType) {
-                                MediaType.MOVIE, MediaType.GAME, MediaType.MUSIC -> "Releasing"
+                                MediaType.MOVIE, MediaType.GAME, MediaType.MUSIC, MediaType.SOFTWARE -> "Releasing"
                                 MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> "Publishing"
                                 MediaType.SHOW, MediaType.ANIME -> if (entry.isNotYetAiredOrPublished) "Premiering" else null
                             }
@@ -4423,6 +4428,7 @@ internal fun formatRelatedUnitsInfo(
             "Avg 100%: ${DurationFormatter.formatMinutes(mins)}"
         }
     }
+    MediaType.SOFTWARE -> null
 }
 
 /** Relationship tag color shared by the related list and the related-item sheet (DEAD-04). */

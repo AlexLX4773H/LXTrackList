@@ -45,12 +45,12 @@ enum class MediaStatus(val defaultLabel: String) {
                 .replace(Regex("\\s+"), " ")
                 .trim()
             return when (normalized) {
-                "WATCHING", "READING", "PLAYING", "LISTENING", "CURRENT", "IN PROGRESS" -> WATCHING
-                "COMPLETED", "COMPLETE", "FINISHED", "DONE", "WATCHED", "READ", "PLAYED", "LISTENED" -> COMPLETED
+                "WATCHING", "READING", "PLAYING", "LISTENING", "USING", "CURRENT", "IN PROGRESS" -> WATCHING
+                "COMPLETED", "COMPLETE", "FINISHED", "DONE", "WATCHED", "READ", "PLAYED", "LISTENED", "USED" -> COMPLETED
                 "ON HOLD", "HOLD", "PAUSED", "PAUSE" -> ON_HOLD
                 "DROPPED", "DROP", "ABANDONED", "ABANDON" -> DROPPED
-                "PLAN TO WATCH", "PLAN TO READ", "PLAN TO PLAY", "PLAN TO LISTEN",
-                "PLANNED", "PLAN", "WANT TO READ", "WANT TO WATCH", "WANT TO PLAY", "WANT TO LISTEN",
+                "PLAN TO WATCH", "PLAN TO READ", "PLAN TO PLAY", "PLAN TO LISTEN", "PLAN TO USE",
+                "PLANNED", "PLAN", "WANT TO READ", "WANT TO WATCH", "WANT TO PLAY", "WANT TO LISTEN", "WANT TO USE",
                 "BACKLOG", "WISHLIST" -> PLAN_TO_WATCH
                 else -> when {
                     normalized.startsWith("PLAN TO ") -> PLAN_TO_WATCH

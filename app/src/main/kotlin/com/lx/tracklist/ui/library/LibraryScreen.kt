@@ -2283,6 +2283,7 @@ private fun AdvancedFilterSheet(
                 }
                 MediaType.GAME -> SearchCategory.GAMES
                 MediaType.MUSIC -> SearchCategory.MUSIC
+                MediaType.SOFTWARE -> SearchCategory.SOFTWARE
                 null -> null
             }
             SearchDiscoveryLanguageSubMenu(

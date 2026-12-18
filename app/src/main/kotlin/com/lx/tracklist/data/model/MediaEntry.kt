@@ -401,6 +401,7 @@ data class MediaEntry(
                 val totalListens = (if (isCompleted) 1 else 0) + rewatchCount
                 (totalListens * durSec) / 60.0
             }
+            MediaType.SOFTWARE -> 0.0
         }
     }
 
@@ -464,6 +465,7 @@ data class MediaEntry(
             }
             // COMPLETED/DROPPED already returned 0.0 above (DEAD-03)
             MediaType.MUSIC -> (durationMinutes ?: 0).toDouble() / 60.0
+            MediaType.SOFTWARE -> 0.0
         }
     }
 
@@ -601,6 +603,9 @@ data class MediaEntry(
     fun effectiveGameTrackingUnit(): TrackingUnit =
         TrackingUnit.sanitizeForMediaType(trackingUnit, MediaType.GAME)
 
+    fun softwareTotalHours(): Double =
+        if (customUnitTotal > 0.0) customUnitTotal else SOFTWARE_DEFAULT_TOTAL_HOURS
+
     val displayProgress: String
         get() = when (mediaType) {
             MediaType.ANIME, MediaType.SHOW -> {
@@ -709,6 +714,7 @@ data class MediaEntry(
                 listOf(durStr, trackStr).filter { it.isNotBlank() }.joinToString(" • ")
                     .ifBlank { status.getDisplayLabel(mediaType) }
             }
+            MediaType.SOFTWARE -> status.getDisplayLabel(mediaType)
         }
 
     fun formatMusicDuration(seconds: Int? = durationMinutes): String = Companion.formatMusicDuration(seconds)
@@ -771,6 +777,7 @@ data class MediaEntry(
             }
         }
         MediaType.MUSIC -> null
+        MediaType.SOFTWARE -> null
     }
 
     private fun ratioOrNull(current: Int, denominator: Int): Float? =
@@ -788,6 +795,7 @@ data class MediaEntry(
         MediaType.MOVIE -> getEffectiveCurrentTimeSeconds() != null
         MediaType.GAME -> effectiveGameTrackingUnit() == TrackingUnit.CUSTOM && customUnitCurrent > 0.0
         MediaType.MUSIC -> false
+        MediaType.SOFTWARE -> false
     }
 
     /** Returns true when "+" should ask whether to move a planned entry into active tracking. */
@@ -903,6 +911,7 @@ data class MediaEntry(
                     applyIncrementCompletion(isDone, now) { copy(customUnitCurrent = nextVal) }
                 }
             }
+            MediaType.SOFTWARE -> copy(updatedAt = now)
         }
     }
 
@@ -972,6 +981,7 @@ data class MediaEntry(
                 }
             }
             MediaType.MOVIE, MediaType.MUSIC -> copy(updatedAt = now)
+            MediaType.SOFTWARE -> copy(updatedAt = now)
         }
     }
 
@@ -1059,7 +1069,7 @@ data class MediaEntry(
             MediaType.MANHWA -> "ko"
             MediaType.BOOK -> "en"
             MediaType.MOVIE, MediaType.SHOW -> "en"
-            MediaType.GAME, MediaType.MUSIC -> "en"
+            MediaType.GAME, MediaType.MUSIC, MediaType.SOFTWARE -> "en"
         }
     }
 
@@ -1190,7 +1200,7 @@ data class MediaEntry(
         val diff = nextEpoch - now
         if (diff <= 0) {
             return when (mediaType) {
-                MediaType.MOVIE, MediaType.GAME, MediaType.MUSIC -> "Releasing today"
+                MediaType.MOVIE, MediaType.GAME, MediaType.MUSIC, MediaType.SOFTWARE -> "Releasing today"
                 MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> "Publishing today"
                 MediaType.SHOW, MediaType.ANIME -> if (isNotYetAiredOrPublished) "Premieres today" else "Airing now"
             }
@@ -1239,6 +1249,9 @@ data class MediaEntry(
         const val DEFAULT_ANIME_EPISODE_MINUTES = 24
         const val DEFAULT_SHOW_EPISODE_MINUTES = 45
         const val DEFAULT_MOVIE_MINUTES = 100
+        const val SOFTWARE_DEFAULT_TOTAL_HOURS = 100.0
+        const val SOFTWARE_HOURS_STEP = 5.0
+        const val SOFTWARE_HOURS_LABEL = "Hours"
         internal const val WEEKLY_INTERVAL_MS = 7L * 24 * 60 * 60 * 1000L
         private const val UNSCHEDULED_STALL_BUFFER_WEEKS = 12
 
