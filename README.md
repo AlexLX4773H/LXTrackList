@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-1.0.7-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-1.1.0-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -15,11 +15,15 @@
   <img src="https://img.shields.io/badge/Privacy-100%25_Local_&_Offline_First-success?style=flat-square" alt="Privacy" />
 </p>
 
-## What's new in 1.0.7
+## What's new in 1.1.0
 
-1.0.7 fixes MyAnimeList `.xml` and `.xml.gz` export imports on Android devices.
+1.1.0 adds a Software category, lets you lock an entry's cover so refreshes keep it, and puts the profile name in manual backup file names.
 
-- **MyAnimeList `.xml` / `.xml.gz` import fix on Android.** Android's built-in XML `DocumentBuilderFactory` threw `This parser does not support specification "Unknown" version "0.0"` when configuring optional XInclude/Xerces flags during MAL import. The importer now guards optional factory flags with `runCatching`, handles UTF-8 BOM and gzip headers consistently, and keeps `DOCTYPE` and external entity expansion blocked directly in the XML prolog and `EntityResolver`.
+- **Software category.** Track apps and programs by hours used against a target (`100` hours by default), with platforms, developer, license, and links. Search, the Discover sheet (platform, genre, and tag filters), and the Software Sync job get their data from Wikidata, Wikipedia, Flathub, and the App Store, with no API keys. See [Software](#software).
+- **Lock cover image.** Edit Entry has a new toggle under the Cover Image buttons, off by default. When it's on, Refresh Metadata, Fetch Missing, Re-fetch All, and the sync jobs leave the cover alone. You can still change the cover yourself, and backups keep the setting. It works for every category.
+- **Backup file names include the profile.** Export to Output Folder and Export File… now save as `LX_Track_List_Backup_<profile>_<yyyyMMdd_HHmmss>.json` (ending in `_Encrypted.json` for passkey profiles), so you can tell whose backup a file is.
+- **Wikimedia Commons icons load.** Wikimedia refused image requests without the app's User-Agent, so Software icons from Commons showed "Image Failed to Load". The app now sends its User-Agent to Wikimedia.
+- **Upgrading:** your library moves to the new database version automatically, and every cover starts unlocked. Don't restore a backup that contains Software entries into 1.0.7 or older: those versions read Software entries as Anime.
 
 ## Overview
 
@@ -199,6 +203,7 @@ Resolve IDs also covers games: it matches unlinked or unverified entries to IGDB
 - **Platforms & app icons:** Supports canonical platforms (`Windows`, `macOS`, `Linux`, `Android`, `iOS`, `iPadOS`, `ChromeOS`, `Web`) plus custom user entries. Cards display a `💻` platform badge and frame square app icons with `ContentScale.Fit` and 12 dp padding instead of cropping logos.
 - **Keyless metadata providers & attribution:** Searches and merges metadata across **Wikidata** (CC0: entities, developers, platforms, licenses, Wikidata aliases, Wikimedia Commons SVG/PNG icons, release dates), **Wikipedia** (CC BY-SA intro extracts attributed via a `Wikipedia:` line in the description and an option in the Open menu), **Flathub** (Linux Flatpak catalog, high-res icons, categories, licenses), and **Apple App Store** (macOS/iOS/iPadOS platforms, 512 px icons, release dates, scaled 0–10 ratings when ≥ 5 user ratings exist). No API keys are required, and search displays `"Results from Wikidata, Flathub & the App Store"`.
 - **Software Sync job:** Settings → External Sync Jobs → **Software Sync** (`SoftwareSyncManager`) provides **Fetch Missing** and **Re-fetch All** (and works from Home/Library batch refresh), throttling App Store requests in background sync while keeping titles, statuses, scores, comments, and hours intact.
+- **Discover sheet:** the Discover menu on the Search tab works for Software the same way it does for Games. It has Most Popular and By Year, a sort order (Most Popular, Release Date, Title), Genres & Tags, and include/exclude chips for the eight platforms.
 
 ### In-app updates
 
@@ -235,6 +240,8 @@ Each media type has its own progress fields:
 ### External databases and sync
 
 Metadata providers fill in covers, runtimes, episode counts, scores, and synopses.
+
+To keep a cover you chose, turn on **Lock cover image** in Edit Entry, under the Cover Image buttons. Refresh Metadata, Fetch Missing, Re-fetch All, every sync job, a MyAnimeList pull, Merge imports, and duplicate merges then leave that cover alone. They can still fill a locked entry that has no cover. You can still change a locked cover yourself: type a URL or use Search Web, or for games, SteamGridDB (in Edit Entry or by tapping the cover on the detail screen). Applying a search result in Sync from External DB keeps a locked cover. An Overwrite import replaces the entry, cover and lock included, with the backup's copy. The lock is saved in backups.
 
 - IGDB and RAWG (games): search, platforms, release dates, IGDB/RAWG critic scores, average 100% completion times (`game_time_to_beats`), and high-resolution cover and grid art from SteamGridDB.
 - Apple Music / iTunes, MusicBrainz, and the Cover Art Archive (music): no API key needed. Track and album search, cover art, release dates, track numbers, genres, and album track lists (`ITunesApiClient`, `MusicBrainzApiClient`, `MusicMetadataManager`).
@@ -351,7 +358,7 @@ A few rules behind the numbers:
 You can export or import your whole collection whenever you want. The app's files live in `/storage/emulated/0/LXTrackList/`:
 
 - `input/`: put backup files here and the app finds them for a one-tap import.
-- `output/`: full database JSON exports.
+- `output/`: JSON exports from Export to Output Folder, named after the profile, e.g. `LX_Track_List_Backup_Main Profile_20261218_101500.json`. Export File… suggests the same name.
 - `autobackup/`: automatic backups, one file per backed-up profile, named after the profile, e.g. `LX_AutoBackup_Main Profile_20261201_001829_P1.json`. By default the newest 7 per profile are kept, and each profile can change its folder and count. Older versions saved them to `output/autobackup/`; those files are moved here automatically.
 - `data/sync job logs/`: one log per sync job run (e.g. `Anime_Manga_Sync_20261208_125102.txt`) and the ID resolution audit reports (`ID_Resolution_Report_*.txt/json`). Each job keeps its newest 20.
 - `backup/`: a copy of a profile's library taken right before each import, e.g. `LX_PreImport_Main Profile_20261201_001829_081.json`. The 5 most recent are kept. These are separate from the automatic backups.
@@ -373,7 +380,7 @@ Backups of a profile with a passkey are encrypted with that passkey. That covers
 - Tachiyomi / Mihon backups (`.tachibk` / `.proto.gz`). The status comes from the chapters you've read: none → Plan to Read, some → Reading, all → Completed. A series that's still ongoing stays in Reading even when you're caught up. Tracker statuses and category names don't set the status.
 - Jellyfin server backups (the `.zip` from Jellyfin's Backup feature). Pick one Jellyfin user and the libraries to import. Watched, in progress, and unwatched become Completed, Watching, and Plan to Watch. A series is Completed only when every episode is watched and the show has ended; if you're caught up on a show that's still airing, it's Watching.
 - Generic CSV with the standard columns (see the [sample below](#1-sample-input-csv-csv-for-load--import)). For `Software` rows (`type` = `Software`, `App`, `Apps`, or `Program`), hours used read from `hoursused`/`usedhours` or `progress`, and target hours from `totalhours`/`targethours` (defaulting to `100` and normalized so total ≥ used); the `hours` column keeps its Games meaning and is ignored for Software.
-- JSON, the app's own full backup format. **Compatibility note:** Older app versions (≤ 1.0.7) map unknown `SOFTWARE` types to `ANIME` via `Converters.toMediaType`'s fallback, so backups containing Software entries should not be restored into older builds.
+- JSON, the app's own full backup format. **Compatibility note:** Older app versions (≤ 1.0.7) map unknown `SOFTWARE` types to `ANIME` via `Converters.toMediaType`'s fallback, so backups containing Software entries should not be restored into older builds. Backups from before 1.1.0 have no cover lock setting, so their entries import with the cover unlocked.
 
 #### Export
 
