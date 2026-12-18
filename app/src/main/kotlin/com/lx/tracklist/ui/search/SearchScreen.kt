@@ -267,22 +267,24 @@ fun SearchScreen(
                     )
                 },
                 actions = {
-                    IconButton(
-                        onClick = { showDiscoverySheet = true }
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            Icon(
-                                imageVector = Icons.Default.Menu,
-                                contentDescription = "Discovery Options",
-                                tint = if (state.activeDiscoveryFilter != null) LXPrimaryGreen else LXTextPrimary
-                            )
-                            if (state.activeDiscoveryFilter != null) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(8.dp)
-                                        .align(Alignment.TopEnd)
-                                        .background(LXPrimaryGreen, CircleShape)
+                    if (state.selectedCategory != SearchCategory.SOFTWARE) {
+                        IconButton(
+                            onClick = { showDiscoverySheet = true }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Menu,
+                                    contentDescription = "Discovery Options",
+                                    tint = if (state.activeDiscoveryFilter != null) LXPrimaryGreen else LXTextPrimary
                                 )
+                                if (state.activeDiscoveryFilter != null) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .align(Alignment.TopEnd)
+                                            .background(LXPrimaryGreen, CircleShape)
+                                    )
+                                }
                             }
                         }
                     }
@@ -802,7 +804,11 @@ fun SearchScreen(
                             text = if (activeDiscovery != null) {
                                 "Try selecting another season, year, or sort order from the menu (☰)."
                             } else if (state.query.isBlank()) {
-                                formatSearchInitialHint()
+                                if (state.selectedCategory == SearchCategory.SOFTWARE) {
+                                    "Type at least 2 characters to search and add software directly to your library."
+                                } else {
+                                    formatSearchInitialHint()
+                                }
                             } else {
                                 "Try searching by alternate title, romaji, or English name."
                             },
@@ -912,11 +918,12 @@ private fun SearchResultCard(
                 contentAlignment = Alignment.Center
             ) {
                 if (!item.posterUrl.isNullOrBlank()) {
+                    val isSw = item.mediaType == MediaType.SOFTWARE
                     AsyncImage(
                         model = item.posterUrl,
                         contentDescription = item.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        contentScale = if (isSw) ContentScale.Fit else ContentScale.Crop,
+                        modifier = if (isSw) Modifier.fillMaxSize().padding(8.dp) else Modifier.fillMaxSize()
                     )
                 } else {
                     Icon(
@@ -992,7 +999,7 @@ private fun SearchResultCard(
                         )
                     }
 
-                    if (item.mediaType == MediaType.GAME && item.gamePlatforms.isNotEmpty()) {
+                    if ((item.mediaType == MediaType.GAME || item.mediaType == MediaType.SOFTWARE) && item.gamePlatforms.isNotEmpty()) {
                         val platSummary = if (item.gamePlatforms.size <= 2) {
                             item.gamePlatforms.joinToString(" • ")
                         } else {
@@ -1557,11 +1564,12 @@ private fun SearchResultDetailSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     if (!item.posterUrl.isNullOrBlank()) {
+                        val isSw = item.mediaType == MediaType.SOFTWARE
                         AsyncImage(
                             model = item.posterUrl,
                             contentDescription = item.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
+                            contentScale = if (isSw) ContentScale.Fit else ContentScale.Crop,
+                            modifier = if (isSw) Modifier.fillMaxSize().padding(10.dp) else Modifier.fillMaxSize()
                         )
                     } else {
                         Icon(
@@ -2158,7 +2166,8 @@ private fun SearchResultDetailSheet(
                         webUrl = item.webUrl
                     )
                     else -> item.webUrl?.let {
-                        listOf(ExternalLinkHelper.ExternalOpenOption("Open in Browser", it, it))
+                        val label = item.openWebLabel.ifBlank { "Open in Browser" }
+                        listOf(ExternalLinkHelper.ExternalOpenOption(label, it, it))
                     } ?: emptyList()
                 }
             }

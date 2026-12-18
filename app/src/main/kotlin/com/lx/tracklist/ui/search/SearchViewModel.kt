@@ -22,6 +22,8 @@ import com.lx.tracklist.data.remote.buildGameDescriptionWithMetadata
 import com.lx.tracklist.data.remote.JikanApiClient
 import com.lx.tracklist.data.remote.JikanMediaDetails
 import com.lx.tracklist.data.remote.MangaDexApiClient
+import com.lx.tracklist.data.remote.SoftwareMetadataManager
+import com.lx.tracklist.data.remote.SoftwareSearchResult
 import com.lx.tracklist.data.remote.TmdbApiClient
 import com.lx.tracklist.data.remote.TmdbSearchResult
 import com.lx.tracklist.data.repository.MediaRepository
@@ -108,7 +110,13 @@ internal fun formatSearchCardSubtitle(item: SearchResultItem): String? {
         }
         MediaType.MOVIE -> item.durationMinutes?.takeIf { it > 0 }?.let { DurationFormatter.formatRuntime(it) }
         MediaType.GAME -> item.durationMinutes?.takeIf { it > 0 }?.let { "Avg 100%: ${DurationFormatter.formatRuntime(it)}" }
-        MediaType.SOFTWARE -> null
+        MediaType.SOFTWARE -> item.gamePlatforms
+            .filter { it.isNotBlank() }
+            .takeIf { it.isNotEmpty() }
+            ?.let { plats ->
+                val head = plats.take(3).joinToString(" • ")
+                if (plats.size > 3) "$head +${plats.size - 3}" else head
+            }
     }
     if (!primaryUnits.isNullOrBlank()) {
         parts.add(primaryUnits)
@@ -172,7 +180,11 @@ internal fun formatSearchPreviewUnits(
         val album = item.albumName?.takeIf { it.isNotBlank() }
         listOfNotNull(album, dur).joinToString(" • ").takeIf { it.isNotBlank() }
     }
-    MediaType.SOFTWARE -> null
+    MediaType.SOFTWARE -> {
+        val platParts = item.gamePlatforms.filter { it.isNotBlank() }
+        val licensePart = item.rawSoftwareResult?.license?.takeIf { it.isNotBlank() }
+        (platParts + listOfNotNull(licensePart)).joinToString(" • ").takeIf { it.isNotBlank() }
+    }
 }
 
 internal fun formatSearchPlaceholder(category: SearchCategory): String = when (category) {
@@ -209,6 +221,7 @@ internal fun formatSearchAttribution(
         SearchCategory.MUSIC -> "Results from Apple Music & MusicBrainz"
         SearchCategory.BOOKS -> "Results from Google Books / Open Library"
         SearchCategory.LIGHT_NOVELS -> "Results from AniList (Jikan/MAL fallback)"
+        SearchCategory.SOFTWARE -> "Results from Wikidata, Flathub & the App Store"
         else -> "Results fetched from ${category.sourceName}"
     }
 }
@@ -246,6 +259,7 @@ data class SearchResultItem(
     val rawTmdbResult: TmdbSearchResult? = null,
     val rawGameResult: GameSearchResult? = null,
     val rawMusicResult: MusicSearchResult? = null,
+    val rawSoftwareResult: SoftwareSearchResult? = null,
     val gamePlatforms: List<String> = emptyList(),
     val gameGenres: List<String> = emptyList(),
     val gameDevelopers: List<String> = emptyList(),
@@ -287,6 +301,7 @@ data class SearchResultItem(
 
     val webUrl: String?
         get() {
+            if (rawSoftwareResult?.webUrl != null) return rawSoftwareResult.webUrl
             if (rawMusicResult?.webUrl != null) return rawMusicResult.webUrl
             if (rawGameResult?.webUrl != null) return rawGameResult.webUrl
             if (rawJikanDetails?.webUrl != null) return rawJikanDetails.webUrl
@@ -636,10 +651,37 @@ internal fun resolveDiscoveryTextSearchNotice(filter: DiscoveryFilter, query: St
     }
 }
 
+internal fun mapSoftwareToSearchResult(hit: SoftwareSearchResult): SearchResultItem {
+    val extSource = ExternalSources.canonical(hit.externalSource, hit.externalId) ?: hit.externalSource
+    return SearchResultItem(
+        externalId = hit.externalId,
+        externalSource = extSource,
+        mediaType = MediaType.SOFTWARE,
+        title = hit.title,
+        posterUrl = hit.iconUrl,
+        releaseYear = hit.releaseYear,
+        score = hit.score,
+        scoreSource = if (hit.score != null) ExternalSources.APP_STORE else null,
+        statusText = if (hit.releaseDateMillis != null && hit.releaseDateMillis > System.currentTimeMillis()) {
+            MediaType.SOFTWARE.unreleasedBadge()
+        } else {
+            MediaType.SOFTWARE.singularName
+        },
+        synopsis = hit.summary,
+        creator = hit.developer,
+        rawSoftwareResult = hit,
+        gamePlatforms = hit.platforms,
+        gameGenres = hit.tags,
+        directSiteUrl = hit.webUrl
+    )
+}
+
 internal fun supportsSearchPagination(
     category: SearchCategory,
     filter: DiscoveryFilter?
-): Boolean = category != SearchCategory.MUSIC && filter !is DiscoveryFilter.Music
+): Boolean = category != SearchCategory.MUSIC &&
+    category != SearchCategory.SOFTWARE &&
+    filter !is DiscoveryFilter.Music
 
 internal fun resolveCanLoadMoreForSearch(
     category: SearchCategory,
@@ -775,7 +817,18 @@ class SearchViewModel(
                     candidateMediaType = item.mediaType,
                     candidateReleaseYear = item.releaseYear,
                     candidateAlternateTitle = item.alternateTitle
-                )
+                ) && (
+                    item.mediaType != MediaType.SOFTWARE ||
+                        MediaRepository.isSoftwareIdentityCompatible(
+                            entry,
+                            MediaEntry(
+                                title = item.title,
+                                mediaType = MediaType.SOFTWARE,
+                                status = MediaStatus.PLAN_TO_WATCH,
+                                creator = item.creator
+                            )
+                        )
+                    )
             }
             if (match != null) {
                 item.copy(
@@ -2624,12 +2677,16 @@ class SearchViewModel(
                         if (res.isFailure) throw res.exceptionOrNull() ?: Exception("Failed to search music")
                         res.getOrDefault(emptyList()).map { music -> mapMusicToSearchResult(music) }
                     }
-                    SearchCategory.SOFTWARE -> emptyList()
+                    SearchCategory.SOFTWARE -> {
+                        val res = SoftwareMetadataManager.searchSoftware(query, limit = 20)
+                        if (res.isFailure) throw res.exceptionOrNull() ?: Exception("Failed to search software")
+                        res.getOrDefault(emptyList()).map { sw -> mapSoftwareToSearchResult(sw) }
+                    }
                 }
                 FilteredSearchOutcome(
                     items = plainItems,
                     lastPage = 1,
-                    canLoadMoreOverride = if (category == SearchCategory.MUSIC) false else null
+                    canLoadMoreOverride = if (category == SearchCategory.MUSIC || category == SearchCategory.SOFTWARE) false else null
                 )
             }
 
@@ -2838,6 +2895,27 @@ class SearchViewModel(
                         trackingUnit = TrackingUnit.PERCENTAGE,
                         originalLanguage = item.originalLanguage,
                         relatedEntriesJson = if (!relatedItems.isNullOrEmpty()) com.google.gson.Gson().toJson(relatedItems) else null
+                    )
+                } else if (item.mediaType == MediaType.SOFTWARE) {
+                    val hit = item.rawSoftwareResult ?: SoftwareSearchResult(
+                        externalId = item.externalId,
+                        externalSource = item.externalSource,
+                        title = item.title,
+                        developer = item.creator,
+                        summary = item.synopsis,
+                        iconUrl = item.posterUrl,
+                        platforms = item.gamePlatforms,
+                        tags = item.gameGenres,
+                        score = item.score,
+                        webUrl = item.webUrl
+                    )
+                    val details = SoftwareMetadataManager.getSoftwareDetails(hit).getOrNull()
+                    hit.toMediaEntry(
+                        userId = targetUserId,
+                        status = status,
+                        customCategory = customCategory,
+                        subCategory = subCategory,
+                        details = details
                     )
                 } else {
                     // MAL / Jikan / Book / Light Novel item

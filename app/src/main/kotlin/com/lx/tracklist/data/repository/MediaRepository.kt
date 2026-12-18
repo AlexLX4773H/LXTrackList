@@ -1030,11 +1030,8 @@ class MediaRepository(
         return looselySame(existing.creator, imported.creator) && looselySame(existing.albumName, imported.albumName)
     }
 
-    private fun looselySame(a: String?, b: String?): Boolean {
-        val x = a?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return true
-        val y = b?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return true
-        return x == y || x.contains(y) || y.contains(x)
-    }
+    private fun looselySame(a: String?, b: String?): Boolean =
+        MediaRepository.looselySame(a, b)
 
     fun isMediaTypeCompatible(typeA: MediaType, typeB: MediaType): Boolean {
         if (typeA == typeB) return true
@@ -1681,6 +1678,21 @@ class MediaRepository(
     }
 
     companion object {
+        internal fun looselySame(a: String?, b: String?): Boolean {
+            val x = a?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return true
+            val y = b?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return true
+            return x == y || x.contains(y) || y.contains(x)
+        }
+
+        /**
+         * Two Software entries with matching titles only represent the same app when their
+         * developers loosely match (blank developer on either side never contradicts).
+         */
+        fun isSoftwareIdentityCompatible(existing: MediaEntry, imported: MediaEntry): Boolean {
+            if (existing.mediaType != MediaType.SOFTWARE || imported.mediaType != MediaType.SOFTWARE) return true
+            return looselySame(existing.creator, imported.creator)
+        }
+
         /**
          * Returns true when a user-tracked field (status, score, progress, rewatch state,
          * personal dates, or newly enabled external tracking) differs from [previous].
