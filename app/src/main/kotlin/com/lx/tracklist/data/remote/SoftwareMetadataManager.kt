@@ -2,9 +2,11 @@ package com.lx.tracklist.data.remote
 
 import com.lx.tracklist.data.model.ExternalSources
 import com.lx.tracklist.data.model.MediaEntry
+import com.lx.tracklist.data.model.MediaType
 import com.lx.tracklist.data.model.MetadataMergeRules
 import com.lx.tracklist.data.model.SoftwarePlatforms
 import com.lx.tracklist.data.model.TitleMatch
+import com.lx.tracklist.data.repository.MediaRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -214,10 +216,18 @@ object SoftwareMetadataManager {
             providers = providers
         )
         if (searchRes.isFailure) return Result.failure(searchRes.exceptionOrNull()!!)
-        val topHit = searchRes.getOrNull()?.firstOrNull() ?: return Result.success(null)
-        if (!TitleMatch.isConfidentExactMatch(entry.title, topHit.title, null, entry.alternateTitle)) {
-            return Result.success(null)
-        }
+        val topHit = searchRes.getOrNull()?.firstOrNull { hit ->
+            TitleMatch.isConfidentExactMatch(entry.title, hit.title, null, entry.alternateTitle) &&
+                MediaRepository.isSoftwareIdentityCompatible(
+                    entry,
+                    MediaEntry(
+                        title = hit.title,
+                        mediaType = MediaType.SOFTWARE,
+                        status = entry.status,
+                        creator = hit.developer
+                    )
+                )
+        } ?: return Result.success(null)
 
         val initialWdId = topHit.wikidataId?.takeIf { it.isNotBlank() }
             ?: topHit.externalId.takeIf { ExternalSources.canonical(topHit.externalSource) == ExternalSources.WIKIDATA && it.isNotBlank() }

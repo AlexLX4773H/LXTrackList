@@ -142,6 +142,101 @@ class SoftwareMetadataProvidersTest {
         assertEquals(listOf("Blender Foundation"), details.developers)
     }
 
+    @Test
+    fun syncSkipsSameTitleHitFromDifferentDeveloper() = runTest {
+        val q1 = sampleWikidataEntity(qid = "Q1", label = "Notes", developerIds = listOf("QDEV1"))
+        val q2 = sampleWikidataEntity(qid = "Q2", label = "Notes", developerIds = listOf("QDEV2"))
+        val fetchedQids = mutableListOf<String>()
+        val fake = fakeSoftwareProviders(
+            wikidataSearch = { _, _ -> Result.success(listOf(q1, q2)) },
+            wikidataLabels = { ids ->
+                Result.success(
+                    buildMap {
+                        if ("QDEV1" in ids) put("QDEV1", "Google")
+                        if ("QDEV2" in ids) put("QDEV2", "Apple Inc.")
+                    }
+                )
+            },
+            wikidataEntity = { qid ->
+                fetchedQids.add(qid)
+                when (qid) {
+                    "Q1" -> Result.success(q1)
+                    "Q2" -> Result.success(q2)
+                    else -> Result.success(null)
+                }
+            }
+        )
+        val entry = MediaEntry(
+            title = "Notes",
+            mediaType = MediaType.SOFTWARE,
+            status = MediaStatus.WATCHING,
+            creator = "Apple"
+        )
+        val res = SoftwareMetadataManager.resolveSoftwareMetadataForSyncInternal(
+            entry = entry,
+            providers = fake
+        )
+        assertTrue(res.isSuccess)
+        assertEquals(listOf("Q2"), fetchedQids)
+        assertEquals("Q2", res.getOrNull()?.externalId)
+    }
+
+    @Test
+    fun syncWithNoCompatibleHitIsNoMatch() = runTest {
+        val q1 = sampleWikidataEntity(qid = "Q1", label = "Notes", developerIds = listOf("QDEV1"))
+        val fake = fakeSoftwareProviders(
+            wikidataSearch = { _, _ -> Result.success(listOf(q1)) },
+            wikidataLabels = { Result.success(mapOf("QDEV1" to "Google")) }
+        )
+        val entry = MediaEntry(
+            title = "Notes",
+            mediaType = MediaType.SOFTWARE,
+            status = MediaStatus.WATCHING,
+            creator = "Apple"
+        )
+        val res = SoftwareMetadataManager.resolveSoftwareMetadataForSyncInternal(
+            entry = entry,
+            providers = fake
+        )
+        assertEquals(Result.success<SoftwareDetails?>(null), res)
+    }
+
+    @Test
+    fun blankCreatorStillMatchesTopHit() = runTest {
+        val q1 = sampleWikidataEntity(qid = "Q1", label = "Notes", developerIds = listOf("QDEV1"))
+        val q2 = sampleWikidataEntity(qid = "Q2", label = "Notes", developerIds = listOf("QDEV2"))
+        val fake = fakeSoftwareProviders(
+            wikidataSearch = { _, _ -> Result.success(listOf(q1, q2)) },
+            wikidataLabels = { ids ->
+                Result.success(
+                    buildMap {
+                        if ("QDEV1" in ids) put("QDEV1", "Google")
+                        if ("QDEV2" in ids) put("QDEV2", "Apple Inc.")
+                    }
+                )
+            },
+            wikidataEntity = { qid ->
+                when (qid) {
+                    "Q1" -> Result.success(q1)
+                    "Q2" -> Result.success(q2)
+                    else -> Result.success(null)
+                }
+            }
+        )
+        val entry = MediaEntry(
+            title = "Notes",
+            mediaType = MediaType.SOFTWARE,
+            status = MediaStatus.WATCHING,
+            creator = null
+        )
+        val res = SoftwareMetadataManager.resolveSoftwareMetadataForSyncInternal(
+            entry = entry,
+            providers = fake
+        )
+        assertTrue(res.isSuccess)
+        assertEquals("Q1", res.getOrNull()?.externalId)
+    }
+
     private fun sampleWikidataEntity(
         qid: String,
         label: String,
