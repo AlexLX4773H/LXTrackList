@@ -49,9 +49,16 @@ object StorageHelper {
     /** Older versions named them `LX_AutoSnapshot_<stamp>.json`, without the profile. */
     private val LEGACY_SNAPSHOT_FILE_PATTERN = Regex("""^LX_AutoSnapshot_(\d{8}_\d{6}_\d{3})\.json$""")
 
-    /** `LX_Track_List_Backup_<stamp>.json`, with `_Encrypted` when the file is passkey-encrypted. */
-    fun buildManualExportFileName(stamp: String, encrypted: Boolean): String =
-        "LX_Track_List_Backup_$stamp${if (encrypted) "_Encrypted" else ""}.json"
+    /** `LX_Track_List_Backup_<profile name>_<stamp>[_Encrypted].json`, for manual exports. */
+    fun buildManualExportFileName(profileName: String, stamp: String, encrypted: Boolean): String {
+        val safeName = AutoBackupRules.fileSafeProfileName(profileName)
+        val suffix = if (encrypted) "_Encrypted" else ""
+        return "LX_Track_List_Backup_${safeName}_$stamp$suffix.json"
+    }
+
+    /** Timestamp format used in manual backup file names (`yyyyMMdd_HHmmss`). */
+    fun manualExportStamp(timestampMillis: Long = System.currentTimeMillis()): String =
+        SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date(timestampMillis))
 
     @Volatile
     private var cachedCustomPath: String? = null
@@ -351,10 +358,9 @@ object StorageHelper {
         return folder
     }
 
-    fun exportToJsonFile(jsonContent: String, encrypted: Boolean = false): File {
+    fun exportToJsonFile(jsonContent: String, profileName: String, encrypted: Boolean = false): File {
         val outputDir = getOutputFolder()
-        val timestamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val targetFile = File(outputDir, buildManualExportFileName(timestamp, encrypted))
+        val targetFile = File(outputDir, buildManualExportFileName(profileName, manualExportStamp(), encrypted))
 
         FileOutputStream(targetFile).use { fos ->
             fos.write(jsonContent.toByteArray(Charsets.UTF_8))
