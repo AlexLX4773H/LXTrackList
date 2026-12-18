@@ -216,18 +216,11 @@ object SoftwareMetadataManager {
             providers = providers
         )
         if (searchRes.isFailure) return Result.failure(searchRes.exceptionOrNull()!!)
-        val topHit = searchRes.getOrNull()?.firstOrNull { hit ->
-            TitleMatch.isConfidentExactMatch(entry.title, hit.title, null, entry.alternateTitle) &&
-                MediaRepository.isSoftwareIdentityCompatible(
-                    entry,
-                    MediaEntry(
-                        title = hit.title,
-                        mediaType = MediaType.SOFTWARE,
-                        status = entry.status,
-                        creator = hit.developer
-                    )
-                )
-        } ?: return Result.success(null)
+        val hits = searchRes.getOrNull().orEmpty()
+        // A hit whose own title matches always wins over one that only matches through an alias.
+        val topHit = hits.firstOrNull { isSyncMatch(entry, it, useAliases = false) }
+            ?: hits.firstOrNull { isSyncMatch(entry, it, useAliases = true) }
+            ?: return Result.success(null)
 
         val initialWdId = topHit.wikidataId?.takeIf { it.isNotBlank() }
             ?: topHit.externalId.takeIf { ExternalSources.canonical(topHit.externalSource) == ExternalSources.WIKIDATA && it.isNotBlank() }
@@ -568,10 +561,29 @@ object SoftwareMetadataManager {
                 webUrl = "https://www.wikidata.org/wiki/${e.qid}",
                 wikidataId = e.qid,
                 flathubId = e.flathubId,
-                appStoreId = e.appStoreId
+                appStoreId = e.appStoreId,
+                aliases = e.aliases
             )
         }
         return Result.success(hits)
+    }
+
+    /**
+     * True when [hit] confidently names the same software as [entry] (by title, or by one of the
+     * hit's aliases when [useAliases]) and its developer does not contradict the entry's.
+     */
+    private fun isSyncMatch(entry: MediaEntry, hit: SoftwareSearchResult, useAliases: Boolean): Boolean {
+        val candidateAltTitles = if (useAliases) hit.aliases.joinToString("\n").takeIf { it.isNotBlank() } ?: return false else null
+        return TitleMatch.isConfidentExactMatch(entry.title, hit.title, candidateAltTitles, entry.alternateTitle) &&
+            MediaRepository.isSoftwareIdentityCompatible(
+                entry,
+                MediaEntry(
+                    title = hit.title,
+                    mediaType = MediaType.SOFTWARE,
+                    status = entry.status,
+                    creator = hit.developer
+                )
+            )
     }
 
     private suspend fun runProviderSafe(
@@ -634,7 +646,8 @@ object SoftwareMetadataManager {
             score = anchor.score ?: other.score,
             wikidataId = anchor.wikidataId ?: other.wikidataId,
             flathubId = anchor.flathubId ?: other.flathubId,
-            appStoreId = anchor.appStoreId ?: other.appStoreId
+            appStoreId = anchor.appStoreId ?: other.appStoreId,
+            aliases = (anchor.aliases + other.aliases).distinctBy { it.lowercase(Locale.ROOT) }
         )
     }
 

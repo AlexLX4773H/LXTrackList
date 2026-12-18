@@ -25,7 +25,9 @@ data class SoftwareSearchResult(
     val webUrl: String? = null,
     val wikidataId: String? = null,
     val flathubId: String? = null,
-    val appStoreId: String? = null
+    val appStoreId: String? = null,
+    /** Other names for the software (Wikidata aliases). Software Sync matches on these when no title matches. */
+    val aliases: List<String> = emptyList()
 ) {
     val releaseYear: String?
         get() = releaseDateMillis?.let { MediaEntry.extractYearFromMillis(it) }

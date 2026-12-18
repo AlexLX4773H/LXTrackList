@@ -238,6 +238,66 @@ class SoftwareMetadataProvidersTest {
     }
 
     @Test
+    fun syncMatchesHitByWikidataAlias() = runTest {
+        val vlc = sampleWikidataEntity(qid = "Q171477", label = "VLC media player", aliases = listOf("VLC"))
+        val fake = fakeSoftwareProviders(
+            wikidataSearch = { _, _ -> Result.success(listOf(vlc)) },
+            wikidataEntity = { qid -> Result.success(vlc.takeIf { qid == "Q171477" }) }
+        )
+        val entry = MediaEntry(title = "VLC", mediaType = MediaType.SOFTWARE, status = MediaStatus.WATCHING)
+        val res = SoftwareMetadataManager.resolveSoftwareMetadataForSyncInternal(entry = entry, providers = fake)
+        assertTrue(res.isSuccess)
+        assertEquals("Q171477", res.getOrNull()?.externalId)
+    }
+
+    @Test
+    fun syncPrefersExactTitleOverAliasMatch() = runTest {
+        // The alias hit is listed first by the provider; the exact-title hit must still win.
+        val aliasHit = sampleWikidataEntity(qid = "Q1", label = "Vortex Mod Manager Suite", aliases = listOf("Vortex"))
+        val exactHit = sampleWikidataEntity(qid = "Q2", label = "Vortex")
+        val entities = mapOf("Q1" to aliasHit, "Q2" to exactHit)
+        val fake = fakeSoftwareProviders(
+            wikidataSearch = { _, _ -> Result.success(listOf(aliasHit, exactHit)) },
+            wikidataEntity = { qid -> Result.success(entities[qid]) }
+        )
+        val entry = MediaEntry(title = "Vortex", mediaType = MediaType.SOFTWARE, status = MediaStatus.WATCHING)
+        val res = SoftwareMetadataManager.resolveSoftwareMetadataForSyncInternal(entry = entry, providers = fake)
+        assertEquals("Q2", res.getOrNull()?.externalId)
+    }
+
+    @Test
+    fun syncDoesNotMatchUnrelatedAlias() = runTest {
+        val other = sampleWikidataEntity(qid = "Q5", label = "VLC media player", aliases = listOf("VideoLAN Client"))
+        val fake = fakeSoftwareProviders(
+            wikidataSearch = { _, _ -> Result.success(listOf(other)) },
+            wikidataEntity = { Result.success(other) }
+        )
+        val entry = MediaEntry(title = "VLC", mediaType = MediaType.SOFTWARE, status = MediaStatus.WATCHING)
+        val res = SoftwareMetadataManager.resolveSoftwareMetadataForSyncInternal(entry = entry, providers = fake)
+        assertEquals(Result.success<SoftwareDetails?>(null), res)
+    }
+
+    @Test
+    fun mergedSearchHitKeepsAliases() {
+        val flathub = SoftwareSearchResult(
+            externalId = "org.videolan.VLC",
+            externalSource = ExternalSources.FLATHUB,
+            title = "VLC",
+            flathubId = "org.videolan.VLC"
+        )
+        val wikidata = SoftwareSearchResult(
+            externalId = "Q171477",
+            externalSource = ExternalSources.WIKIDATA,
+            title = "VLC media player",
+            wikidataId = "Q171477",
+            flathubId = "org.videolan.VLC",
+            aliases = listOf("VLC", "VideoLAN Client")
+        )
+        val merged = SoftwareMetadataManager.mergeSearchResults("vlc", listOf(listOf(flathub), listOf(wikidata)), 10)
+        assertEquals(listOf("VLC", "VideoLAN Client"), merged.single().aliases)
+    }
+
+    @Test
     fun searchLabelsAllIdsNotJustFifty() = runTest {
         val entities = (1..10).map { i ->
             sampleWikidataEntity(
@@ -271,12 +331,13 @@ class SoftwareMetadataProvidersTest {
         developerIds: List<String> = emptyList(),
         osIds: List<String> = emptyList(),
         platformIds: List<String> = emptyList(),
-        licenseIds: List<String> = emptyList()
+        licenseIds: List<String> = emptyList(),
+        aliases: List<String> = emptyList()
     ) = WikidataSoftwareEntity(
         qid = qid,
         label = label,
         description = description,
-        aliases = emptyList(),
+        aliases = aliases,
         enwikiTitle = enwikiTitle,
         developerIds = developerIds,
         publisherIds = emptyList(),
