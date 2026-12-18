@@ -48,6 +48,18 @@ class WikidataSoftwareParsingTest {
         assertFalse(WikidataApiClient.parseEntities(FIXTURE_GAME).single().isSoftware)
     }
 
+    @Test fun descriptionExclusionRule() {
+        assertFalse(WikidataApiClient.isVideoGameDescription("video game digital distribution service"))
+        assertFalse(WikidataApiClient.isVideoGameDescription("video game console emulator"))
+        assertFalse(WikidataApiClient.isVideoGameDescription("game engine developed by Unity Technologies"))
+        assertFalse(WikidataApiClient.isVideoGameDescription("free and open-source 3D computer graphics software"))
+        assertTrue(WikidataApiClient.isVideoGameDescription("2015 video game"))
+        assertTrue(WikidataApiClient.isVideoGameDescription("video game developed by Valve"))
+        assertTrue(WikidataApiClient.isVideoGameDescription("action role-playing video game series"))
+        assertFalse(WikidataApiClient.isVideoGameDescription("platform game for Nintendo Switch"))
+        assertFalse(WikidataApiClient.isVideoGameDescription(null))
+    }
+
     @Test fun timePrecision() {
         assertEquals(757468800000L, WikidataApiClient.parseWikidataTime("+1994-01-02T00:00:00Z", 11))
         assertEquals(1049155200000L, WikidataApiClient.parseWikidataTime("+2003-04-00T00:00:00Z", 10))

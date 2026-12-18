@@ -10,6 +10,7 @@ import okhttp3.Request
 import java.io.IOException
 import java.net.URLEncoder
 import java.util.Calendar
+import java.util.Locale
 import java.util.TimeZone
 import java.util.concurrent.TimeUnit
 
@@ -56,6 +57,16 @@ object WikidataApiClient {
         "Q506883"   // free and open-source software
     )
     private val WIKIDATA_TIME_REGEX = Regex("""^\+?(\d{4})-(\d{2})-(\d{2})T.*""")
+
+    // Matches descriptions where "video game" (or "video game series") is the head noun, not a modifier.
+    private val VIDEO_GAME_DESCRIPTION_REGEX = Regex(
+        "^(?:.*\\s)?video game(?: series)?(?:\\s+(?:developed|published|released|made|created|designed|by|for|from)\\b.*)?$"
+    )
+
+    internal fun isVideoGameDescription(description: String?): Boolean {
+        val clean = description?.trim()?.lowercase(Locale.ROOT)?.takeIf { it.isNotEmpty() } ?: return false
+        return VIDEO_GAME_DESCRIPTION_REGEX.matches(clean)
+    }
 
     private val httpClient = TmdbDnsHelper.newClientBuilder()
         .addInterceptor(HostRateLimitInterceptor())
@@ -177,8 +188,7 @@ object WikidataApiClient {
                 val releaseDateMillis = extractEarliestTimeMillis(claims, "P577")
                     ?: extractEarliestTimeMillis(claims, "P571")
 
-                val isExcluded = VIDEO_GAME_QID in instanceOfIds ||
-                    description?.contains("video game", ignoreCase = true) == true
+                val isExcluded = VIDEO_GAME_QID in instanceOfIds || isVideoGameDescription(description)
                 val hasSoftwareSignal = SOFTWARE_SIGNAL_PROPS.any { hasNonDeprecatedClaim(claims, it) }
                 val hasSoftwareClass = instanceOfIds.any { it in SOFTWARE_CLASS_QIDS }
                 val isSoftware = !isExcluded && (hasSoftwareSignal || hasSoftwareClass)
