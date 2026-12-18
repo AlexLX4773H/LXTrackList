@@ -752,7 +752,7 @@ The license sentence in the plan's sample (`GNU General Public License, version 
 1. Add Blender.
 2. Repeat with a result while the device is online but, if you can, after the details call has failed (airplane mode in the moment between the result list and Add). If that timing is impractical, mark this half BLOCKED and still check a normal add.
 
-**Expected:** A normal add shows `0/100 Hours`, unit `Hours`, developer filled, platforms as in SW-DAT-03, and the external id of the anchor (`Q173136` / `Wikidata` for Blender). Release date is kept. If details fail, the add still succeeds from the search hit, with the same hour defaults. The status is whichever one you picked in the add sheet, as for other categories (A.5). Hours used start at 0 and the target at 100 whatever the status.
+**Expected:** A normal add shows `0/100 Hours`, unit `Hours`, developer filled, platforms as in SW-DAT-03, and the external id of the anchor (`Q173136` / `Wikidata` for Blender). Release date is kept. If details fail, the add still succeeds from the search hit, with the same hour defaults. The status is whichever one you picked in the add sheet, as for other categories (A.5). The target is 100 whatever the status. Hours used start at 0, except when you add the app as **Completed**: then it starts at `100/100 Hours` with a full bar, and Stats "Hours Used" counts the 100 (review fix F-06).
 
 #### SW-SRC-12 — Exact title ranks first
 
@@ -766,6 +766,33 @@ The license sentence in the plan's sample (`GNU General Public License, version 
 2. Read the first result title.
 
 **Expected:** The first result is the exact normalized title `OBS Studio`, ahead of a longer Wikidata title such as `OBS Studio Tools`, even if the longer one has a Wikidata id. Ranking order is: exact normalized title, then has a Wikidata id, then has an icon, then Wikidata / Flathub / App Store.
+
+#### SW-SRC-13 — Game-related software is not mistaken for a video game
+
+**Priority:** P0 · **Plan:** A.4.2 "Is software" rule, as narrowed by review fix F-02 (`docs/software_review_fixes_tracker.md`)
+
+**Preconditions:** Network on.
+
+**Steps:**
+
+1. Search `steam`.
+2. Search `dolphin emulator`.
+3. Search `Celeste`.
+
+**Expected:** Steam (the Valve client) and the Dolphin emulator appear as software results. Their Wikidata descriptions mention "video game" ("video game digital distribution service", "video game console emulator") but aren't about a video game, so they're kept. The game Celeste is still not a software result: items whose description is about a video game ("2018 video game", "video game developed by …") or that are instances of Q7889 stay excluded.
+
+#### SW-SRC-14 — Flathub results appear in live search
+
+**Priority:** P0 · **Plan:** A.4 provider matrix; review fix F-07
+
+**Preconditions:** Network on.
+
+**Steps:**
+
+1. Search `blender` and open the preview of the Blender result. Note its sources.
+2. Search for a Linux desktop app that has a Flathub page but no Wikidata item and no App Store listing; pick one on flathub.org before the test and record its name in Notes.
+
+**Expected:** Blender's merged result carries the Flathub source: the Open buttons include `Open Flathub` with `https://flathub.org/apps/org.blender.Blender`. The Linux-only app appears as its own result with source Flathub, its Flathub icon, and a category such as `Graphics` or `3D Graphics` (capitalised, with spaces). Before F-07, live Flathub results were all dropped, so this case would have failed.
 
 ### 3.5 Add/Edit and Sync from External DB
 
@@ -848,13 +875,15 @@ The license sentence in the plan's sample (`GNU General Public License, version 
 1. Refresh Blender. Read the message.
 2. Refresh Blender again without changing anything upstream. Read the message.
 3. Refresh the nonsense title. Read the message.
-4. Search the screen, including a failed refresh, for `Software refresh is not available yet`.
+4. Turn on airplane mode and refresh Blender. Read the message, then turn the network back on.
+5. Search the screen, including a failed refresh, for `Software refresh is not available yet`.
 
 **Expected:**
 
 - After a real change: `Metadata refreshed from Wikidata / Flathub / App Store (Blender)` (the plan passes `"<source> (<title>)"` into the existing success helper, which prefixes `Metadata refreshed from`).
 - When nothing changed: `Already up to date: no changes from Wikidata / Flathub / App Store (Blender)`.
 - No match: `No matching software found for "Zzqq No Such App 9f3"`.
+- Offline (step 4): the message starts with `Failed to refresh from Wikidata / Flathub / App Store: ` and is followed by the connection error. It is **not** `No matching software found…`. Blender's description and icon are unchanged (review fixes F-10 and F-04).
 - `Software refresh is not available yet` does not appear. That string is an interim from Task 3 and Task 14 says it is gone before validation.
 
 #### SW-DTL-02 — Open menu order
@@ -1393,7 +1422,7 @@ A Dropped or Completed entry contributes 0 remaining time. A Using entry at 35 o
 3. If the notification offers `Cancel Sync`, use it.
 4. Turn the network back on and read every entry that was in the job. Run the job again.
 
-**Expected:** Hours, status, score, comments, and titles are unchanged on every entry. Entries the job had already updated keep the metadata it wrote and still keep those user fields. The job stops or reports failure; it does not clear the library. A later run with the network on fills what is still missing. The plan does not specify a unique airplane-mode toast.
+**Expected:** Hours, status, score, comments, and titles are unchanged on every entry. Entries the job had already updated keep the metadata it wrote and still keep those user fields. The job stops or reports failure; it does not clear the library. Entries that failed offline keep their previous description and icon. They are **not** overwritten with a one-line search summary and **not** marked as synced (review fix F-04). A later run with the network on fills what is still missing. The plan does not specify a unique airplane-mode toast.
 
 #### SW-EDG-07 — Switching profiles
 
@@ -1557,6 +1586,8 @@ Leave Result, Tester, Date, and Notes blank until you run the case.
 | SW-SRC-10 | P1 | | | | |
 | SW-SRC-11 | P0 | | | | |
 | SW-SRC-12 | P1 | | | | |
+| SW-SRC-13 | P0 | | | | |
+| SW-SRC-14 | P0 | | | | |
 | SW-EDT-01 | P0 | | | | |
 | SW-EDT-02 | P0 | | | | |
 | SW-EDT-03 | P0 | | | | |
@@ -1604,7 +1635,7 @@ Leave Result, Tester, Date, and Notes blank until you run the case.
 | SW-EDG-06 | P1 | | | | |
 | SW-EDG-07 | P1 | | | | |
 
-88 cases: 8 category, 16 hours, 6 data, 12 search, 5 Add/Edit, 4 Detail, 8 sync, 12 import and switching, 6 card and stats, 4 isolation, 7 edge.
+90 cases: 8 category, 16 hours, 6 data, 14 search, 5 Add/Edit, 4 Detail, 8 sync, 12 import and switching, 6 card and stats, 4 isolation, 7 edge.
 
 ## 6. Open decisions to confirm with the owner
 

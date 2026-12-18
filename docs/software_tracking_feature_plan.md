@@ -16,7 +16,8 @@
 | **Planned by** | Claude Opus 5.5 (xhigh), 2026-12-17 |
 | **Target implementer** | Antigravity, Gemini 4 Hydrogen, thought level **xhigh** |
 | **Sanity check** | Grok 4.7: `docs/software_tracking_plan_review.md`. All 12 findings (R-01 to R-12) and the wording changes are applied in this revision. One correction to R-04: `Q218616` is "proprietary software"; the Wikidata item for mobile app is `Q620615`. |
-| **Validation (run after implementation)** | Grok 4.7: `docs/software_tracking_validation.md` has 88 manual cases and the unit-test checklist. Grok raised 13 ambiguities while writing it; they are resolved in this revision (validation doc, section 7). |
+| **Post-implementation fixes** | A code review after Tasks 1–14 led to 12 fixes, tracked in `docs/software_review_fixes_tracker.md`. Where that tracker and this plan disagree, the tracker wins. Notably, F-02 narrows the A.4.2 description rule to descriptions that are *about* a video game, and F-06 starts Software added as Completed (from Search or CSV without hours) at the hours target. |
+| **Validation (run after implementation)** | Grok 4.7: `docs/software_tracking_validation.md` has 90 manual cases (2 added after the review fixes) and the unit-test checklist. Grok raised 13 ambiguities while writing it; they are resolved in this revision (validation doc, section 7). |
 
 ## Global Constraints
 

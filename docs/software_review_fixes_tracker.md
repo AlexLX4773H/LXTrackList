@@ -23,7 +23,7 @@ Status values: `TODO` → `IN PROGRESS` → `DONE`, or `BLOCKED` (explain why in
 | 2 | F-SEAM | prerequisite | Injectable providers for `SoftwareMetadataManager` | DONE | cf53ac2 | Needed by F-04, F-03, F-14, F-09. Tests: `seamDefaultsReturnEmptySearch` |
 | 3 | F-04 | important | Failed detail fetches saved as success | DONE | f204b6f | Tests: `allDetailFetchesFailingIsAFailureEvenWithAHit`, `strictPartialFailureIsAFailure`, `syncResolveDoesNotFallBackToHitOnFailure`, `notFoundIsNotAnError` |
 | 4 | F-03 | important | Sync links a same-name app from a different developer | DONE | 31f5f5f | Tests: `syncSkipsSameTitleHitFromDifferentDeveloper`, `syncWithNoCompatibleHitIsNoMatch`, `blankCreatorStillMatchesTopHit` |
-| 5 | F-14 | nit | ID lookup ignores `foreignDatabaseId` | BLOCKED | — | `MediaEntry.foreignDatabaseId`/`foreignDatabaseSource` are read-only aliases for `externalId`/`externalSource` (not constructor params or columns), so `externalId=null` with non-null `foreignDatabaseId` cannot compile or exist, and ID lookup already uses `externalId`/`externalSource` |
+| 5 | F-14 | nit | ID lookup ignores `foreignDatabaseId` | SKIPPED | — | **Closed by the orchestrator: not a bug.** Gemini correctly found that `MediaEntry.foreignDatabaseId` / `foreignDatabaseSource` are getters that alias `externalId` / `externalSource` (`MediaEntry.kt:551-555`), so the lookup already uses them. The review finding was a false positive. |
 | 6 | F-09 | nit | `.take(50)` drops labels for lower-ranked hits | DONE | 887bdac | Tests: `searchLabelsAllIdsNotJustFifty` |
 | 7 | F-01 | important | Broken icon makes Fetch Missing a forced overwrite | DONE | a30ef3c | Tests: `brokenCoverReplacesOnlyTheCover` |
 | 8 | F-05 | important | App Store throttle is per search, not per request | DONE | a72c5fd | Tests: `MinSpacingGateTest` (`backToBackCallsAtZeroSleepZeroThreeThousandAndThreeThousand`, `callAfterFiveThousandMsDoesNotSleep`, `callAfterOneThousandMsSleepsTwoThousandMs`) |
@@ -337,14 +337,30 @@ Without `Retry-After`, Wikidata and Wikipedia get the same fallback as Jikan (2 
 
 *(Claude fills this in after Gemini reports.)*
 
+Reviewed on 2026-12-18 by reading every diff in `f348569..20c5670` and re-running the suite independently: `:app:testDebugUnitTest --rerun` gave 893 tests, 0 failures, 2 skipped (the same 2 as the baseline), and `:app:assembleDebug` succeeded. Scope check: 22 files changed; none of the off-limits files (the plan, review or validation docs, `temp_device.db*`, Gradle files) were touched; the database is still version 25.
+
 | ID | Verdict | Notes |
 |---|---|---|
+| F-07 | Accepted | Per-hit `try/catch`. `stringList` / `arrayOrNull` / `objectOrNull` never throw. Categories are `categories` + `main_categories` + `sub_categories`, with duplicates removed case-insensitively. `humanizeCategory` capitalises. The test uses the real live hit shape. |
+| F-SEAM | Accepted | `SoftwareProviders` mirrors the client signatures exactly and `Live` is wired to the real clients. Public API is unchanged. Making the internal helpers `internal` for the tests is fine. |
+| F-04 | Accepted | The all-failed check now runs before the hit fallback. `strict = true` is used for sync and Detail refresh, `strict = false` for Search add and the database link. Sync no longer falls back to `hitToDetails` on failure. Known limit: in strict mode a failed Wikipedia fetch fails the whole entry; that is intended, so it gets retried. |
+| F-03 | Accepted | Picks the first hit that both matches the title and passes `isSoftwareIdentityCompatible`, in rank order. |
+| F-14 | Closed (not a bug) | See the status board. |
+| F-09 | Accepted | `.take(50)` removed; `fetchLabels` chunks. |
+| F-01 | Accepted | `isCoverBroken` now goes only to `MergePolicy.isCoverBroken`. `effectiveForce` is gone from the single-entry path. |
+| F-05 | Accepted | `beforeRequest` is invoked before each HTTP request (twice in `search`, once in `lookup`). One `MinSpacingGate` is shared across a `syncLibrary` run. `lastStartedAtMs: Long?` is a sensible improvement. The `HostRateLimiter` iTunes interval is untouched. |
+| F-08 | Accepted (by review) | The running check, state reset and `syncJob` launch are all inside `synchronized(this)`, matching `GameSyncManager`. |
+| F-02 | Accepted | The regex is a named constant behind `isVideoGameDescription`. The P31 Q7889 rule is kept. The test covers all 8 cases in the table. |
+| F-06 | Accepted | `toMediaEntry` fills to the target for Completed. CSV fills only when both `hoursused` and `progress` are blank. The JSON restore is unchanged. |
+| F-10 | Accepted | `softwareRefreshFailureMessage` separates a failure, no match and success. `attemptFallbackResolution` is not called for Software. |
+| F-11 | Accepted (by review) | One `IN` query for the Software rows and `withTransaction` when a database is present. The direct path when `database == null` matches `reorderUsers` and `importEntries`. |
+| F-13 | Accepted | All three comments now name the four hosts and the 2 s doubling fallback. |
 
-## Orchestrator follow-ups (not for Gemini)
+## Orchestrator follow-ups (not for Gemini): done 2026-12-18
 
 - `docs/software_tracking_validation.md`:
-  - add a Steam / emulator search check next to SW-SRC-02 (F-02);
-  - add a Flathub-only app search check, e.g. a Linux-only app (F-07);
-  - add a "Search add as Completed → 100/100 Hours" check (F-06);
-  - add an offline Detail-refresh message check (F-10).
-- `docs/software_tracking_feature_plan.md`, A.4.2: note that F-02 superseded the description rule.
+  - ✅ added **SW-SRC-13**, Steam / Dolphin kept and Celeste excluded (F-02);
+  - ✅ added **SW-SRC-14**, Flathub results in live search (F-07);
+  - ✅ extended **SW-SRC-11**, adding as Completed gives `100/100 Hours` (F-06);
+  - ✅ extended **SW-DTL-01** step 4, the offline refresh message (F-10), and **SW-EDG-06**, no thin data saved offline (F-04).
+- ✅ `docs/software_tracking_feature_plan.md`: the header now points to this tracker and notes the F-02 and F-06 changes.
