@@ -52,6 +52,7 @@ data class CategoryStatSummary(
     val tracksListenedCount: Int = 0,
     val hoursPlayed: Double = 0.0,
     val listeningHours: Double = 0.0,
+    val hoursUsed: Double = 0.0,
     val favoritesCount: Int
 ) {
     fun getStatusLabel(status: MediaStatus): String {
@@ -90,6 +91,15 @@ fun belongsToBuiltInCategoryBucket(
     val customName = entry.customCategory?.trim()?.takeIf { it.isNotEmpty() } ?: return true
     return customName.lowercase() !in activeCustomNamesLower
 }
+
+internal fun computeSoftwareHoursUsed(entries: List<MediaEntry>): Double =
+    entries.filter { it.mediaType == MediaType.SOFTWARE }
+        .sumOf { it.calculateSpentTimeMinutes() } / 60.0
+
+internal fun summaryFor(
+    mediaType: MediaType,
+    entries: List<MediaEntry> = emptyList()
+): CategoryStatSummary = calculateCategoryStatSummary(entries, mediaType.name, emptyList())
 
 fun calculateBuiltInCategoryCounts(
     entries: List<MediaEntry>,
@@ -172,6 +182,7 @@ fun calculateCategoryStatSummary(
     val listeningHours = filteredEntries
         .filter { it.mediaType == MediaType.MUSIC }
         .sumOf { it.calculateSpentTimeMinutes() } / 60.0
+    val hoursUsed = computeSoftwareHoursUsed(filteredEntries)
     val favs = filteredEntries.count { it.isFavorite }
 
     val customNameLookup = explicitCustomName ?: if (standardType == null && !isAll) categoryKey else null
@@ -278,6 +289,7 @@ fun calculateCategoryStatSummary(
         tracksListenedCount = tracksListened,
         hoursPlayed = hoursPlayed,
         listeningHours = listeningHours,
+        hoursUsed = hoursUsed,
         favoritesCount = favs
     )
 }

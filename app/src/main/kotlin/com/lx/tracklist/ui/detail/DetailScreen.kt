@@ -581,7 +581,7 @@ fun DetailScreen(
                                 .then(coverClickModifier),
                             contentAlignment = Alignment.Center
                         ) {
-                            DetailCoverArt(coverUri = currentEntry.coverImageUri, title = currentEntry.title)
+                            DetailCoverArt(coverUri = currentEntry.coverImageUri, title = currentEntry.title, mediaType = currentEntry.mediaType)
                             if (currentEntry.mediaType == MediaType.GAME) {
                                 DetailGameCoverEditBadge(
                                     modifier = Modifier
@@ -620,7 +620,7 @@ fun DetailScreen(
                             .then(coverClickModifier),
                         contentAlignment = Alignment.Center
                     ) {
-                        DetailCoverArt(coverUri = currentEntry.coverImageUri, title = currentEntry.title)
+                        DetailCoverArt(coverUri = currentEntry.coverImageUri, title = currentEntry.title, mediaType = currentEntry.mediaType)
 
                         Box(
                             modifier = Modifier
@@ -4469,7 +4469,11 @@ private fun relationshipColor(relationship: String): Color = when {
  * A source's placeholder image ([PlaceholderCovers]) counts as no cover.
  */
 @Composable
-private fun DetailCoverArt(coverUri: String?, title: String) {
+private fun DetailCoverArt(
+    coverUri: String?,
+    title: String,
+    mediaType: MediaType = MediaType.ANIME
+) {
     @Composable
     fun Fallback() {
         androidx.compose.foundation.Image(
@@ -4483,8 +4487,12 @@ private fun DetailCoverArt(coverUri: String?, title: String) {
         SubcomposeAsyncImage(
             model = coverUri,
             contentDescription = title,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
+            modifier = if (mediaType == MediaType.SOFTWARE) {
+                Modifier.fillMaxSize().padding(12.dp)
+            } else {
+                Modifier.fillMaxSize()
+            },
+            contentScale = com.lx.tracklist.ui.components.softwareCoverContentScale(mediaType),
             success = { SubcomposeAsyncImageContent() },
             loading = { Fallback() },
             error = { Fallback() }

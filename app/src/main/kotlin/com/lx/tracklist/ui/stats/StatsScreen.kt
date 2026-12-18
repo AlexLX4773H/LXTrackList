@@ -842,6 +842,7 @@ fun MalCategoryStatsCard(
                     MalMetricRow(label = "Total Entries", value = summary.totalEntries.formatCommas())
                     val rewatchStatLabel = when {
                         summary.categoryKey.equals("ALL", ignoreCase = true) -> "Repeated"
+                        summary.isSoftware -> MediaType.SOFTWARE.repeatedLabel()
                         summary.isMusic -> MediaType.MUSIC.repeatedLabel()
                         summary.isGame -> MediaType.GAME.repeatedLabel()
                         summary.isVideo -> MediaType.ANIME.repeatedLabel()
@@ -1704,7 +1705,7 @@ internal fun resolveMalPrimaryCountMetric(summary: CategoryStatSummary): Pair<St
     val completedWithRepeats = (summary.statusCounts[MediaStatus.COMPLETED] ?: 0) + summary.rewatchedCount
     return when {
         summary.isMusic -> "Tracks Listened" to completedWithRepeats
-        summary.isGame -> null
+        summary.isGame || summary.isSoftware -> null
         summary.isMovie -> "Movies Watched" to completedWithRepeats
         summary.isVideo -> "Episodes" to summary.episodesCount
         else -> "Chapters" to summary.chaptersCount
@@ -1734,6 +1735,7 @@ internal fun categoryAccentColor(
         "BOOK" -> Color(0xFFE84393)
         "GAME" -> Color(0xFF10B981)
         "MUSIC" -> Color(0xFFEC4899)
+        "SOFTWARE" -> Color(0xFF38BDF8)
         else -> LXPrimaryGreen
     }
 }
@@ -1778,9 +1780,17 @@ internal fun resolveMalUnitRows(summary: CategoryStatSummary): List<MalUnitRow> 
             if (summary.tracksListenedCount > 0) add(MalUnitRow("Tracks Listened", summary.tracksListenedCount.formatCommas()))
             if (summary.hoursPlayed > 0.0) add(MalUnitRow("Hours Played", DurationFormatter.formatHours(summary.hoursPlayed), isHighlight = true))
             if (summary.listeningHours > 0.0) add(MalUnitRow("Listening Time", DurationFormatter.formatHours(summary.listeningHours), isHighlight = true))
+            if (summary.hoursUsed > 0.0) add(MalUnitRow("Hours Used", DurationFormatter.formatHours(summary.hoursUsed), isHighlight = true))
         }
     }
     return when {
+        summary.isSoftware -> buildList {
+            val hours = summary.hoursUsed.takeIf { it > 0.0 } ?: (summary.daysSpent * 24.0)
+            if (hours > 0.0) {
+                add(MalUnitRow("Hours Used", DurationFormatter.formatHours(hours), isHighlight = true))
+            }
+            add(MalUnitRow("Completed", (summary.statusCounts[MediaStatus.COMPLETED] ?: 0).formatCommas()))
+        }
         summary.isMusic -> buildList {
             val hours = summary.listeningHours.takeIf { it > 0.0 } ?: (summary.daysSpent * 24.0)
             if (hours > 0.0) {
