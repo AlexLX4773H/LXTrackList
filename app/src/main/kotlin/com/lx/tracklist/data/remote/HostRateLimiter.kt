@@ -66,6 +66,7 @@ object HostRateLimiter {
     const val MIN_MAL_PAGE_INTERVAL_MS = 1000L
     const val MIN_STEAMGRID_INTERVAL_MS = 250L
     const val MIN_WIKIMEDIA_INTERVAL_MS = 350L
+    const val MIN_FLATHUB_INTERVAL_MS = 300L
 
     private val HOST_INTERVALS_MS: Map<String, Long> = mapOf(
         "api.jikan.moe" to MIN_JIKAN_INTERVAL_MS,
@@ -84,7 +85,8 @@ object HostRateLimiter {
         "myanimelist.net" to MIN_MAL_PAGE_INTERVAL_MS,
         "www.steamgriddb.com" to MIN_STEAMGRID_INTERVAL_MS,
         WIKIDATA_HOST to MIN_WIKIMEDIA_INTERVAL_MS,
-        WIKIPEDIA_HOST to MIN_WIKIMEDIA_INTERVAL_MS
+        WIKIPEDIA_HOST to MIN_WIKIMEDIA_INTERVAL_MS,
+        "flathub.org" to MIN_FLATHUB_INTERVAL_MS
     )
 
     private class HostSlot {

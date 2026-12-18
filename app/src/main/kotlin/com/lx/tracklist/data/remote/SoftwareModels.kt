@@ -221,3 +221,44 @@ fun wikipediaArticleUrl(enwikiTitle: String): String {
         .replace("%5F", "_")
     return "https://en.wikipedia.org/wiki/$encoded"
 }
+
+fun FlathubApp.toSearchResult(): SoftwareSearchResult {
+    val seenTags = HashSet<String>()
+    val mergedTags = (categories + if (isFreeLicense) listOf("Open Source") else emptyList())
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && seenTags.add(it.lowercase(Locale.ROOT)) }
+    return SoftwareSearchResult(
+        externalId = appId,
+        externalSource = ExternalSources.FLATHUB,
+        title = name,
+        developer = developerName,
+        summary = summary,
+        iconUrl = iconUrl,
+        releaseDateMillis = null,
+        platforms = listOf("Linux"),
+        tags = mergedTags,
+        license = license,
+        score = null,
+        webUrl = "https://flathub.org/apps/$appId",
+        flathubId = appId
+    )
+}
+
+fun AppStoreApp.toSearchResult(): SoftwareSearchResult {
+    val scaledScore = if (rating != null && ratingCount >= 5) rating * 2f else null
+    return SoftwareSearchResult(
+        externalId = trackId,
+        externalSource = ExternalSources.APP_STORE,
+        title = name,
+        developer = developer,
+        summary = description?.take(1200),
+        iconUrl = artworkUrl,
+        releaseDateMillis = releaseDateMillis,
+        platforms = platforms,
+        tags = genres,
+        license = null,
+        score = scaledScore,
+        webUrl = viewUrl?.takeIf { it.isNotBlank() } ?: "https://apps.apple.com/app/id$trackId",
+        appStoreId = trackId
+    )
+}
