@@ -311,7 +311,7 @@ class TmdbIntegrationTest {
         assertEquals("External Sync Jobs", com.lx.tracklist.ui.settings.SettingsSubMenu.SYNC_JOBS.title)
 
         val categories = com.lx.tracklist.ui.search.SearchCategory.entries
-        assertEquals(9, categories.size)
+        assertEquals(10, categories.size)
         // Updated per SRC-07 to match the actual queried external services
         assertEquals("MAL / AniList", com.lx.tracklist.ui.search.SearchCategory.ANIME.sourceName)
         assertEquals("MAL / MangaDex / AniList", com.lx.tracklist.ui.search.SearchCategory.MANGA.sourceName)
@@ -322,6 +322,7 @@ class TmdbIntegrationTest {
         assertEquals("AniList / MAL", com.lx.tracklist.ui.search.SearchCategory.LIGHT_NOVELS.sourceName)
         assertEquals("IGDB / RAWG", com.lx.tracklist.ui.search.SearchCategory.GAMES.sourceName)
         assertEquals("Apple Music / MusicBrainz", com.lx.tracklist.ui.search.SearchCategory.MUSIC.sourceName)
+        assertEquals("Wikidata / Flathub / App Store", com.lx.tracklist.ui.search.SearchCategory.SOFTWARE.sourceName)
     }
 
     @Test

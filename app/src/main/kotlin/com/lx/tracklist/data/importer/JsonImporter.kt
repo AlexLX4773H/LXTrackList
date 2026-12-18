@@ -155,7 +155,11 @@ data class MediaEntryImportDto(
 
         val rawTrackingUnit = trackingUnit?.trim()?.takeIf { it.isNotEmpty() }
             ?.let { TrackingUnit.fromString(it) }
-            ?: if (resolvedType == MediaType.GAME) TrackingUnit.PERCENTAGE else TrackingUnit.CHAPTERS
+            ?: when (resolvedType) {
+                MediaType.GAME -> TrackingUnit.PERCENTAGE
+                MediaType.SOFTWARE -> TrackingUnit.CUSTOM
+                else -> TrackingUnit.CHAPTERS
+            }
         val resolvedTrackingUnit = TrackingUnit.sanitizeForMediaType(rawTrackingUnit, resolvedType)
 
         val cleanExternalId = externalId?.trim()?.takeIf { it.isNotEmpty() }
@@ -231,7 +235,9 @@ data class MediaEntryImportDto(
             creator = creator?.trim()?.takeIf { it.isNotEmpty() },
             musicAlbumId = musicAlbumId?.trim()?.takeIf { it.isNotEmpty() },
             lastMetadataSyncAt = lastMetadataSyncAt
-        )
+        ).let { entry ->
+            if (entry.mediaType == MediaType.SOFTWARE) entry.normalizeSoftwareHours() else entry
+        }
     }
 }
 

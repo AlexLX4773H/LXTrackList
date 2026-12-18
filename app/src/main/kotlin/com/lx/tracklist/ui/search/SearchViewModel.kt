@@ -22,6 +22,10 @@ import com.lx.tracklist.data.remote.buildGameDescriptionWithMetadata
 import com.lx.tracklist.data.remote.JikanApiClient
 import com.lx.tracklist.data.remote.JikanMediaDetails
 import com.lx.tracklist.data.remote.MangaDexApiClient
+import com.lx.tracklist.data.remote.SoftwareDiscoveryRequest
+import com.lx.tracklist.data.remote.SoftwareMetadataManager
+import com.lx.tracklist.data.remote.SoftwareSearchResult
+import com.lx.tracklist.data.remote.matchesDiscoveryFilters
 import com.lx.tracklist.data.remote.TmdbApiClient
 import com.lx.tracklist.data.remote.TmdbSearchResult
 import com.lx.tracklist.data.repository.MediaRepository
@@ -52,7 +56,8 @@ enum class SearchCategory(val displayName: String, val sourceName: String) {
     BOOKS("Books", "Google Books / Open Library"),
     LIGHT_NOVELS("Light Novels", "AniList / MAL"),
     GAMES("Games", "IGDB / RAWG"),
-    MUSIC("Music", "Apple Music / MusicBrainz");
+    MUSIC("Music", "Apple Music / MusicBrainz"),
+    SOFTWARE("Software", "Wikidata / Flathub / App Store");
 
     fun toMediaType(): MediaType = when (this) {
         ANIME -> MediaType.ANIME
@@ -63,6 +68,7 @@ enum class SearchCategory(val displayName: String, val sourceName: String) {
         BOOKS, LIGHT_NOVELS -> MediaType.BOOK
         GAMES -> MediaType.GAME
         MUSIC -> MediaType.MUSIC
+        SOFTWARE -> MediaType.SOFTWARE
     }
 }
 
@@ -106,6 +112,13 @@ internal fun formatSearchCardSubtitle(item: SearchResultItem): String? {
         }
         MediaType.MOVIE -> item.durationMinutes?.takeIf { it > 0 }?.let { DurationFormatter.formatRuntime(it) }
         MediaType.GAME -> item.durationMinutes?.takeIf { it > 0 }?.let { "Avg 100%: ${DurationFormatter.formatRuntime(it)}" }
+        MediaType.SOFTWARE -> item.gamePlatforms
+            .filter { it.isNotBlank() }
+            .takeIf { it.isNotEmpty() }
+            ?.let { plats ->
+                val head = plats.take(3).joinToString(" • ")
+                if (plats.size > 3) "$head +${plats.size - 3}" else head
+            }
     }
     if (!primaryUnits.isNullOrBlank()) {
         parts.add(primaryUnits)
@@ -169,6 +182,11 @@ internal fun formatSearchPreviewUnits(
         val album = item.albumName?.takeIf { it.isNotBlank() }
         listOfNotNull(album, dur).joinToString(" • ").takeIf { it.isNotBlank() }
     }
+    MediaType.SOFTWARE -> {
+        val platParts = item.gamePlatforms.filter { it.isNotBlank() }
+        val licensePart = item.rawSoftwareResult?.license?.takeIf { it.isNotBlank() }
+        (platParts + listOfNotNull(licensePart)).joinToString(" • ").takeIf { it.isNotBlank() }
+    }
 }
 
 internal fun formatSearchPlaceholder(category: SearchCategory): String = when (category) {
@@ -181,6 +199,7 @@ internal fun formatSearchPlaceholder(category: SearchCategory): String = when (c
     SearchCategory.LIGHT_NOVELS -> "Search light novels on AniList / MAL..."
     SearchCategory.GAMES -> "Search games on IGDB / RAWG..."
     SearchCategory.MUSIC -> "Search songs, albums, or artists (Apple Music / MusicBrainz)..."
+    SearchCategory.SOFTWARE -> "Search software and apps (Wikidata / Flathub / App Store)..."
 }
 
 internal fun formatSearchAttribution(
@@ -204,6 +223,7 @@ internal fun formatSearchAttribution(
         SearchCategory.MUSIC -> "Results from Apple Music & MusicBrainz"
         SearchCategory.BOOKS -> "Results from Google Books / Open Library"
         SearchCategory.LIGHT_NOVELS -> "Results from AniList (Jikan/MAL fallback)"
+        SearchCategory.SOFTWARE -> "Results from Wikidata, Flathub & the App Store"
         else -> "Results fetched from ${category.sourceName}"
     }
 }
@@ -241,6 +261,7 @@ data class SearchResultItem(
     val rawTmdbResult: TmdbSearchResult? = null,
     val rawGameResult: GameSearchResult? = null,
     val rawMusicResult: MusicSearchResult? = null,
+    val rawSoftwareResult: SoftwareSearchResult? = null,
     val gamePlatforms: List<String> = emptyList(),
     val gameGenres: List<String> = emptyList(),
     val gameDevelopers: List<String> = emptyList(),
@@ -282,6 +303,7 @@ data class SearchResultItem(
 
     val webUrl: String?
         get() {
+            if (rawSoftwareResult?.webUrl != null) return rawSoftwareResult.webUrl
             if (rawMusicResult?.webUrl != null) return rawMusicResult.webUrl
             if (rawGameResult?.webUrl != null) return rawGameResult.webUrl
             if (rawJikanDetails?.webUrl != null) return rawJikanDetails.webUrl
@@ -329,9 +351,16 @@ data class SearchResultItem(
                     val cleanKey = externalId.removePrefix("/works/").removePrefix("/").trim()
                     "https://openlibrary.org/works/$cleanKey"
                 }
+                ExternalSources.WIKIDATA -> "https://www.wikidata.org/wiki/$externalId"
+                ExternalSources.FLATHUB -> "https://flathub.org/apps/$externalId"
+                ExternalSources.APP_STORE -> "https://apps.apple.com/app/id$externalId"
                 else -> {
-                    val type = if (isMangaType) "manga" else "anime"
-                    "https://myanimelist.net/$type/$externalId"
+                    if (mediaType == MediaType.SOFTWARE) {
+                        null
+                    } else {
+                        val type = if (isMangaType) "manga" else "anime"
+                        "https://myanimelist.net/$type/$externalId"
+                    }
                 }
             }
         }
@@ -348,7 +377,10 @@ data class SearchResultItem(
             ExternalSources.OPEN_LIBRARY -> "Open Library"
             ExternalSources.MUSICBRAINZ -> "Open MusicBrainz"
             ExternalSources.APPLE_MUSIC -> "Open Apple Music"
-            else -> "Open MAL"
+            ExternalSources.WIKIDATA -> "Open Wikidata"
+            ExternalSources.FLATHUB -> "Open Flathub"
+            ExternalSources.APP_STORE -> "Open App Store"
+            else -> if (mediaType == MediaType.SOFTWARE) "Open" else "Open MAL"
         }
 }
 
@@ -562,6 +594,70 @@ internal fun filterAndSortGameSearchResults(
     }
 }
 
+/** Maps the Software Discover filter to a data-layer browse request; years only count in By Year mode. */
+internal fun DiscoveryFilter.Software.toDiscoveryRequest(page: Int): SoftwareDiscoveryRequest {
+    val byYear = mode == ContentDiscoveryMode.BY_YEAR
+    val (minYr, maxYr) = if (byYear) resolveYearBounds(startYear, endYear, year) else null to null
+    return SoftwareDiscoveryRequest(
+        byYear = byYear,
+        startYear = minYr,
+        endYear = maxYr,
+        includedTags = includedTags,
+        excludedTags = excludedTags,
+        includedPlatforms = includedPlatforms,
+        excludedPlatforms = excludedPlatforms,
+        page = page
+    )
+}
+
+/**
+ * Applies the Software Discover filter to text-search hits: platforms, genres and tags, the year range in
+ * By Year mode, then the sort. Most Popular keeps exact title matches for [query] first.
+ */
+internal fun filterAndSortSoftwareSearchResults(
+    results: List<SoftwareSearchResult>,
+    filter: DiscoveryFilter.Software,
+    query: String
+): List<SoftwareSearchResult> {
+    val (minYr, maxYr) = if (filter.mode == ContentDiscoveryMode.BY_YEAR) {
+        resolveYearBounds(filter.startYear, filter.endYear, filter.year)
+    } else {
+        null to null
+    }
+    val filtered = results.filter { hit ->
+        matchesYearBounds(hit.releaseYear, minYr, maxYr) &&
+            hit.matchesDiscoveryFilters(
+                includedTags = filter.includedTags,
+                excludedTags = filter.excludedTags,
+                includedPlatforms = filter.includedPlatforms,
+                excludedPlatforms = filter.excludedPlatforms
+            )
+    }
+    return when (filter.sortOrder) {
+        SoftwareSortOrder.POPULARITY -> {
+            val normQuery = SoftwareMetadataManager.normalizeTitle(query)
+            filtered.sortedWith(
+                compareByDescending<SoftwareSearchResult> { normQuery.isNotEmpty() && SoftwareMetadataManager.normalizeTitle(it.title) == normQuery }
+                    .thenByDescending { it.popularity ?: -1.0 }
+            )
+        }
+        SoftwareSortOrder.RELEASE_DATE, SoftwareSortOrder.TITLE -> sortSoftwareBrowseResults(filtered, filter.sortOrder)
+    }
+}
+
+/**
+ * Sorts browsed Software (already filtered by the data layer). Most Popular keeps the browse rank,
+ * which comes from Wikidata/Wikipedia page views.
+ */
+internal fun sortSoftwareBrowseResults(
+    hits: List<SoftwareSearchResult>,
+    sortOrder: SoftwareSortOrder
+): List<SoftwareSearchResult> = when (sortOrder) {
+    SoftwareSortOrder.POPULARITY -> hits
+    SoftwareSortOrder.RELEASE_DATE -> hits.sortedByDescending { it.releaseDateMillis ?: Long.MIN_VALUE }
+    SoftwareSortOrder.TITLE -> hits.sortedBy { it.title.lowercase(Locale.ROOT) }
+}
+
 internal fun sortFilteredSearchResultItems(
     items: List<SearchResultItem>,
     filter: DiscoveryFilter?
@@ -621,10 +717,37 @@ internal fun resolveDiscoveryTextSearchNotice(filter: DiscoveryFilter, query: St
     }
 }
 
+internal fun mapSoftwareToSearchResult(hit: SoftwareSearchResult): SearchResultItem {
+    val extSource = ExternalSources.canonical(hit.externalSource, hit.externalId) ?: hit.externalSource
+    return SearchResultItem(
+        externalId = hit.externalId,
+        externalSource = extSource,
+        mediaType = MediaType.SOFTWARE,
+        title = hit.title,
+        posterUrl = hit.iconUrl,
+        releaseYear = hit.releaseYear,
+        score = hit.score,
+        scoreSource = if (hit.score != null) ExternalSources.APP_STORE else null,
+        statusText = if (hit.releaseDateMillis != null && hit.releaseDateMillis > System.currentTimeMillis()) {
+            MediaType.SOFTWARE.unreleasedBadge()
+        } else {
+            MediaType.SOFTWARE.singularName
+        },
+        synopsis = hit.summary,
+        creator = hit.developer,
+        rawSoftwareResult = hit,
+        gamePlatforms = hit.platforms,
+        gameGenres = hit.tags,
+        directSiteUrl = hit.webUrl
+    )
+}
+
 internal fun supportsSearchPagination(
     category: SearchCategory,
     filter: DiscoveryFilter?
-): Boolean = category != SearchCategory.MUSIC && filter !is DiscoveryFilter.Music
+): Boolean = category != SearchCategory.MUSIC &&
+    (category != SearchCategory.SOFTWARE || filter is DiscoveryFilter.Software) &&
+    filter !is DiscoveryFilter.Music
 
 internal fun resolveCanLoadMoreForSearch(
     category: SearchCategory,
@@ -760,7 +883,18 @@ class SearchViewModel(
                     candidateMediaType = item.mediaType,
                     candidateReleaseYear = item.releaseYear,
                     candidateAlternateTitle = item.alternateTitle
-                )
+                ) && (
+                    item.mediaType != MediaType.SOFTWARE ||
+                        MediaRepository.isSoftwareIdentityCompatible(
+                            entry,
+                            MediaEntry(
+                                title = item.title,
+                                mediaType = MediaType.SOFTWARE,
+                                status = MediaStatus.PLAN_TO_WATCH,
+                                creator = item.creator
+                            )
+                        )
+                    )
             }
             if (match != null) {
                 item.copy(
@@ -855,6 +989,7 @@ class SearchViewModel(
             is DiscoveryFilter.Book -> applyBookDiscoveryFilter(filter, context)
             is DiscoveryFilter.Game -> applyGameDiscoveryFilter(filter, context)
             is DiscoveryFilter.Music -> applyMusicDiscoveryFilter(filter, context)
+            is DiscoveryFilter.Software -> applySoftwareDiscoveryFilter(filter, context)
         }
     }
 
@@ -1025,9 +1160,30 @@ class SearchViewModel(
         )
     }
 
+    fun removeSoftwareTagFilter(tag: String, context: Context? = null) {
+        val currentFilter = _uiState.value.activeDiscoveryFilter as? DiscoveryFilter.Software ?: return
+        val newIncluded = currentFilter.includedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
+        val newExcluded = currentFilter.excludedTags.filter { !it.equals(tag, ignoreCase = true) }.toSet()
+        applySoftwareDiscoveryFilter(
+            currentFilter.copy(includedTags = newIncluded, excludedTags = newExcluded),
+            context = context
+        )
+    }
+
+    fun removeSoftwarePlatformFilter(platform: String, context: Context? = null) {
+        val currentFilter = _uiState.value.activeDiscoveryFilter as? DiscoveryFilter.Software ?: return
+        val newIncluded = currentFilter.includedPlatforms.filter { !it.equals(platform, ignoreCase = true) }.toSet()
+        val newExcluded = currentFilter.excludedPlatforms.filter { !it.equals(platform, ignoreCase = true) }.toSet()
+        applySoftwareDiscoveryFilter(
+            currentFilter.copy(includedPlatforms = newIncluded, excludedPlatforms = newExcluded),
+            context = context
+        )
+    }
+
     fun removePlatformFilter(platform: String, context: Context? = null) {
         when (_uiState.value.activeDiscoveryFilter) {
             is DiscoveryFilter.Game -> removeGamePlatformFilter(platform, context)
+            is DiscoveryFilter.Software -> removeSoftwarePlatformFilter(platform, context)
             else -> {}
         }
     }
@@ -1043,6 +1199,7 @@ class SearchViewModel(
             is DiscoveryFilter.Book -> removeBookTagFilter(tag, context)
             is DiscoveryFilter.Game -> removeGameTagFilter(tag, context)
             is DiscoveryFilter.Music -> removeMusicTagFilter(tag, context)
+            is DiscoveryFilter.Software -> removeSoftwareTagFilter(tag, context)
             null -> {}
         }
     }
@@ -1462,6 +1619,56 @@ class SearchViewModel(
         }
     }
 
+    fun applySoftwareDiscoveryFilter(filter: DiscoveryFilter.Software, context: Context? = null) {
+        searchJob?.cancel()
+        val currentQuery = _uiState.value.query.trim()
+        activeSearchKey = "DISCOVER:SOFTWARE:${filter.mode}:${filter.startYear}:${filter.endYear}:${filter.year}:${filter.sortOrder}:${filter.includedTags.sorted()}:${filter.excludedTags.sorted()}:${filter.includedPlatforms.sorted()}:${filter.excludedPlatforms.sorted()}"
+        _uiState.update {
+            it.copy(
+                selectedCategory = SearchCategory.SOFTWARE,
+                activeDiscoveryFilter = filter,
+                isLoading = true,
+                currentPage = 1,
+                canLoadMore = false,
+                errorMessage = null,
+                results = emptyList()
+            )
+        }
+        if (currentQuery.length >= 2) {
+            searchJob = viewModelScope.launch {
+                executeSearch(currentQuery, SearchCategory.SOFTWARE, context)
+            }
+            return
+        }
+        searchJob = viewModelScope.launch {
+            try {
+                val page = withContext(Dispatchers.IO) {
+                    SoftwareMetadataManager.discoverSoftware(filter.toDiscoveryRequest(page = 1)).getOrThrow()
+                }
+                val results = sortSoftwareBrowseResults(page.hits, filter.sortOrder)
+                    .map { mapSoftwareToSearchResult(it) }
+                _uiState.update {
+                    it.copy(
+                        results = results,
+                        isLoading = false,
+                        canLoadMore = page.hasMore,
+                        errorMessage = if (results.isEmpty() && !page.hasMore) "No software found matching filter" else null
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _uiState.update {
+                    it.copy(
+                        results = emptyList(),
+                        isLoading = false,
+                        errorMessage = e.message ?: "Failed to discover software"
+                    )
+                }
+            }
+        }
+    }
+
     fun applyMusicDiscoveryFilter(filter: DiscoveryFilter.Music, context: Context? = null) {
         searchJob?.cancel()
         val currentQuery = _uiState.value.query.trim()
@@ -1815,6 +2022,19 @@ class SearchViewModel(
                         }
                         filter is DiscoveryFilter.Music -> {
                             FilteredSearchOutcome(emptyList(), nextPage, canLoadMoreOverride = false)
+                        }
+                        filter is DiscoveryFilter.Software -> {
+                            if (query.length >= 2) {
+                                FilteredSearchOutcome(emptyList(), nextPage, canLoadMoreOverride = false)
+                            } else {
+                                val page = SoftwareMetadataManager.discoverSoftware(filter.toDiscoveryRequest(nextPage)).getOrThrow()
+                                FilteredSearchOutcome(
+                                    items = sortSoftwareBrowseResults(page.hits, filter.sortOrder)
+                                        .map { mapSoftwareToSearchResult(it) },
+                                    lastPage = nextPage,
+                                    canLoadMoreOverride = page.hasMore
+                                )
+                            }
                         }
                         currentState.selectedCategory == SearchCategory.MOVIES && query.length >= 2 -> {
                             val list = TmdbApiClient.searchMoviesMultiple(
@@ -2314,6 +2534,24 @@ class SearchViewModel(
                                 canLoadMoreOverride = false
                             )
                         }
+                        is DiscoveryFilter.Software -> {
+                            if (query.isNotBlank()) {
+                                val raw = SoftwareMetadataManager.searchSoftware(query, limit = 20).getOrThrow()
+                                return@withContext FilteredSearchOutcome(
+                                    items = filterAndSortSoftwareSearchResults(raw, activeFilter, query)
+                                        .map { mapSoftwareToSearchResult(it) },
+                                    lastPage = 1,
+                                    canLoadMoreOverride = false
+                                )
+                            }
+                            val page = SoftwareMetadataManager.discoverSoftware(activeFilter.toDiscoveryRequest(page = 1)).getOrThrow()
+                            return@withContext FilteredSearchOutcome(
+                                items = sortSoftwareBrowseResults(page.hits, activeFilter.sortOrder)
+                                    .map { mapSoftwareToSearchResult(it) },
+                                lastPage = 1,
+                                canLoadMoreOverride = page.hasMore
+                            )
+                        }
                     }
                 }
 
@@ -2609,11 +2847,16 @@ class SearchViewModel(
                         if (res.isFailure) throw res.exceptionOrNull() ?: Exception("Failed to search music")
                         res.getOrDefault(emptyList()).map { music -> mapMusicToSearchResult(music) }
                     }
+                    SearchCategory.SOFTWARE -> {
+                        val res = SoftwareMetadataManager.searchSoftware(query, limit = 20)
+                        if (res.isFailure) throw res.exceptionOrNull() ?: Exception("Failed to search software")
+                        res.getOrDefault(emptyList()).map { sw -> mapSoftwareToSearchResult(sw) }
+                    }
                 }
                 FilteredSearchOutcome(
                     items = plainItems,
                     lastPage = 1,
-                    canLoadMoreOverride = if (category == SearchCategory.MUSIC) false else null
+                    canLoadMoreOverride = if (category == SearchCategory.MUSIC || category == SearchCategory.SOFTWARE) false else null
                 )
             }
 
@@ -2822,6 +3065,27 @@ class SearchViewModel(
                         trackingUnit = TrackingUnit.PERCENTAGE,
                         originalLanguage = item.originalLanguage,
                         relatedEntriesJson = if (!relatedItems.isNullOrEmpty()) com.google.gson.Gson().toJson(relatedItems) else null
+                    )
+                } else if (item.mediaType == MediaType.SOFTWARE) {
+                    val hit = item.rawSoftwareResult ?: SoftwareSearchResult(
+                        externalId = item.externalId,
+                        externalSource = item.externalSource,
+                        title = item.title,
+                        developer = item.creator,
+                        summary = item.synopsis,
+                        iconUrl = item.posterUrl,
+                        platforms = item.gamePlatforms,
+                        tags = item.gameGenres,
+                        score = item.score,
+                        webUrl = item.webUrl
+                    )
+                    val details = SoftwareMetadataManager.getSoftwareDetails(hit).getOrNull()
+                    hit.toMediaEntry(
+                        userId = targetUserId,
+                        status = status,
+                        customCategory = customCategory,
+                        subCategory = subCategory,
+                        details = details
                     )
                 } else {
                     // MAL / Jikan / Book / Light Novel item

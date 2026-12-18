@@ -46,6 +46,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -205,6 +206,9 @@ fun SearchScreen(
             },
             onApplyMusic = { musicFilter ->
                 viewModel.applyMusicDiscoveryFilter(musicFilter, context)
+            },
+            onApplySoftware = { softwareFilter ->
+                viewModel.applySoftwareDiscoveryFilter(softwareFilter, context)
             },
             onResetFilter = {
                 viewModel.clearDiscoveryFilter(context)
@@ -649,6 +653,10 @@ fun SearchScreen(
                                         MusicDiscoveryMode.BY_GENRE -> Icons.Default.MusicNote
                                         MusicDiscoveryMode.TOP_CHARTS -> Icons.Default.LocalFireDepartment
                                     }
+                                    is DiscoveryFilter.Software -> when (filter.mode) {
+                                        ContentDiscoveryMode.BY_YEAR -> getCategoryIcon(MediaType.SOFTWARE)
+                                        ContentDiscoveryMode.MOST_POPULAR -> Icons.Default.LocalFireDepartment
+                                    }
                                 },
                                 contentDescription = null,
                                 tint = LXPrimaryGreen,
@@ -775,6 +783,7 @@ fun SearchScreen(
                                 SearchCategory.BOOKS, SearchCategory.LIGHT_NOVELS -> Icons.Default.Book
                                 SearchCategory.GAMES -> Icons.Default.SportsEsports
                                 SearchCategory.MUSIC -> Icons.Default.MusicNote
+                                SearchCategory.SOFTWARE -> Icons.Default.Apps
                                 else -> Icons.Default.Search
                             },
                             contentDescription = null,
@@ -800,7 +809,11 @@ fun SearchScreen(
                             text = if (activeDiscovery != null) {
                                 "Try selecting another season, year, or sort order from the menu (☰)."
                             } else if (state.query.isBlank()) {
-                                formatSearchInitialHint()
+                                if (state.selectedCategory == SearchCategory.SOFTWARE) {
+                                    "Type at least 2 characters to search and add software directly to your library."
+                                } else {
+                                    formatSearchInitialHint()
+                                }
                             } else {
                                 "Try searching by alternate title, romaji, or English name."
                             },
@@ -910,11 +923,12 @@ private fun SearchResultCard(
                 contentAlignment = Alignment.Center
             ) {
                 if (!item.posterUrl.isNullOrBlank()) {
+                    val isSw = item.mediaType == MediaType.SOFTWARE
                     AsyncImage(
                         model = item.posterUrl,
                         contentDescription = item.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        contentScale = if (isSw) ContentScale.Fit else ContentScale.Crop,
+                        modifier = if (isSw) Modifier.fillMaxSize().padding(8.dp) else Modifier.fillMaxSize()
                     )
                 } else {
                     Icon(
@@ -990,7 +1004,7 @@ private fun SearchResultCard(
                         )
                     }
 
-                    if (item.mediaType == MediaType.GAME && item.gamePlatforms.isNotEmpty()) {
+                    if ((item.mediaType == MediaType.GAME || item.mediaType == MediaType.SOFTWARE) && item.gamePlatforms.isNotEmpty()) {
                         val platSummary = if (item.gamePlatforms.size <= 2) {
                             item.gamePlatforms.joinToString(" • ")
                         } else {
@@ -1555,11 +1569,12 @@ private fun SearchResultDetailSheet(
                     contentAlignment = Alignment.Center
                 ) {
                     if (!item.posterUrl.isNullOrBlank()) {
+                        val isSw = item.mediaType == MediaType.SOFTWARE
                         AsyncImage(
                             model = item.posterUrl,
                             contentDescription = item.title,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
+                            contentScale = if (isSw) ContentScale.Fit else ContentScale.Crop,
+                            modifier = if (isSw) Modifier.fillMaxSize().padding(10.dp) else Modifier.fillMaxSize()
                         )
                     } else {
                         Icon(
@@ -2156,7 +2171,8 @@ private fun SearchResultDetailSheet(
                         webUrl = item.webUrl
                     )
                     else -> item.webUrl?.let {
-                        listOf(ExternalLinkHelper.ExternalOpenOption("Open in Browser", it, it))
+                        val label = item.openWebLabel.ifBlank { "Open in Browser" }
+                        listOf(ExternalLinkHelper.ExternalOpenOption(label, it, it))
                     } ?: emptyList()
                 }
             }

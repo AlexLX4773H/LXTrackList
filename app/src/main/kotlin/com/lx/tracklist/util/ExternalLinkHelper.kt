@@ -1183,6 +1183,48 @@ object ExternalLinkHelper {
         return list
     }
 
+    fun buildSoftwareOpenOptions(
+        title: String,
+        externalId: String?,
+        externalSource: String?,
+        websiteUrl: String?,
+        wikipediaUrl: String?
+    ): List<ExternalOpenOption> {
+        val list = mutableListOf<ExternalOpenOption>()
+        val canon = ExternalSources.canonical(externalSource, externalId)
+        val cleanId = externalId?.trim()?.takeIf { it.isNotBlank() }
+        val encodedTitle = URLEncoder.encode(title.trim(), "UTF-8").replace("+", "%20")
+
+        val wikidataUrl = if (canon == ExternalSources.WIKIDATA && cleanId != null) {
+            "https://www.wikidata.org/wiki/$cleanId"
+        } else {
+            "https://www.wikidata.org/w/index.php?search=$encodedTitle"
+        }
+        list.add(ExternalOpenOption("Wikidata", wikidataUrl, wikidataUrl))
+
+        wikipediaUrl?.trim()?.takeIf { it.isNotBlank() }?.let { wiki ->
+            list.add(ExternalOpenOption("Wikipedia", wiki, wiki))
+        }
+
+        val flathubUrl = if (canon == ExternalSources.FLATHUB && cleanId != null) {
+            "https://flathub.org/apps/$cleanId"
+        } else {
+            "https://flathub.org/apps/search?q=$encodedTitle"
+        }
+        list.add(ExternalOpenOption("Flathub", flathubUrl, flathubUrl))
+
+        if (canon == ExternalSources.APP_STORE && cleanId != null) {
+            val appStoreUrl = "https://apps.apple.com/app/id$cleanId"
+            list.add(ExternalOpenOption("App Store", appStoreUrl, appStoreUrl))
+        }
+
+        websiteUrl?.trim()?.takeIf { it.isNotBlank() }?.let { site ->
+            list.add(ExternalOpenOption("Official website", site, site))
+        }
+
+        return list
+    }
+
     /**
      * Builds the category- and source-appropriate external "Open" menu options for any
      * library [MediaEntry], matching Search's provider set plus [MediaEntry.isLightNovel]
@@ -1241,6 +1283,14 @@ object ExternalLinkHelper {
                     album = entry.movieSeriesName,
                     externalId = entry.externalId,
                     externalSource = entry.externalSource
+                )
+            entry.mediaType == MediaType.SOFTWARE ->
+                buildSoftwareOpenOptions(
+                    title = entry.title,
+                    externalId = entry.externalId,
+                    externalSource = entry.externalSource,
+                    websiteUrl = entry.softwareWebsiteUrl(),
+                    wikipediaUrl = entry.softwareWikipediaUrl()
                 )
             else -> emptyList()
         }

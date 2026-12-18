@@ -30,6 +30,9 @@ import com.lx.tracklist.data.remote.MalWorkKind
 import com.lx.tracklist.data.remote.MangaDexApiClient
 import com.lx.tracklist.data.remote.MusicMetadataManager
 import com.lx.tracklist.data.remote.OpenLibraryApiClient
+import com.lx.tracklist.data.remote.SoftwareDetails
+import com.lx.tracklist.data.remote.SoftwareMetadataManager
+import com.lx.tracklist.data.remote.SoftwareSyncManager
 import com.lx.tracklist.data.remote.SyncJob
 import com.lx.tracklist.data.remote.SyncRouter
 import com.lx.tracklist.data.remote.TachiyomiResolverManager
@@ -62,7 +65,8 @@ enum class DetailRefreshProvider {
     BOOKS,
     GAMES,
     MUSIC,
-    RESOLVE_IDS
+    RESOLVE_IDS,
+    SOFTWARE
 }
 
 data class DetailRefreshPlan(
@@ -348,6 +352,11 @@ class DetailViewModel(
             try {
                 val effectiveContext = resolveRelatedLoadContext(context)
                 val plan = resolveDetailRefreshPlan(cur)
+                if (plan.provider == DetailRefreshProvider.SOFTWARE || cur.mediaType == MediaType.SOFTWARE) {
+                    _rawRelatedEntries.value = emptyList()
+                    _relatedErrorMessage.value = null
+                    return@launch
+                }
                 val isBook = plan.provider == DetailRefreshProvider.BOOKS || cur.mediaType == MediaType.BOOK
                 val isMusic = plan.provider == DetailRefreshProvider.MUSIC || cur.mediaType == MediaType.MUSIC
                 val isGame = plan.provider == DetailRefreshProvider.GAMES || cur.mediaType == MediaType.GAME
@@ -363,7 +372,7 @@ class DetailViewModel(
                             TmdbApiClient.searchTvByTitle(cur.title, effectiveContext, expectedYear = expectedYear).getOrNull()
                         }
                         extId = tmdbRes?.tmdbId
-                    } else if (plan.provider == DetailRefreshProvider.MAL || plan.provider == DetailRefreshProvider.RESOLVE_IDS) {
+                    } else if (shouldSearchAnimeProvidersForRelated(plan, cur)) {
                         val jikanRes = JikanApiClient.searchJikanMultiple(cur.title, isManga, limit = 1).getOrNull()
                         extId = jikanRes?.firstOrNull()?.malId
                     }
@@ -462,6 +471,7 @@ class DetailViewModel(
                             externalId = cur.externalId
                         )
                     }
+                    DetailRefreshProvider.SOFTWARE -> Result.success(emptyList())
                 }
 
                 if (fetchResult.isSuccess) {
@@ -623,24 +633,7 @@ class DetailViewModel(
                 set(Calendar.MILLISECOND, 0)
             }.timeInMillis
 
-            val newStartDate = if (newStatus == MediaStatus.WATCHING && cur.startDate == null) {
-                todayStart
-            } else {
-                cur.startDate
-            }
-
-            val newFinishDate = if (newStatus == MediaStatus.COMPLETED && cur.finishDate == null) {
-                todayStart
-            } else {
-                cur.finishDate
-            }
-
-            val updated = cur.copy(
-                status = newStatus,
-                startDate = newStartDate,
-                finishDate = newFinishDate,
-                updatedAt = now
-            )
+            val updated = applyStatusChange(cur, newStatus, todayStart, now)
             repository.update(updated)
         }
     }
@@ -693,6 +686,50 @@ class DetailViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             _isRefreshingMetadata.value = true
             try {
+                if (plan.provider == DetailRefreshProvider.SOFTWARE) {
+                    val result = SoftwareMetadataManager
+                        .resolveSoftwareMetadataForSync(cur, skipIdLookup = forceReLink)
+                    val failureMessage = softwareRefreshFailureMessage(result, plan.sourceDisplayName, cur.title)
+                    val details = result.getOrNull()
+                    if (failureMessage != null || details == null) {
+                        _metadataRefreshMessage.value = failureMessage ?: "No matching software found for \"${cur.title}\""
+                        return@launch
+                    }
+                    val now = System.currentTimeMillis()
+                    val latest = repository.getEntryByIdSync(cur.id) ?: cur
+                    val merged = SoftwareSyncManager.applySyncedSoftwareDetails(
+                        entry = latest,
+                        details = details,
+                        forceRefresh = true,
+                        replaceCustomCovers = true,
+                        now = now
+                    )
+                    val (finalId, finalSource) = resolveRefAfterRefresh(
+                        existing = latest,
+                        candidateId = details.externalId.takeIf { it.isNotBlank() },
+                        candidateSource = details.externalSource.takeIf { it.isNotBlank() },
+                        forceReLink = forceReLink
+                    )
+                    val finalAlts = MetadataMergeRules.mergeStoredAlternateTitles(
+                        entryTitle = latest.title,
+                        stored = merged.alternateTitle,
+                        incoming = listOfNotNull(details.title) + details.alternateTitles,
+                        confirmedMatch = forceReLink
+                    )
+                    val updated = merged.copy(
+                        externalId = finalId,
+                        externalSource = finalSource?.let { ExternalSources.canonical(it, finalId) ?: it },
+                        alternateTitle = finalAlts ?: merged.alternateTitle
+                    )
+                    val changed = repository.updateMetadataOnly(updated)
+                    _metadataRefreshMessage.value = detailRefreshResultMessage(
+                        changed,
+                        "${plan.sourceDisplayName} (${details.title})"
+                    )
+                    loadRelatedEntries(updated, context, force = true)
+                    return@launch
+                }
+
                 if (plan.provider == DetailRefreshProvider.MUSIC) {
                     val match = MusicMetadataManager.resolveMusicMetadataForSync(cur, skipIdLookup = forceReLink).getOrNull()
 
@@ -1139,6 +1176,21 @@ class DetailViewModel(
     }
 
     companion object {
+        internal fun softwareRefreshFailureMessage(
+            result: Result<SoftwareDetails?>,
+            sourceDisplayName: String,
+            title: String
+        ): String? {
+            if (result.isFailure) {
+                val err = result.exceptionOrNull()
+                return "Failed to refresh from $sourceDisplayName: ${err?.message ?: err?.localizedMessage ?: "Unknown error"}"
+            }
+            if (result.getOrNull() == null) {
+                return "No matching software found for \"$title\""
+            }
+            return null
+        }
+
         /** Updates primary tracked progress using the shared unit selection rule (`effectivePrimaryReadingUnit()` for reading types). */
         internal fun applySetProgress(
             cur: MediaEntry,
@@ -1229,6 +1281,25 @@ class DetailViewModel(
                             updatedAt = now
                         )
                     }
+                }
+                MediaType.SOFTWARE -> {
+                    val total = cur.softwareTotalHours()
+                    val upperBound = max(total, cur.customUnitCurrent)
+                    val value = clampedDouble.coerceAtMost(upperBound)
+                    val newStatus = when {
+                        value >= total -> MediaStatus.COMPLETED
+                        cur.status == MediaStatus.COMPLETED && value < total -> MediaStatus.WATCHING
+                        else -> cur.status
+                    }
+                    cur.copy(
+                        trackingUnit = TrackingUnit.CUSTOM,
+                        customUnitLabel = MediaEntry.SOFTWARE_HOURS_LABEL,
+                        customUnitTotal = total,
+                        customUnitCurrent = value,
+                        status = newStatus,
+                        finishDate = if (newStatus == MediaStatus.COMPLETED && cur.finishDate == null) now else cur.finishDate,
+                        updatedAt = now
+                    )
                 }
             }
         }
@@ -1402,10 +1473,20 @@ class DetailViewModel(
             if (!writtenRelatedItems.isNullOrEmpty()) return true
             val provider = resolveDetailRefreshPlan(entry).provider
             return when (provider) {
-                DetailRefreshProvider.GAMES -> true
+                DetailRefreshProvider.GAMES,
+                DetailRefreshProvider.SOFTWARE -> true
                 DetailRefreshProvider.TMDB -> entry.mediaType == MediaType.SHOW || !hasCollectionHint
                 else -> false
             }
+        }
+
+        internal fun shouldSearchAnimeProvidersForRelated(plan: DetailRefreshPlan, cur: MediaEntry): Boolean {
+            if (cur.mediaType == MediaType.SOFTWARE || plan.provider == DetailRefreshProvider.SOFTWARE) return false
+            val isBook = plan.provider == DetailRefreshProvider.BOOKS || cur.mediaType == MediaType.BOOK
+            val isMusic = plan.provider == DetailRefreshProvider.MUSIC || cur.mediaType == MediaType.MUSIC
+            val isGame = plan.provider == DetailRefreshProvider.GAMES || cur.mediaType == MediaType.GAME
+            return !isBook && !isMusic && !isGame && !plan.hasValidId && cur.title.isNotBlank() &&
+                (plan.provider == DetailRefreshProvider.MAL || plan.provider == DetailRefreshProvider.RESOLVE_IDS)
         }
 
         internal fun filterSelfRelated(
@@ -1510,7 +1591,40 @@ class DetailViewModel(
                 currentPages = if (cur.totalPages > 0) cur.totalPages else cur.currentPages,
                 gameProgressPercent = if (cur.mediaType == MediaType.GAME) 100 else cur.gameProgressPercent,
                 customUnitCurrent = if (cur.mediaType == MediaType.GAME && effCustomTotal > 0.0) effCustomTotal else cur.customUnitCurrent
+            ).withSoftwareCompletedHours()
+        }
+
+        /**
+         * Updates [MediaStatus] with the same start/finish date defaults used by the detail screen
+         * and fills Software hours to their target when marking Completed.
+         */
+        internal fun applyStatusChange(
+            cur: MediaEntry,
+            newStatus: MediaStatus,
+            todayStart: Long,
+            now: Long = System.currentTimeMillis()
+        ): MediaEntry {
+            val newStartDate = if (newStatus == MediaStatus.WATCHING && cur.startDate == null) {
+                todayStart
+            } else {
+                cur.startDate
+            }
+            val newFinishDate = if (newStatus == MediaStatus.COMPLETED && cur.finishDate == null) {
+                todayStart
+            } else {
+                cur.finishDate
+            }
+            val updated = cur.copy(
+                status = newStatus,
+                startDate = newStartDate,
+                finishDate = newFinishDate,
+                updatedAt = now
             )
+            return if (newStatus == MediaStatus.COMPLETED) {
+                updated.withSoftwareCompletedHours()
+            } else {
+                updated
+            }
         }
 
         internal fun applyStartRewatch(cur: MediaEntry, now: Long = System.currentTimeMillis()): MediaEntry {
@@ -1602,12 +1716,14 @@ class DetailViewModel(
                     ExternalSources.GOOGLE_BOOKS, ExternalSources.OPEN_LIBRARY -> DetailRefreshProvider.BOOKS
                     ExternalSources.IGDB, ExternalSources.RAWG -> DetailRefreshProvider.GAMES
                     ExternalSources.APPLE_MUSIC, ExternalSources.MUSICBRAINZ -> DetailRefreshProvider.MUSIC
+                    ExternalSources.WIKIDATA, ExternalSources.FLATHUB, ExternalSources.APP_STORE -> DetailRefreshProvider.SOFTWARE
                     else -> null
                 }
                 if (explicitProvider != null) {
                     val label = when (explicitProvider) {
                         DetailRefreshProvider.TMDB -> "The Movie Database (TMDB)"
                         DetailRefreshProvider.MAL -> "MyAnimeList (MAL)"
+                        DetailRefreshProvider.SOFTWARE -> "Wikidata / Flathub / App Store"
                         else -> canonicalSrc
                     }
                     return DetailRefreshPlan(
@@ -1628,6 +1744,7 @@ class DetailViewModel(
                 SyncJob.BOOKS -> DetailRefreshProvider.BOOKS
                 SyncJob.GAMES -> DetailRefreshProvider.GAMES
                 SyncJob.MUSIC -> DetailRefreshProvider.MUSIC
+                SyncJob.SOFTWARE -> DetailRefreshProvider.SOFTWARE
                 SyncJob.RESOLVE_IDS -> DetailRefreshProvider.RESOLVE_IDS
             }
             val label = when (provider) {
@@ -1644,6 +1761,7 @@ class DetailViewModel(
                 }
                 DetailRefreshProvider.GAMES -> "IGDB / RAWG"
                 DetailRefreshProvider.MUSIC -> "Apple Music / iTunes / MusicBrainz"
+                DetailRefreshProvider.SOFTWARE -> "Wikidata / Flathub / App Store"
                 DetailRefreshProvider.RESOLVE_IDS -> "MAL / MangaDex / AniList / Kitsu"
                 DetailRefreshProvider.ANILIST -> ExternalSources.ANILIST
                 DetailRefreshProvider.MANGADEX -> ExternalSources.MANGADEX

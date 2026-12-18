@@ -345,6 +345,12 @@ object SyncJobReadiness {
         else -> SyncJobBadgeState.READY
     }
 
+    fun softwareBadge(isRunning: Boolean, hasError: Boolean = false): SyncJobBadgeState = when {
+        isRunning -> SyncJobBadgeState.SYNCING
+        hasError -> SyncJobBadgeState.ERROR
+        else -> SyncJobBadgeState.READY
+    }
+
     fun resolveIdsBadge(isRunning: Boolean, hasError: Boolean = false): SyncJobBadgeState = when {
         isRunning -> SyncJobBadgeState.RESOLVING
         hasError -> SyncJobBadgeState.ERROR
@@ -580,6 +586,42 @@ object SyncJobReadiness {
         )
     }
 
+    fun softwareUiState(
+        progress: SoftwareSyncProgress,
+        lastResult: SyncResult? = null,
+        now: Long = System.currentTimeMillis()
+    ): SyncJobUiState {
+        val fatalProgressError = hasFatalJobError(
+            isRunning = progress.isRunning,
+            isCompleted = progress.isCompleted,
+            updatedCount = progress.updatedCount,
+            failedCount = progress.failedCount,
+            totalCount = progress.totalCount,
+            errorMessage = progress.lastErrorMessage
+        )
+        val hasError = (!progress.isRunning && lastResult?.isError == true) || (lastResult == null && fatalProgressError)
+        val (errMsg, summary) = resolveOutcomeMessages(
+            isRunning = progress.isRunning,
+            fatalProgressError = fatalProgressError,
+            progressErrorMessage = progress.lastErrorMessage,
+            lastResult = lastResult,
+            now = now
+        )
+        return SyncJobUiState(
+            badge = softwareBadge(progress.isRunning, hasError = hasError),
+            isRunning = progress.isRunning,
+            completedCount = progress.completedCount,
+            totalCount = progress.totalCount,
+            pendingCount = progress.pendingCount,
+            updatedCount = progress.updatedCount,
+            failedCount = progress.failedCount,
+            currentTitle = progress.currentTitle,
+            statusMessage = progress.statusMessage,
+            errorMessage = errMsg,
+            lastRunSummary = summary
+        )
+    }
+
     fun resolveIdsUiState(
         progress: TachiyomiResolveProgress,
         lastResult: SyncResult? = null,
@@ -754,10 +796,11 @@ object SyncJobReadiness {
         isGameRunning: Boolean,
         isMusicRunning: Boolean,
         isResolveIdsRunning: Boolean,
-        isMalPullRunning: Boolean
+        isMalPullRunning: Boolean,
+        isSoftwareRunning: Boolean = false
     ): ExternalSyncJobsSummary {
         val anySyncRunning = isJikanRunning || isTmdbRunning || isBookRunning ||
-            isGameRunning || isMusicRunning || isMalPullRunning
+            isGameRunning || isMusicRunning || isSoftwareRunning || isMalPullRunning
         return when {
             anySyncRunning -> ExternalSyncJobsSummary(badgeText = "SYNCING", isActive = true)
             isResolveIdsRunning -> ExternalSyncJobsSummary(badgeText = "RESOLVING", isActive = true)

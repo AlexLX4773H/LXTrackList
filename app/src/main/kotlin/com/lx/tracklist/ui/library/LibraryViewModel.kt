@@ -16,6 +16,7 @@ import com.lx.tracklist.data.remote.BookSyncManager
 import com.lx.tracklist.data.remote.GameSyncManager
 import com.lx.tracklist.data.remote.JikanSyncManager
 import com.lx.tracklist.data.remote.MusicSyncManager
+import com.lx.tracklist.data.remote.SoftwareSyncManager
 import com.lx.tracklist.data.remote.SyncJob
 import com.lx.tracklist.data.remote.SyncRouter
 import com.lx.tracklist.data.remote.TachiyomiResolverManager
@@ -128,7 +129,7 @@ enum class AiringFilterOption {
 }
 
 internal fun MediaType.supportsOngoingAiringFilter(): Boolean =
-    this != MediaType.MOVIE && this != MediaType.GAME && this != MediaType.MUSIC
+    this != MediaType.MOVIE && this != MediaType.GAME && this != MediaType.MUSIC && this != MediaType.SOFTWARE
 
 internal data class AiringFilterUiCopy(
     val title: String,
@@ -193,7 +194,7 @@ internal fun resolveAiringFilterCopy(
             badgeLabel = "Finished"
         )
     }
-    MediaType.MOVIE, MediaType.GAME, MediaType.MUSIC -> when (state) {
+    MediaType.MOVIE, MediaType.GAME, MediaType.MUSIC, MediaType.SOFTWARE -> when (state) {
         AiringFilterOption.ALL -> AiringFilterUiCopy(
             title = "Unreleased / Released",
             subtitle = "Tap: Only Unreleased → Only Released → Off",
@@ -1124,6 +1125,7 @@ class LibraryViewModel(private val repository: MediaRepository) : ViewModel() {
             val bookIds = grouped[SyncJob.BOOKS].orEmpty().map { it.id }.toSet()
             val gameIds = grouped[SyncJob.GAMES].orEmpty().map { it.id }.toSet()
             val musicIds = grouped[SyncJob.MUSIC].orEmpty().map { it.id }.toSet()
+            val softwareIds = grouped[SyncJob.SOFTWARE].orEmpty().map { it.id }.toSet()
             val tachiyomiIds = grouped[SyncJob.RESOLVE_IDS].orEmpty().map { it.id }.toSet()
 
             val user = repository.activeUser.value
@@ -1185,6 +1187,16 @@ class LibraryViewModel(private val repository: MediaRepository) : ViewModel() {
                         profileName = user.name,
                         forceRefresh = forceRefresh,
                         targetEntryIds = musicIds
+                    )
+                }
+                if (softwareIds.isNotEmpty()) {
+                    SoftwareSyncManager.syncLibrary(
+                        context = context,
+                        repository = repository,
+                        profileId = user.id,
+                        profileName = user.name,
+                        forceRefresh = forceRefresh,
+                        targetEntryIds = softwareIds
                     )
                 }
             }

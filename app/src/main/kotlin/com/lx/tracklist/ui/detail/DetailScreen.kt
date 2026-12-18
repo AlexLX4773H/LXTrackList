@@ -280,6 +280,7 @@ fun DetailScreen(
         val isBook = current.mediaType == MediaType.BOOK
         val isGame = current.mediaType == MediaType.GAME
         val isMusic = current.mediaType == MediaType.MUSIC
+        val isSoftware = current.mediaType == MediaType.SOFTWARE
         val sourceName = refreshPlan.sourceDisplayName
         val isFindingAndLinking = refreshPlan.isFindingAndLinking
         val extId = current.externalId
@@ -301,6 +302,7 @@ fun DetailScreen(
                             when {
                                 isGame -> "Find & Link Game ID?"
                                 isMusic -> "Find & Link Music ID?"
+                                isSoftware -> "Find & Link Software ID?"
                                 refreshPlan.provider == DetailRefreshProvider.TMDB -> "Find & Link TMDB ID?"
                                 isBook -> "Find & Link Book ID?"
                                 else -> "Find & Link External ID?"
@@ -327,6 +329,7 @@ fun DetailScreen(
                             when {
                                 isGame -> "This will search $sourceName to link a valid game ID and update cover art, release date, platforms, genres, ratings, and synopsis."
                                 isMusic -> "This will search $sourceName to link a track ID and update album artwork, artist, album info, duration, release date, and related album tracks."
+                                isSoftware -> "This will search $sourceName to link a valid software ID and update app icon, developer, description, platforms, tags, license, release date, and ratings."
                                 refreshPlan.provider == DetailRefreshProvider.TMDB -> "This will search $sourceName to link a valid ID and update poster, release dates, runtime, genres, scores, and synopsis."
                                 isBook -> "This will search $sourceName to link a valid book ID and update cover, pages, publication details, and synopsis."
                                 else -> "This will search $sourceName to link a valid external ID and update cover, chapters/episodes, and synopsis. Once linked, external tracking can be enabled."
@@ -336,6 +339,8 @@ fun DetailScreen(
                                 "This will update cover art, release dates, platforms, genres, scores, and synopsis to the latest information from $sourceName."
                             } else if (isMusic) {
                                 "This will update album artwork, artist, album info, duration, genres, release date, and related album tracks from $sourceName."
+                            } else if (isSoftware) {
+                                "This will update app icon, developer, description, platforms, tags, license, release date, and ratings to the latest information from $sourceName."
                             } else if (isBook) {
                                 "This will update cover, page counts, publisher, published dates, ratings, and description to the latest information from $sourceName."
                             } else if (isMovieOrShow && refreshPlan.provider == DetailRefreshProvider.TMDB) {
@@ -576,7 +581,7 @@ fun DetailScreen(
                                 .then(coverClickModifier),
                             contentAlignment = Alignment.Center
                         ) {
-                            DetailCoverArt(coverUri = currentEntry.coverImageUri, title = currentEntry.title)
+                            DetailCoverArt(coverUri = currentEntry.coverImageUri, title = currentEntry.title, mediaType = currentEntry.mediaType)
                             if (currentEntry.mediaType == MediaType.GAME) {
                                 DetailGameCoverEditBadge(
                                     modifier = Modifier
@@ -615,7 +620,7 @@ fun DetailScreen(
                             .then(coverClickModifier),
                         contentAlignment = Alignment.Center
                     ) {
-                        DetailCoverArt(coverUri = currentEntry.coverImageUri, title = currentEntry.title)
+                        DetailCoverArt(coverUri = currentEntry.coverImageUri, title = currentEntry.title, mediaType = currentEntry.mediaType)
 
                         Box(
                             modifier = Modifier
@@ -839,8 +844,22 @@ internal fun resolveDetailProgressInfo(entry: MediaEntry): ProgressInfo {
             val durStr = entry.formatMusicDuration().takeIf { it.isNotBlank() }?.let { " ($it)" } ?: ""
             ProgressInfo(if (isDone) 1 else 0, 1, "1", "Track", "Tracks listened$durStr")
         }
+        MediaType.SOFTWARE -> {
+            val total = entry.softwareTotalHours()
+            ProgressInfo(entry.customUnitCurrent, total, MediaEntry.formatCustomUnitValue(total), "Hours", "Hours used")
+        }
     }
 }
+
+/** Formats the progress hero counter, preserving decimals for Software and custom-unit Game hours. */
+internal fun detailHeroCurrentText(entry: MediaEntry, current: Double): String =
+    if (entry.mediaType == MediaType.SOFTWARE ||
+        (entry.mediaType == MediaType.GAME && entry.trackingUnit == TrackingUnit.CUSTOM)
+    ) {
+        MediaEntry.formatCustomUnitValue(current)
+    } else {
+        "${current.toInt()}"
+    }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -879,6 +898,7 @@ private fun progressEditPrompt(entry: MediaEntry): String = when (entry.mediaTyp
         "Enter progress %"
     }
     MediaType.MOVIE, MediaType.MUSIC -> "Enter progress"
+    MediaType.SOFTWARE -> "Enter hours used"
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -912,7 +932,9 @@ private fun DetailProgressCard(
 
     fun openProgressDialog(
         targetSeason: Int = entry.currentSeasons,
-        targetInput: String = if (entry.mediaType == MediaType.GAME && entry.trackingUnit == TrackingUnit.CUSTOM) {
+        targetInput: String = if (entry.mediaType == MediaType.SOFTWARE ||
+            (entry.mediaType == MediaType.GAME && entry.trackingUnit == TrackingUnit.CUSTOM)
+        ) {
             if (entry.customUnitCurrent > 0.0) MediaEntry.formatCustomUnitValue(entry.customUnitCurrent) else ""
         } else {
             "${info.current.toInt()}"
@@ -1074,11 +1096,7 @@ private fun DetailProgressCard(
                         verticalAlignment = Alignment.Bottom,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        val currentText = if (entry.mediaType == MediaType.GAME && entry.trackingUnit == TrackingUnit.CUSTOM) {
-                            MediaEntry.formatCustomUnitValue(info.current)
-                        } else {
-                            "${info.current.toInt()}"
-                        }
+                        val currentText = detailHeroCurrentText(entry, info.current)
                         Text(
                             text = currentText,
                             style = MaterialTheme.typography.headlineLarge,
@@ -1421,7 +1439,7 @@ private fun DetailProgressCard(
                         val countdownStr = entry.getTimeUntilNextEpisode(prefixIn = true)
                         if (!scheduleStr.isNullOrBlank() || !countdownStr.isNullOrBlank()) {
                             val verb = when (entry.mediaType) {
-                                MediaType.MOVIE, MediaType.GAME, MediaType.MUSIC -> "Releasing"
+                                MediaType.MOVIE, MediaType.GAME, MediaType.MUSIC, MediaType.SOFTWARE -> "Releasing"
                                 MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> "Publishing"
                                 MediaType.SHOW, MediaType.ANIME -> if (entry.isNotYetAiredOrPublished) "Premiering" else null
                             }
@@ -1586,11 +1604,12 @@ private fun DetailProgressCard(
                             )
                         }
                     } else if (!isMovie) {
-                        val isCustomGame = entry.mediaType == MediaType.GAME && entry.effectiveGameTrackingUnit() == TrackingUnit.CUSTOM
+                        val isCustomHours = entry.mediaType == MediaType.SOFTWARE ||
+                            (entry.mediaType == MediaType.GAME && entry.effectiveGameTrackingUnit() == TrackingUnit.CUSTOM)
                         OutlinedTextField(
                             value = editInput,
                             onValueChange = { input ->
-                                if (isCustomGame) {
+                                if (isCustomHours) {
                                     val filtered = input.replace(',', '.')
                                     if (filtered.isEmpty() || filtered.matches(Regex("""^\d*\.?\d*$"""))) {
                                         editInput = filtered
@@ -1599,7 +1618,7 @@ private fun DetailProgressCard(
                                     if (input.all { c -> c.isDigit() }) editInput = input
                                 }
                             },
-                            keyboardOptions = KeyboardOptions(keyboardType = if (isCustomGame) KeyboardType.Decimal else KeyboardType.Number),
+                            keyboardOptions = KeyboardOptions(keyboardType = if (isCustomHours) KeyboardType.Decimal else KeyboardType.Number),
                             singleLine = true,
                             label = { Text(info.unit) },
                             modifier = Modifier.fillMaxWidth(),
@@ -1714,7 +1733,8 @@ private fun DetailProgressCard(
                             return@Button
                         }
 
-                        val isCustomGame = entry.mediaType == MediaType.GAME && entry.effectiveGameTrackingUnit() == TrackingUnit.CUSTOM
+                        val isCustomHours = entry.mediaType == MediaType.SOFTWARE ||
+                            (entry.mediaType == MediaType.GAME && entry.effectiveGameTrackingUnit() == TrackingUnit.CUSTOM)
                         if (isMovie) {
                             onSetMovieProgress(editMovieCompleted, if (editMovieCompleted) null else parsedPlayback.value)
                         } else if (isShowWithSeasons) {
@@ -1723,7 +1743,7 @@ private fun DetailProgressCard(
                             if (parsedEp != null) {
                                 onSetShowProgress(parsedSeason, parsedEp, parsedPlayback.value)
                             }
-                        } else if (isCustomGame) {
+                        } else if (isCustomHours) {
                             val parsedDouble = editInput.toDoubleOrNull() ?: 0.0
                             onSetProgress(parsedDouble, null)
                         } else {
@@ -1782,7 +1802,11 @@ private fun DetailDatesCard(entry: MediaEntry) {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             if (hasAiredData) {
-                if (entry.mediaType == MediaType.MOVIE || entry.mediaType == MediaType.GAME || entry.mediaType == MediaType.MUSIC) {
+                if (entry.mediaType == MediaType.MOVIE ||
+                    entry.mediaType == MediaType.GAME ||
+                    entry.mediaType == MediaType.MUSIC ||
+                    entry.mediaType == MediaType.SOFTWARE
+                ) {
                     val isNya = entry.isNotYetAiredOrPublished
                     val countdown = if (isNya) entry.getTimeUntilNextEpisode(prefixIn = true) else null
                     if (isNya && !countdown.isNullOrBlank()) {
@@ -4229,6 +4253,10 @@ private fun DetailMetadataChipsRow(
             entry.getGamePlatformList().forEach { platform ->
                 GamePlatformChip(platform = platform, color = LXPrimaryGreen)
             }
+        } else if (entry.mediaType == MediaType.SOFTWARE) {
+            entry.getSoftwarePlatformList().forEach { platform ->
+                GamePlatformChip(platform = platform, color = LXPrimaryGreen)
+            }
         }
         val releaseBadge = entry.releaseBadge()
         if (releaseBadge != null) {
@@ -4423,6 +4451,7 @@ internal fun formatRelatedUnitsInfo(
             "Avg 100%: ${DurationFormatter.formatMinutes(mins)}"
         }
     }
+    MediaType.SOFTWARE -> null
 }
 
 /** Relationship tag color shared by the related list and the related-item sheet (DEAD-04). */
@@ -4440,7 +4469,11 @@ private fun relationshipColor(relationship: String): Color = when {
  * A source's placeholder image ([PlaceholderCovers]) counts as no cover.
  */
 @Composable
-private fun DetailCoverArt(coverUri: String?, title: String) {
+private fun DetailCoverArt(
+    coverUri: String?,
+    title: String,
+    mediaType: MediaType = MediaType.ANIME
+) {
     @Composable
     fun Fallback() {
         androidx.compose.foundation.Image(
@@ -4454,8 +4487,12 @@ private fun DetailCoverArt(coverUri: String?, title: String) {
         SubcomposeAsyncImage(
             model = coverUri,
             contentDescription = title,
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
+            modifier = if (mediaType == MediaType.SOFTWARE) {
+                Modifier.fillMaxSize().padding(12.dp)
+            } else {
+                Modifier.fillMaxSize()
+            },
+            contentScale = com.lx.tracklist.ui.components.softwareCoverContentScale(mediaType),
             success = { SubcomposeAsyncImageContent() },
             loading = { Fallback() },
             error = { Fallback() }

@@ -16,6 +16,7 @@ import com.lx.tracklist.data.remote.KitsuApiClient
 import com.lx.tracklist.data.remote.MangaDexApiClient
 import com.lx.tracklist.data.remote.TmdbApiClient
 import com.lx.tracklist.data.remote.TmdbDnsHelper
+import com.lx.tracklist.data.remote.WikimediaUserAgentInterceptor
 import com.lx.tracklist.data.repository.MediaRepository
 import com.lx.tracklist.util.NotificationHelper
 
@@ -57,6 +58,7 @@ class LXApplication : Application(), ImageLoaderFactory {
     override fun newImageLoader(): ImageLoader {
         val dohClient = TmdbDnsHelper.newClientBuilder()
             .dns(TmdbDnsHelper.createDoHResolver(this))
+            .addInterceptor(WikimediaUserAgentInterceptor())
             .build()
 
         return ImageLoader.Builder(this)

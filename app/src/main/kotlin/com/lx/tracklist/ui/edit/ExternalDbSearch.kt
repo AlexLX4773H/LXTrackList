@@ -14,6 +14,8 @@ import com.lx.tracklist.data.remote.MangaDexApiClient
 import com.lx.tracklist.data.remote.MusicMetadataManager
 import com.lx.tracklist.data.remote.MusicSearchResult
 import com.lx.tracklist.data.remote.OpenLibraryApiClient
+import com.lx.tracklist.data.remote.SoftwareMetadataManager
+import com.lx.tracklist.data.remote.SoftwareSearchResult
 import com.lx.tracklist.data.remote.TmdbApiClient
 import com.lx.tracklist.data.remote.TmdbConfig
 import com.lx.tracklist.data.remote.TmdbSearchResult
@@ -42,11 +44,12 @@ internal data class ExternalResults(
     val tmdb: List<TmdbSearchResult> = emptyList(),
     val games: List<GameSearchResult> = emptyList(),
     val music: List<MusicSearchResult> = emptyList(),
+    val software: List<SoftwareSearchResult> = emptyList(),
     /** Why the search could not run, or the source's own error. Shown only when nothing was found. */
     val error: String? = null
 ) {
     val isEmpty: Boolean
-        get() = mal.isEmpty() && tmdb.isEmpty() && games.isEmpty() && music.isEmpty()
+        get() = mal.isEmpty() && tmdb.isEmpty() && games.isEmpty() && music.isEmpty() && software.isEmpty()
 
     /** [other]'s rows follow this one's. */
     operator fun plus(other: ExternalResults) = ExternalResults(
@@ -54,6 +57,7 @@ internal data class ExternalResults(
         tmdb = tmdb + other.tmdb,
         games = games + other.games,
         music = music + other.music,
+        software = software + other.software,
         error = error ?: other.error
     )
 }
@@ -88,7 +92,12 @@ internal object ExternalDbSearch {
             ExternalDbSource.TMDB -> idFromUrl(TMDB_URL, trimmed) ?: bareNumber
             ExternalDbSource.MANGADEX -> JikanSyncManager.extractMangaDexUuid(trimmed)?.let { ExternalIdQuery(it) }
             ExternalDbSource.IGDB, ExternalDbSource.RAWG -> bareNumber
-            ExternalDbSource.GOOGLE_BOOKS, ExternalDbSource.OPEN_LIBRARY, ExternalDbSource.MUSICBRAINZ -> null
+            ExternalDbSource.GOOGLE_BOOKS,
+            ExternalDbSource.OPEN_LIBRARY,
+            ExternalDbSource.MUSICBRAINZ,
+            ExternalDbSource.WIKIDATA,
+            ExternalDbSource.FLATHUB,
+            ExternalDbSource.APP_STORE -> null
         }
     }
 
@@ -182,7 +191,10 @@ internal object ExternalDbSearch {
             }
             ExternalDbSource.GOOGLE_BOOKS,
             ExternalDbSource.OPEN_LIBRARY,
-            ExternalDbSource.MUSICBRAINZ -> ExternalResults()
+            ExternalDbSource.MUSICBRAINZ,
+            ExternalDbSource.WIKIDATA,
+            ExternalDbSource.FLATHUB,
+            ExternalDbSource.APP_STORE -> ExternalResults()
         }
     }
 
@@ -250,9 +262,16 @@ internal object ExternalDbSearch {
                 }
                 mediaType == MediaType.ANIME || mediaType == MediaType.MOVIE || mediaType == MediaType.SHOW ->
                     JikanApiClient.queryAniListMultiple(query, isManga = false, subType = null, limit = LIMIT)
+                mediaType == MediaType.SOFTWARE -> Result.success(emptyList())
                 else -> JikanApiClient.queryAniListMultiple(query, isManga = mediaType.isReadType, subType = null, limit = LIMIT)
             }
             ExternalResults(mal = res.getOrDefault(emptyList()))
+        }
+        ExternalDbSource.WIKIDATA,
+        ExternalDbSource.FLATHUB,
+        ExternalDbSource.APP_STORE -> {
+            val res = SoftwareMetadataManager.searchSoftware(query, limit = LIMIT)
+            ExternalResults(software = res.getOrDefault(emptyList()), error = res.exceptionOrNull()?.message)
         }
     }
 

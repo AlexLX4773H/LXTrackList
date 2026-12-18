@@ -103,6 +103,13 @@ enum class GameSortOrder(val apiValue: String, val displayName: String) {
     RELEASE_DATE("first_release_date desc", "Release Date")
 }
 
+/** Software has no ratings worth sorting by: most Wikidata and Flathub hits carry none. */
+enum class SoftwareSortOrder(val displayName: String) {
+    POPULARITY("Most Popular"),
+    RELEASE_DATE("Release Date"),
+    TITLE("Title (A–Z)")
+}
+
 enum class MusicDiscoveryMode(val displayName: String, val iconEmoji: String) {
     TOP_CHARTS("Top Charts", "🔥"),
     BY_GENRE("By Genre", "🎸"),
@@ -780,6 +787,43 @@ sealed class DiscoveryFilter {
                 val tagsText = if (isSingleGenreAsBase) "" else formatDiscoveryTagSummary(includedTags.size, excludedTags.size)
                 val langText = formatLanguageLabel(originalLanguages)
                 return "$base$tagsText$langText"
+            }
+    }
+
+    /** Software Discover filter. Tags are [com.lx.tracklist.data.model.SoftwareGenres] names; no 18+ or language filter. */
+    data class Software(
+        val mode: ContentDiscoveryMode = ContentDiscoveryMode.MOST_POPULAR,
+        val year: Int? = AnimeSeason.currentYear(),
+        val startYear: Int? = null,
+        val endYear: Int? = year,
+        val sortOrder: SoftwareSortOrder = SoftwareSortOrder.POPULARITY,
+        override val includedTags: Set<String> = emptySet(),
+        override val excludedTags: Set<String> = emptySet(),
+        override val includedPlatforms: Set<String> = emptySet(),
+        override val excludedPlatforms: Set<String> = emptySet()
+    ) : DiscoveryFilter() {
+        override val adultMode: AdultMode get() = AdultMode.OFF
+        override val originalLanguages: Set<String> get() = emptySet()
+
+        val yearText: String
+            get() = when {
+                startYear != null && endYear != null && startYear != endYear -> "$startYear–$endYear"
+                endYear != null -> "$endYear"
+                year != null -> "$year"
+                startYear != null -> "$startYear"
+                else -> ""
+            }
+
+        override val label: String
+            get() {
+                val base = when (mode) {
+                    ContentDiscoveryMode.BY_YEAR -> "💻 Software $yearText".trim()
+                    ContentDiscoveryMode.MOST_POPULAR -> "🔥 Most Popular Software"
+                }
+                val sortText = formatDiscoverySortSuffix(base, sortOrder.displayName)
+                val platText = formatPlatformLabel(includedPlatforms)
+                val tagsText = formatDiscoveryTagSummary(includedTags.size, excludedTags.size)
+                return "$base$sortText$platText$tagsText"
             }
     }
 }

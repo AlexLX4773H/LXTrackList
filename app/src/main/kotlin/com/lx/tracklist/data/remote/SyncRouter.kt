@@ -11,6 +11,7 @@ enum class SyncJob(val displayName: String) {
     BOOKS("Books Sync"),
     GAMES("Games Sync"),
     MUSIC("Music Sync"),
+    SOFTWARE("Software Sync"),
     RESOLVE_IDS("Resolve IDs"),
     MAL_ACCOUNT("MyAnimeList Sync")
 }
@@ -41,6 +42,7 @@ object SyncRouter {
             }
             MediaType.GAME -> SyncJob.GAMES
             MediaType.MUSIC -> SyncJob.MUSIC
+            MediaType.SOFTWARE -> SyncJob.SOFTWARE
         }
     }
 }

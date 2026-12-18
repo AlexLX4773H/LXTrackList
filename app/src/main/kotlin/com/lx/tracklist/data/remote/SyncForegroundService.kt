@@ -66,6 +66,7 @@ class SyncForegroundService : Service() {
                    BookSyncManager.syncState.value.isRunning ||
                    GameSyncManager.syncState.value.isRunning ||
                    MusicSyncManager.syncState.value.isRunning ||
+                   SoftwareSyncManager.syncState.value.isRunning ||
                    TachiyomiResolverManager.resolveState.value.isRunning ||
                    MalSyncManager.syncState.value.isRunning
         }
@@ -154,6 +155,9 @@ class SyncForegroundService : Service() {
                 }
                 if (MusicSyncManager.syncState.value.isRunning) {
                     MusicSyncManager.cancelSync(ctx)
+                }
+                if (SoftwareSyncManager.syncState.value.isRunning) {
+                    SoftwareSyncManager.cancelSync(ctx)
                 }
                 if (TachiyomiResolverManager.resolveState.value.isRunning) {
                     TachiyomiResolverManager.cancelResolution(ctx)
@@ -257,6 +261,7 @@ class SyncForegroundService : Service() {
             if (BookSyncManager.syncState.value.isRunning) BookSyncManager.syncState.value.profileName else null,
             if (GameSyncManager.syncState.value.isRunning) GameSyncManager.syncState.value.profileName else null,
             if (MusicSyncManager.syncState.value.isRunning) MusicSyncManager.syncState.value.profileName else null,
+            if (SoftwareSyncManager.syncState.value.isRunning) SoftwareSyncManager.syncState.value.profileName else null,
             if (TachiyomiResolverManager.resolveState.value.isRunning) TachiyomiResolverManager.resolveState.value.profileName else null
         ).map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString(", ").takeIf { it.isNotBlank() }
     }
@@ -266,10 +271,10 @@ class SyncForegroundService : Service() {
         observerJob = serviceScope.launch {
             combine(
                 combine(JikanSyncManager.syncState, TmdbSyncManager.syncState, BookSyncManager.syncState) { j, t, b -> Triple(j, t, b) },
-                combine(GameSyncManager.syncState, MusicSyncManager.syncState) { g, mu -> Pair(g, mu) },
+                combine(GameSyncManager.syncState, MusicSyncManager.syncState, SoftwareSyncManager.syncState) { g, mu, sw -> Triple(g, mu, sw) },
                 combine(TachiyomiResolverManager.resolveState, MalSyncManager.syncState) { r, m -> Pair(r, m) }
-            ) { (jikan, tmdb, book), (game, music), (tachi, mal) ->
-                SyncCombinedState(jikan, tmdb, book, game, music, tachi, mal)
+            ) { (jikan, tmdb, book), (game, music, software), (tachi, mal) ->
+                SyncCombinedState(jikan, tmdb, book, game, music, software, tachi, mal)
             }.collect { combined ->
                 if (!combined.isAnyRunning) {
                     // Small grace delay to avoid flickering between sequential jobs
@@ -292,6 +297,7 @@ class SyncForegroundService : Service() {
         if (combined.book.isRunning) runningList.add(SyncJob.BOOKS.displayName)
         if (combined.game.isRunning) runningList.add(SyncJob.GAMES.displayName)
         if (combined.music.isRunning) runningList.add(SyncJob.MUSIC.displayName)
+        if (combined.software.isRunning) runningList.add(SyncJob.SOFTWARE.displayName)
         if (combined.tachi.isRunning) runningList.add(SyncJob.RESOLVE_IDS.displayName)
         if (combined.mal.isRunning) runningList.add(SyncJob.MAL_ACCOUNT.displayName)
 
@@ -343,6 +349,14 @@ class SyncForegroundService : Service() {
                     maxProgress = mu.totalCount
                     indeterminate = mu.totalCount == 0
                 }
+                combined.software.isRunning -> {
+                    val sw = combined.software
+                    title = "${SyncJob.SOFTWARE.displayName} (${sw.completedCount}/${sw.totalCount})"
+                    content = if (sw.currentTitle.isNotBlank()) "Fetching: ${sw.currentTitle}" else sw.statusMessage ?: "Updating software entries..."
+                    progress = sw.completedCount
+                    maxProgress = sw.totalCount
+                    indeterminate = sw.totalCount == 0
+                }
                 combined.tachi.isRunning -> {
                     val r = combined.tachi
                     title = "${SyncJob.RESOLVE_IDS.displayName} (${r.completedCount}/${r.totalCount})"
@@ -390,6 +404,11 @@ class SyncForegroundService : Service() {
                 totalComp += combined.music.completedCount
                 totalMax += combined.music.totalCount
             }
+            if (combined.software.isRunning) {
+                parts.add("${SyncJob.SOFTWARE.displayName}: ${combined.software.completedCount}/${combined.software.totalCount}")
+                totalComp += combined.software.completedCount
+                totalMax += combined.software.totalCount
+            }
             if (combined.tachi.isRunning) {
                 parts.add("${SyncJob.RESOLVE_IDS.displayName}: ${combined.tachi.completedCount}/${combined.tachi.totalCount}")
                 totalComp += combined.tachi.completedCount
@@ -412,6 +431,7 @@ class SyncForegroundService : Service() {
             if (combined.book.isRunning) combined.book.profileName else null,
             if (combined.game.isRunning) combined.game.profileName else null,
             if (combined.music.isRunning) combined.music.profileName else null,
+            if (combined.software.isRunning) combined.software.profileName else null,
             if (combined.tachi.isRunning) combined.tachi.profileName else null
         ).map { it.trim() }.filter { it.isNotBlank() }.distinct().joinToString(", ").takeIf { it.isNotBlank() }
 
@@ -492,10 +512,11 @@ class SyncForegroundService : Service() {
         val book: BookSyncProgress,
         val game: GameSyncProgress,
         val music: MusicSyncProgress,
+        val software: SoftwareSyncProgress,
         val tachi: TachiyomiResolveProgress,
         val mal: MalSyncProgress
     ) {
         val isAnyRunning: Boolean
-            get() = jikan.isRunning || tmdb.isRunning || book.isRunning || game.isRunning || music.isRunning || tachi.isRunning || mal.isRunning
+            get() = jikan.isRunning || tmdb.isRunning || book.isRunning || game.isRunning || music.isRunning || software.isRunning || tachi.isRunning || mal.isRunning
     }
 }

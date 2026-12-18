@@ -137,6 +137,13 @@ object JikanSyncManager {
         ) {
             return id.isNotBlank()
         }
+        if (canonSrc == ExternalSources.WIKIDATA ||
+            canonSrc == ExternalSources.FLATHUB ||
+            canonSrc == ExternalSources.APP_STORE ||
+            entry.mediaType == MediaType.SOFTWARE
+        ) {
+            return id.isNotBlank()
+        }
         if (isBook) {
             return id.isNotBlank()
         }

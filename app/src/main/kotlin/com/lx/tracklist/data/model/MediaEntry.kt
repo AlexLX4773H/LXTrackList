@@ -401,6 +401,11 @@ data class MediaEntry(
                 val totalListens = (if (isCompleted) 1 else 0) + rewatchCount
                 (totalListens * durSec) / 60.0
             }
+            MediaType.SOFTWARE -> {
+                val total = softwareTotalHours()
+                val used = customUnitCurrent.coerceAtLeast(0.0)
+                (used + rewatchCount * total) * 60.0
+            }
         }
     }
 
@@ -464,6 +469,11 @@ data class MediaEntry(
             }
             // COMPLETED/DROPPED already returned 0.0 above (DEAD-03)
             MediaType.MUSIC -> (durationMinutes ?: 0).toDouble() / 60.0
+            MediaType.SOFTWARE -> {
+                val total = softwareTotalHours()
+                val used = customUnitCurrent.coerceAtLeast(0.0)
+                (total - used).coerceAtLeast(0.0) * 60.0
+            }
         }
     }
 
@@ -601,6 +611,46 @@ data class MediaEntry(
     fun effectiveGameTrackingUnit(): TrackingUnit =
         TrackingUnit.sanitizeForMediaType(trackingUnit, MediaType.GAME)
 
+    fun softwareTotalHours(): Double =
+        if (customUnitTotal > 0.0) customUnitTotal else SOFTWARE_DEFAULT_TOTAL_HOURS
+
+    fun normalizeSoftwareHours(): MediaEntry {
+        if (mediaType != MediaType.SOFTWARE) return this
+        val used = customUnitCurrent.coerceAtLeast(0.0)
+        val total = maxOf(softwareTotalHours(), used)
+        return copy(
+            trackingUnit = TrackingUnit.CUSTOM,
+            customUnitLabel = SOFTWARE_HOURS_LABEL,
+            customUnitCurrent = used,
+            customUnitTotal = total
+        )
+    }
+
+    fun withSoftwareCompletedHours(): MediaEntry {
+        if (mediaType != MediaType.SOFTWARE) return this
+        val total = softwareTotalHours()
+        return copy(
+            trackingUnit = TrackingUnit.CUSTOM,
+            customUnitLabel = SOFTWARE_HOURS_LABEL,
+            customUnitTotal = total,
+            customUnitCurrent = maxOf(customUnitCurrent, total)
+        )
+    }
+
+    fun getSoftwarePlatformList(): List<String> = SoftwarePlatforms.parse(gamePlatforms)
+
+    private fun extractDescriptionLineValue(prefix: String): String? =
+        description?.lineSequence()
+            ?.map { it.trim() }
+            ?.firstOrNull { it.startsWith(prefix, ignoreCase = true) }
+            ?.substring(prefix.length)
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+
+    fun softwareWebsiteUrl(): String? = extractDescriptionLineValue("Website:")
+
+    fun softwareWikipediaUrl(): String? = extractDescriptionLineValue("Wikipedia:")
+
     val displayProgress: String
         get() = when (mediaType) {
             MediaType.ANIME, MediaType.SHOW -> {
@@ -709,6 +759,11 @@ data class MediaEntry(
                 listOf(durStr, trackStr).filter { it.isNotBlank() }.joinToString(" • ")
                     .ifBlank { status.getDisplayLabel(mediaType) }
             }
+            MediaType.SOFTWARE -> {
+                val total = softwareTotalHours()
+                val used = customUnitCurrent.coerceAtLeast(0.0)
+                "${formatCustomUnitValue(used)}/${formatCustomUnitValue(total)} $SOFTWARE_HOURS_LABEL"
+            }
         }
 
     fun formatMusicDuration(seconds: Int? = durationMinutes): String = Companion.formatMusicDuration(seconds)
@@ -771,6 +826,11 @@ data class MediaEntry(
             }
         }
         MediaType.MUSIC -> null
+        MediaType.SOFTWARE -> {
+            val total = softwareTotalHours()
+            val used = customUnitCurrent.coerceAtLeast(0.0)
+            (used / total).toFloat().coerceIn(0f, 1f)
+        }
     }
 
     private fun ratioOrNull(current: Int, denominator: Int): Float? =
@@ -788,6 +848,7 @@ data class MediaEntry(
         MediaType.MOVIE -> getEffectiveCurrentTimeSeconds() != null
         MediaType.GAME -> effectiveGameTrackingUnit() == TrackingUnit.CUSTOM && customUnitCurrent > 0.0
         MediaType.MUSIC -> false
+        MediaType.SOFTWARE -> customUnitCurrent > 0.0
     }
 
     /** Returns true when "+" should ask whether to move a planned entry into active tracking. */
@@ -812,12 +873,13 @@ data class MediaEntry(
         )
     }
 
-    /** Returns the user-facing step label for quick-increment actions ("+1", "+10 Pg", or "+5%"). */
+    /** Returns the user-facing step label for quick-increment actions ("+1", "+10 Pg", "+5%", or "+5h"). */
     fun progressStepLabel(): String = when (mediaType) {
         MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK ->
             if (effectivePrimaryReadingUnit() == TrackingUnit.PAGES) "+10 Pg" else "+1"
         MediaType.GAME ->
             if (effectiveGameTrackingUnit() == TrackingUnit.PERCENTAGE) "+5%" else "+1"
+        MediaType.SOFTWARE -> "+5h"
         else -> "+1"
     }
 
@@ -903,6 +965,20 @@ data class MediaEntry(
                     applyIncrementCompletion(isDone, now) { copy(customUnitCurrent = nextVal) }
                 }
             }
+            MediaType.SOFTWARE -> {
+                val total = softwareTotalHours()
+                val used = customUnitCurrent.coerceAtLeast(0.0)
+                val next = if (used >= total) used else minOf(used + SOFTWARE_HOURS_STEP, total)
+                val isDone = next >= total
+                applyIncrementCompletion(isDone, now) {
+                    copy(
+                        trackingUnit = TrackingUnit.CUSTOM,
+                        customUnitLabel = SOFTWARE_HOURS_LABEL,
+                        customUnitTotal = total,
+                        customUnitCurrent = next
+                    )
+                }
+            }
         }
     }
 
@@ -972,6 +1048,19 @@ data class MediaEntry(
                 }
             }
             MediaType.MOVIE, MediaType.MUSIC -> copy(updatedAt = now)
+            MediaType.SOFTWARE -> {
+                val total = softwareTotalHours()
+                val used = customUnitCurrent.coerceAtLeast(0.0)
+                val next = (used - SOFTWARE_HOURS_STEP).coerceAtLeast(0.0)
+                copy(
+                    trackingUnit = TrackingUnit.CUSTOM,
+                    customUnitLabel = SOFTWARE_HOURS_LABEL,
+                    customUnitTotal = total,
+                    customUnitCurrent = next,
+                    status = if (status == MediaStatus.COMPLETED && next < total) MediaStatus.WATCHING else status,
+                    updatedAt = now
+                )
+            }
         }
     }
 
@@ -1059,7 +1148,7 @@ data class MediaEntry(
             MediaType.MANHWA -> "ko"
             MediaType.BOOK -> "en"
             MediaType.MOVIE, MediaType.SHOW -> "en"
-            MediaType.GAME, MediaType.MUSIC -> "en"
+            MediaType.GAME, MediaType.MUSIC, MediaType.SOFTWARE -> "en"
         }
     }
 
@@ -1190,7 +1279,7 @@ data class MediaEntry(
         val diff = nextEpoch - now
         if (diff <= 0) {
             return when (mediaType) {
-                MediaType.MOVIE, MediaType.GAME, MediaType.MUSIC -> "Releasing today"
+                MediaType.MOVIE, MediaType.GAME, MediaType.MUSIC, MediaType.SOFTWARE -> "Releasing today"
                 MediaType.MANGA, MediaType.MANHWA, MediaType.BOOK -> "Publishing today"
                 MediaType.SHOW, MediaType.ANIME -> if (isNotYetAiredOrPublished) "Premieres today" else "Airing now"
             }
@@ -1239,6 +1328,9 @@ data class MediaEntry(
         const val DEFAULT_ANIME_EPISODE_MINUTES = 24
         const val DEFAULT_SHOW_EPISODE_MINUTES = 45
         const val DEFAULT_MOVIE_MINUTES = 100
+        const val SOFTWARE_DEFAULT_TOTAL_HOURS = 100.0
+        const val SOFTWARE_HOURS_STEP = 5.0
+        const val SOFTWARE_HOURS_LABEL = "Hours"
         internal const val WEEKLY_INTERVAL_MS = 7L * 24 * 60 * 60 * 1000L
         private const val UNSCHEDULED_STALL_BUFFER_WEEKS = 12
 

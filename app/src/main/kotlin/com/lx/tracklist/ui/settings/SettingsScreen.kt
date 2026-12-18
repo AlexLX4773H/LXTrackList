@@ -190,6 +190,7 @@ import com.lx.tracklist.data.remote.GameApiConfig
 import com.lx.tracklist.data.remote.GameSyncProgress
 import com.lx.tracklist.data.remote.JikanSyncProgress
 import com.lx.tracklist.data.remote.MusicSyncProgress
+import com.lx.tracklist.data.remote.SoftwareSyncProgress
 import com.lx.tracklist.data.remote.SyncJob
 import com.lx.tracklist.data.remote.SyncJobReadiness
 import com.lx.tracklist.data.remote.TachiyomiResolveProgress
@@ -254,6 +255,7 @@ fun SettingsScreen(
     val bookSyncState by viewModel.bookSyncState.collectAsState()
     val gameSyncState by viewModel.gameSyncState.collectAsState()
     val musicSyncState by viewModel.musicSyncState.collectAsState()
+    val softwareSyncState by viewModel.softwareSyncState.collectAsState()
     val malSyncState by viewModel.malSyncState.collectAsState()
     val tachiyomiResolveState by viewModel.tachiyomiResolveState.collectAsState()
     val context = LocalContext.current
@@ -1349,6 +1351,7 @@ fun SettingsScreen(
                         bookSyncState = bookSyncState,
                         gameSyncState = gameSyncState,
                         musicSyncState = musicSyncState,
+                        softwareSyncState = softwareSyncState,
                         tachiyomiResolveState = tachiyomiResolveState,
                         malSyncState = malSyncState,
                         selectedSubMenu = currentSelection,
@@ -1402,6 +1405,7 @@ fun SettingsScreen(
                             bookSyncState = bookSyncState,
                             gameSyncState = gameSyncState,
                             musicSyncState = musicSyncState,
+                            softwareSyncState = softwareSyncState,
                             tachiyomiResolveState = tachiyomiResolveState,
                             refetchEntryCounts = state.refetchEntryCounts,
                             dataFolderPath = StorageHelper.getDisplayDataFolderPath(context, state.homeFolderPath),
@@ -1430,6 +1434,11 @@ fun SettingsScreen(
                                 viewModel.startMusicSync(context, force, replaceCustom)
                             },
                             onCancelMusicSync = { viewModel.cancelMusicSync(context) },
+                            onStartSoftwareSync = { force, replaceCustom ->
+                                ensureNotificationPermission()
+                                viewModel.startSoftwareSync(context, force, replaceCustom)
+                            },
+                            onCancelSoftwareSync = { viewModel.cancelSoftwareSync(context) },
                             onStartTachiyomiResolution = {
                                 ensureNotificationPermission()
                                 viewModel.startTachiyomiResolution(context)
@@ -1520,6 +1529,7 @@ fun SettingsScreen(
                             bookSyncState = bookSyncState,
                             gameSyncState = gameSyncState,
                             musicSyncState = musicSyncState,
+                            softwareSyncState = softwareSyncState,
                             tachiyomiResolveState = tachiyomiResolveState,
                             malSyncState = malSyncState,
                             selectedSubMenu = null,
@@ -1581,6 +1591,7 @@ fun SettingsScreen(
                             bookSyncState = bookSyncState,
                             gameSyncState = gameSyncState,
                             musicSyncState = musicSyncState,
+                            softwareSyncState = softwareSyncState,
                             tachiyomiResolveState = tachiyomiResolveState,
                             refetchEntryCounts = state.refetchEntryCounts,
                             dataFolderPath = StorageHelper.getDisplayDataFolderPath(context, state.homeFolderPath),
@@ -1609,6 +1620,11 @@ fun SettingsScreen(
                                 viewModel.startMusicSync(context, force, replaceCustom)
                             },
                             onCancelMusicSync = { viewModel.cancelMusicSync(context) },
+                            onStartSoftwareSync = { force, replaceCustom ->
+                                ensureNotificationPermission()
+                                viewModel.startSoftwareSync(context, force, replaceCustom)
+                            },
+                            onCancelSoftwareSync = { viewModel.cancelSoftwareSync(context) },
                             onStartTachiyomiResolution = {
                                 ensureNotificationPermission()
                                 viewModel.startTachiyomiResolution(context)
@@ -2058,6 +2074,7 @@ private fun SettingsMainMenu(
     bookSyncState: BookSyncProgress,
     gameSyncState: GameSyncProgress,
     musicSyncState: MusicSyncProgress,
+    softwareSyncState: SoftwareSyncProgress = SoftwareSyncProgress(),
     tachiyomiResolveState: TachiyomiResolveProgress,
     malSyncState: MalSyncProgress,
     selectedSubMenu: SettingsSubMenu?,
@@ -2106,7 +2123,8 @@ private fun SettingsMainMenu(
                 isGameRunning = gameSyncState.isRunning,
                 isMusicRunning = musicSyncState.isRunning,
                 isResolveIdsRunning = tachiyomiResolveState.isRunning,
-                isMalPullRunning = malSyncState.isRunning
+                isMalPullRunning = malSyncState.isRunning,
+                isSoftwareRunning = softwareSyncState.isRunning
             )
             SettingsMenuItem(
                 icon = Icons.Default.Sync,
@@ -2474,6 +2492,7 @@ private fun defaultTrackingUnitForBaseType(
 ): TrackingUnit {
     return when {
         mediaType.isReadType -> TrackingUnit.sanitizeForMediaType(currentUnit, mediaType)
+        mediaType == MediaType.SOFTWARE -> TrackingUnit.CUSTOM
         mediaType == MediaType.GAME || mediaType == MediaType.MUSIC -> TrackingUnit.PERCENTAGE
         else -> TrackingUnit.CHAPTERS
     }
@@ -3864,6 +3883,7 @@ private fun SyncJobsContent(
     bookSyncState: BookSyncProgress,
     gameSyncState: GameSyncProgress,
     musicSyncState: MusicSyncProgress,
+    softwareSyncState: SoftwareSyncProgress = SoftwareSyncProgress(),
     tachiyomiResolveState: TachiyomiResolveProgress,
     refetchEntryCounts: Map<SyncJob, Int> = emptyMap(),
     dataFolderPath: String = StorageHelper.getDisplayDataFolderPath(),
@@ -3877,6 +3897,8 @@ private fun SyncJobsContent(
     onCancelGameSync: () -> Unit,
     onStartMusicSync: (Boolean, Boolean) -> Unit,
     onCancelMusicSync: () -> Unit,
+    onStartSoftwareSync: (Boolean, Boolean) -> Unit = { _, _ -> },
+    onCancelSoftwareSync: () -> Unit = {},
     onStartTachiyomiResolution: () -> Unit,
     onCancelTachiyomiResolution: () -> Unit,
     modifier: Modifier = Modifier
@@ -3953,6 +3975,7 @@ private fun SyncJobsContent(
             bookSyncState.isRunning ||
             gameSyncState.isRunning ||
             musicSyncState.isRunning ||
+            softwareSyncState.isRunning ||
             tachiyomiResolveState.isRunning
 
         DisposableEffect(lifecycleOwner) {
@@ -4129,6 +4152,7 @@ private fun SyncJobsContent(
                         SyncJob.BOOKS -> onStartBookSync(true, replaceCustom)
                         SyncJob.GAMES -> onStartGameSync(true, replaceCustom)
                         SyncJob.MUSIC -> onStartMusicSync(true, replaceCustom)
+                        SyncJob.SOFTWARE -> onStartSoftwareSync(true, replaceCustom)
                         else -> Unit
                     }
                 },
@@ -4311,6 +4335,30 @@ private fun SyncJobsContent(
                 )
             ),
             onCancel = onCancelMusicSync
+        )
+
+        SyncJobCard(
+            title = SyncJob.SOFTWARE.displayName,
+            description = "Fetches app icons, developers, descriptions, platforms, licenses, release dates and links for Software from Wikidata, Wikipedia, Flathub and the App Store.",
+            icon = getCategoryIcon(MediaType.SOFTWARE),
+            state = SyncJobReadiness.softwareUiState(softwareSyncState),
+            primaryActions = listOf(
+                SyncJobAction(
+                    label = "Fetch Missing",
+                    onClick = { onStartSoftwareSync(false, false) },
+                    icon = Icons.Default.Sync
+                ),
+                SyncJobAction(
+                    label = "Re-fetch All",
+                    onClick = {
+                        replaceCustomCovers = false
+                        pendingRefetchJob = SyncJob.SOFTWARE
+                    },
+                    icon = Icons.Default.Refresh,
+                    style = SyncJobActionStyle.SECONDARY
+                )
+            ),
+            onCancel = onCancelSoftwareSync
         )
 
         SyncJobCard(

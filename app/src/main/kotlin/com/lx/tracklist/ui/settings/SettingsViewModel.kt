@@ -35,6 +35,7 @@ import com.lx.tracklist.data.remote.AppUpdateStatus
 import com.lx.tracklist.data.remote.BookSyncManager
 import com.lx.tracklist.data.remote.JikanSyncManager
 import com.lx.tracklist.data.remote.MusicSyncManager
+import com.lx.tracklist.data.remote.SoftwareSyncManager
 import com.lx.tracklist.data.remote.SyncJob
 import com.lx.tracklist.data.remote.TachiyomiResolverManager
 import com.lx.tracklist.data.remote.TmdbSyncManager
@@ -585,6 +586,7 @@ class SettingsViewModel(
     val bookSyncState = BookSyncManager.syncState
     val gameSyncState = com.lx.tracklist.data.remote.GameSyncManager.syncState
     val musicSyncState = MusicSyncManager.syncState
+    val softwareSyncState = SoftwareSyncManager.syncState
     val malSyncState = com.lx.tracklist.data.remote.mal.MalSyncManager.syncState
     val tachiyomiResolveState = TachiyomiResolverManager.resolveState
 
@@ -593,6 +595,7 @@ class SettingsViewModel(
     val bookLastResult = BookSyncManager.lastResult
     val gameLastResult = com.lx.tracklist.data.remote.GameSyncManager.lastResult
     val musicLastResult = MusicSyncManager.lastResult
+    val softwareLastResult = SoftwareSyncManager.lastResult
     val malLastResult = com.lx.tracklist.data.remote.mal.MalSyncManager.lastResult
     val tachiyomiResolveLastResult = TachiyomiResolverManager.lastResult
 
@@ -681,7 +684,8 @@ class SettingsViewModel(
                     SyncJob.TMDB to entries.count { TmdbSyncManager.isTmdbSource(it) && it.title.isNotBlank() },
                     SyncJob.BOOKS to entries.count { BookSyncManager.isBookSource(it) && it.title.isNotBlank() },
                     SyncJob.GAMES to entries.count { com.lx.tracklist.data.remote.GameSyncManager.isGameSource(it) && it.title.isNotBlank() },
-                    SyncJob.MUSIC to entries.count { MusicSyncManager.isMusicSource(it) && it.title.isNotBlank() }
+                    SyncJob.MUSIC to entries.count { MusicSyncManager.isMusicSource(it) && it.title.isNotBlank() },
+                    SyncJob.SOFTWARE to entries.count { SoftwareSyncManager.isSoftwareSource(it) && it.title.isNotBlank() }
                 )
                 _uiState.update { it.copy(refetchEntryCounts = counts) }
             }
@@ -786,6 +790,26 @@ class SettingsViewModel(
 
     fun cancelMusicSync(context: Context? = null) {
         MusicSyncManager.cancelSync(context)
+    }
+
+    fun startSoftwareSync(
+        context: Context,
+        forceRefresh: Boolean = false,
+        replaceCustomCovers: Boolean = false
+    ) {
+        val user = _uiState.value.activeUser
+        SoftwareSyncManager.syncLibrary(
+            context = context,
+            repository = repository,
+            profileId = user.id,
+            profileName = user.name,
+            forceRefresh = forceRefresh,
+            replaceCustomCovers = replaceCustomCovers
+        )
+    }
+
+    fun cancelSoftwareSync(context: Context? = null) {
+        SoftwareSyncManager.cancelSync(context)
     }
 
     fun startTachiyomiResolution(context: Context) {

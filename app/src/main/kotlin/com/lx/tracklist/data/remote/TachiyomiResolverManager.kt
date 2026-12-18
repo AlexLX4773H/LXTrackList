@@ -122,7 +122,7 @@ object TachiyomiResolverManager {
     }
 
     fun isEligibleForResolution(entry: MediaEntry): Boolean {
-        if (entry.mediaType == MediaType.MUSIC) return false
+        if (entry.mediaType == MediaType.MUSIC || entry.mediaType == MediaType.SOFTWARE) return false
         if (entry.title.isBlank()) return false
         if (entry.mediaType == MediaType.GAME) {
             val hasValidGameSource = entry.externalSource.equals("IGDB", ignoreCase = true) ||
@@ -261,7 +261,9 @@ object TachiyomiResolverManager {
                     reason = "skipped — not supported (${entry.mediaType.singularName})"
                 )
             }
-        val eligible = pool.filter { it.title.isNotBlank() && it.mediaType != MediaType.MUSIC }
+        val eligible = pool.filter {
+            it.title.isNotBlank() && it.mediaType != MediaType.MUSIC && it.mediaType != MediaType.SOFTWARE
+        }
         return eligible to skippedMusic
     }
 
@@ -986,7 +988,7 @@ object TachiyomiResolverManager {
         context: Context?,
         skipExistingIdCheck: Boolean = false
     ): ResolutionOutcome {
-        if (entry.mediaType == MediaType.MUSIC) {
+        if (entry.mediaType == MediaType.MUSIC || entry.mediaType == MediaType.SOFTWARE) {
             return ResolutionOutcome.Skipped(
                 SkippedItemReport(
                     entryId = entry.id,

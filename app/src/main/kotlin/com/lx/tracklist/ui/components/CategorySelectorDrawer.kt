@@ -18,6 +18,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.LiveTv
@@ -286,5 +287,6 @@ fun getCategoryIcon(type: MediaType): ImageVector {
         MediaType.BOOK -> Icons.Default.Book
         MediaType.GAME -> Icons.Default.SportsEsports
         MediaType.MUSIC -> Icons.Default.MusicNote
+        MediaType.SOFTWARE -> Icons.Default.Apps
     }
 }

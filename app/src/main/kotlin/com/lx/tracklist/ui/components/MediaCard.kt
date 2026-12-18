@@ -77,6 +77,9 @@ import com.lx.tracklist.ui.theme.parseHexColor
 import java.util.Date
 import java.util.Locale
 
+internal fun softwareCoverContentScale(mediaType: MediaType): ContentScale =
+    if (mediaType == MediaType.SOFTWARE) ContentScale.Fit else ContentScale.Crop
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaCard(
@@ -238,8 +241,12 @@ fun MediaCard(
                                 SubcomposeAsyncImage(
                                     model = entry.coverImageUri,
                                     contentDescription = entry.title,
-                                    modifier = Modifier.fillMaxSize(),
-                                    contentScale = ContentScale.Crop,
+                                    modifier = if (entry.mediaType == MediaType.SOFTWARE) {
+                                        Modifier.fillMaxSize().padding(12.dp)
+                                    } else {
+                                        Modifier.fillMaxSize()
+                                    },
+                                    contentScale = softwareCoverContentScale(entry.mediaType),
                                     success = {
                                         com.lx.tracklist.data.local.FailedCoverTracker.markSuccess(entry.id, entry.coverImageUri)
                                         SubcomposeAsyncImageContent()
@@ -466,6 +473,23 @@ fun MediaCard(
                                             val extra = if (platforms.size > 2) " +${platforms.size - 2}" else ""
                                             Text(
                                                 text = "🎮 $firstTwo$extra",
+                                                style = MaterialTheme.typography.cardBadge,
+                                                color = colors.primary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier
+                                                    .weight(1f, fill = false)
+                                                    .background(colors.primary.copy(alpha = 0.15f), RoundedCornerShape(4.dp))
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    } else if (entry.mediaType == MediaType.SOFTWARE) {
+                                        val platforms = entry.getSoftwarePlatformList()
+                                        if (platforms.isNotEmpty()) {
+                                            val firstTwo = platforms.take(2).joinToString(", ")
+                                            val extra = if (platforms.size > 2) " +${platforms.size - 2}" else ""
+                                            Text(
+                                                text = "💻 $firstTwo$extra",
                                                 style = MaterialTheme.typography.cardBadge,
                                                 color = colors.primary,
                                                 maxLines = 1,

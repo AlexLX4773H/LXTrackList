@@ -2,7 +2,7 @@
 
 <p align="center">
   <strong>An offline-first Android app for tracking what you watch, read, play, and listen to.</strong><br>
-  Anime, manga, manhwa, movies, TV shows, books, music, games, and your own custom categories, all in one library.
+  Anime, manga, manhwa, movies, TV shows, books, music, video games, software, and your own custom categories, all in one library.
 </p>
 
 <p align="center">
@@ -23,7 +23,7 @@
 
 ## Overview
 
-LX Track List is an open-source Android app that keeps all your media in one private library. You don't have to split your lists across MyAnimeList, AniList, Letterboxd, TV Time, MangaDex, Tachiyomi, Goodreads, IGDB, MusicBrainz, and Spotify. Anime, manga, manhwa, movies, TV shows, books, music, video games, and custom media all go into one database on your phone.
+LX Track List is an open-source Android app that keeps all your media in one private library. You don't have to split your lists across MyAnimeList, AniList, Letterboxd, TV Time, MangaDex, Tachiyomi, Goodreads, IGDB, MusicBrainz, and Spotify. Anime, manga, manhwa, movies, TV shows, books, music, video games, software, and custom media all go into one database on your phone.
 
 It's written in Kotlin with Jetpack Compose (Material 3) and Room (SQLite). The default look is pure OLED black with a `#A7EF60` neon-lime accent, and you can switch to a theme pack or pick your own accent color. Your data stays on your device.
 
@@ -117,6 +117,7 @@ One Open ▾ dropdown in Search & Discover, Edit Entity (Sync from External DB),
 - Light novels: AniList, MyAnimeList (MAL), BookWalker, and MangaDex.
 - Books: Google Books, Open Library, and Goodreads.
 - Music: MusicBrainz, Apple Music, Spotify, and YouTube Music.
+- Software: Wikidata, Wikipedia, Flathub, App Store, and Official website.
 
 #### Kitsu links
 
@@ -138,7 +139,7 @@ Advanced Filters → Extra Options has a release-state toggle that depends on th
 
 - Anime and TV shows (*Airing / Not Yet Aired*): Off → Only Airing → Only Not Yet Aired → Finished.
 - Manga, manhwa, and books (*Publishing / Not Yet Published*): Off → Only Publishing → Only Not Yet Published → Finished.
-- Movies, games, and music (*Unreleased / Released*): Off → Only Unreleased → Only Released.
+- Movies, games, music, and software (*Unreleased / Released*): Off → Only Unreleased → Only Released.
 - All categories (*Ongoing / Unreleased*): Off → Only Ongoing → Only Unreleased → Finished.
 
 ### Video games
@@ -192,6 +193,13 @@ Resolve IDs also covers games: it matches unlinked or unverified entries to IGDB
 - The Open ▾ menu links to MusicBrainz, Apple Music, Spotify, and YouTube Music from Search & Discover, Add/Edit, Details, and the Related track sheets. Spotify links open the song page, as described in [Spotify links](#spotify-links).
 - The music sync job (`MusicSyncManager`) runs from Settings → External Sync Jobs, or from multi-select on Home and Library. It offers Fetch Missing and Re-fetch All, shows a progress bar with Cancel Sync, runs in `SyncForegroundService`, and caches high-resolution album art from iTunes and the Cover Art Archive.
 
+### Software
+
+- **Status labels & tracking unit:** Uses *Using*, *Plan to Use*, *Completed*, *On Hold*, *Dropped*, and *Revisiting* / *Revisited*. Progress tracks **hours used** (decimals allowed) against a **target total** (defaults to `100` hours), with a `+5h` quick-step button on cards, automatic completion on reaching the target, and automatic hour fill to `max(used, target)` when marked Completed.
+- **Platforms & app icons:** Supports canonical platforms (`Windows`, `macOS`, `Linux`, `Android`, `iOS`, `iPadOS`, `ChromeOS`, `Web`) plus custom user entries. Cards display a `💻` platform badge and frame square app icons with `ContentScale.Fit` and 12 dp padding instead of cropping logos.
+- **Keyless metadata providers & attribution:** Searches and merges metadata across **Wikidata** (CC0: entities, developers, platforms, licenses, Wikidata aliases, Wikimedia Commons SVG/PNG icons, release dates), **Wikipedia** (CC BY-SA intro extracts attributed via a `Wikipedia:` line in the description and an option in the Open menu), **Flathub** (Linux Flatpak catalog, high-res icons, categories, licenses), and **Apple App Store** (macOS/iOS/iPadOS platforms, 512 px icons, release dates, scaled 0–10 ratings when ≥ 5 user ratings exist). No API keys are required, and search displays `"Results from Wikidata, Flathub & the App Store"`.
+- **Software Sync job:** Settings → External Sync Jobs → **Software Sync** (`SoftwareSyncManager`) provides **Fetch Missing** and **Re-fetch All** (and works from Home/Library batch refresh), throttling App Store requests in background sync while keeping titles, statuses, scores, comments, and hours intact.
+
 ### In-app updates
 
 Settings can check GitHub Releases for a new version. You see the release title, notes, and publish date before you update. The APK downloads in the background with a progress bar, a byte counter, and a notification, and when it finishes Android's package installer opens through `FileProvider`.
@@ -221,6 +229,7 @@ Each media type has its own progress fields:
 - Books: pages read, total chapters, volumes, ISBN, and authors, from Google Books and Open Library.
 - Music: artist, album and track number, exact length (`m:ss`), listening dates, relisten count, genres, and the album's other tracks from Apple Music / iTunes, MusicBrainz, and the Cover Art Archive.
 - Video games: completion percentage (0–100%) or custom milestones (Levels, Cities, Chapters, Missions, Hours, Quests) with decimals allowed (`10.5` hours). Also platforms with their own icons (PC, PS, Xbox, Switch, Mobile, Retro), play dates, replay counts, and position in a franchise.
+- Software: hours used against a target total (default `100` hours, decimals allowed), revisit count, desktop/mobile/web platforms, developer credits, license, latest version, and links to Wikidata, Wikipedia, Flathub, the App Store, or the official website.
 - Custom categories and subcategories: make your own (*Donghua*, *Web Novels*, *Podcasts*, *Documentaries*, ...) with a tracking unit (Episodes, Chapters, Volumes, Pages) and a badge color.
 
 ### External databases and sync
@@ -229,16 +238,17 @@ Metadata providers fill in covers, runtimes, episode counts, scores, and synopse
 
 - IGDB and RAWG (games): search, platforms, release dates, IGDB/RAWG critic scores, average 100% completion times (`game_time_to_beats`), and high-resolution cover and grid art from SteamGridDB.
 - Apple Music / iTunes, MusicBrainz, and the Cover Art Archive (music): no API key needed. Track and album search, cover art, release dates, track numbers, genres, and album track lists (`ITunesApiClient`, `MusicBrainzApiClient`, `MusicMetadataManager`).
-- The games and music sync jobs in Settings → External Sync Jobs show a status badge (`SYNCING`, `CONNECTED`, `ONLINE`), a progress bar, the current title, pending and failed counts, and a Cancel button. Both offer Fetch Missing and Re-fetch All.
+- Wikidata, Wikipedia, Flathub, and Apple App Store (software): keyless merged search and sync (`WikidataApiClient`, `FlathubApiClient`, `AppStoreSoftwareApiClient`, `SoftwareMetadataManager`).
+- The games, music, and software sync jobs in Settings → External Sync Jobs show a status badge (`SYNCING`, `CONNECTED`, `ONLINE`, `READY`), a progress bar, the current title, pending and failed counts, and a Cancel button. Each offers Fetch Missing and Re-fetch All.
 - MyAnimeList through Jikan and AniList GraphQL: search and metadata for anime and manga, no key needed.
 - When an entry already has a MAL id, background and batch syncs fetch it by that id (`fetchAnimeDetailsById`, `fetchMangaDetailsById`) through Jikan API v4 and official MyAnimeList OAuth, so those titles don't fail to sync.
 - When AniList's record for an anime is out of date (no episode count, airing with no schedule, or finished with no end date), Refresh Metadata and the sync jobs check MyAnimeList by the entry's MAL id (`MalAnimeFacts`): the official MAL API with the build's `MAL_CLIENT_ID` first, then the title's MyAnimeList page. MAL's episode count, airing status, dates, and broadcast time replace AniList's; the score, poster, and title stay AniList's.
 - MyAnimeList shows visitors who aren't logged in one of its site icons in place of an 18+ title's poster: the blue "MyAnimeList" tile or the wide "MyAnimeList" banner (`twitter-card.png`). Jikan and the MAL page pass that image on. The app never saves one as a poster (`PlaceholderCovers` treats every image in MAL's `/img/sp/icon/` folder as a stand-in). An entry that already has one shows the app's placeholder on cards and the detail screen, is listed by the Placeholder cover filter, and is replaced by Fetch Missing even if the entry was synced moments ago. When no source has a real poster, Refresh Metadata and the sync jobs take the title's picture from the official MAL API (`MalPoster`, with the build's `MAL_CLIENT_ID`).
 - `PlaceholderCovers` also knows the other sources' stand-ins: MyAnimeList's "N/A" images (`na.gif`, `na_series`), AniList's `default.jpg`, Kitsu's `missing.png`, MangaDex's `cover-placeholder.jpg`, IGDB's `nocover` images, Google Books' `no_cover_thumb.gif`, Open Library's `avatar_book` icons and `-1` cover ids, Goodreads' `/nophoto/` images, and common no-image file names (`no-image.png`, `nocover.jpg`, `placeholder.png`) from Mihon/Tachiyomi and CSV imports. TMDB, RAWG, Steam, SteamGridDB, iTunes, and the Cover Art Archive have no stand-in image: a missing cover there is empty or fails to load.
-- Every sync job run (Anime & Manga, Movies & TV, Books, Games, Music) writes a text log to `/LXTrackList/data/sync job logs/`, such as `Anime_Manga_Sync_20261208_125102.txt`. It records the mode, profile, and start time, then one line per entry (updated and what changed, no change, or failed and why), then how the run ended. Each job keeps its newest 20 logs.
+- Every sync job run (Anime & Manga, Movies & TV, Books, Games, Music, Software) writes a text log to `/LXTrackList/data/sync job logs/`, such as `Anime_Manga_Sync_20261208_125102.txt`. It records the mode, profile, and start time, then one line per entry (updated and what changed, no change, or failed and why), then how the run ended. Each job keeps its newest 20 logs.
 - When AniList or Jikan answers HTTP 429 (too many requests), the app leaves that service alone for as long as it asks, up to about a minute, instead of sending more requests that would extend the block. The Anime & Manga sync job waits that time out, retries the entry instead of failing it, and notes the wait in its log.
 - Two-way MyAnimeList sync: log in with OAuth2 (it's opt-in) and your progress, scores, and watch/read statuses sync with your MAL account in both directions.
-- `SyncForegroundService` runs the heavy batch jobs (MAL, TMDB, MangaDex, Books, Games, Music, and ID resolution) as an Android foreground service, with progress notifications and battery optimization settings.
+- `SyncForegroundService` runs the heavy batch jobs (MAL, TMDB, MangaDex, Books, Games, Music, Software, and ID resolution) as an Android foreground service, with progress notifications and battery optimization settings.
 - TMDB (movies and TV): search, seasonal discovery, high-resolution posters, release dates, runtimes, and season and episode breakdowns.
   - Production companies (Studio) and broadcast networks (Network, shown in the *Creator / Network* field on TV shows) are added to the description and shown as chips in search previews. Every update job keeps them current.
   - If your ISP blocks TMDB, the app uses DNS-over-HTTPS (Cloudflare and Google DNS) and switches between `api.themoviedb.org` and `api.tmdb.org`, so it stays reachable on restricted networks.
@@ -301,6 +311,7 @@ When you edit an entry, the Sync from External DB dialog offers sources that fit
 - Anime: `MAL`, `AniList`, and `TMDB`.
 - Books and light novels: `Google Books`, `Open Library`, `AniList`, and `MAL`.
 - Music: a single combined `Apple Music / MusicBrainz` source.
+- Software: `Wikidata`, `Flathub`, and `App Store` (merged multi-provider search).
 
 You can type a title, an id, or paste the source's link. The source pills scroll sideways and stay on one line. The Open ▾ button links to IGDB, RAWG, SteamGridDB, TMDB, IMDb, Rotten Tomatoes, MAL, AniList, Kitsu, MusicBrainz, Apple Music, Spotify, and YouTube Music. Result cards expand to show the cover, full synopsis, broadcast schedule, release year, ratings, and genre tags.
 
@@ -324,6 +335,7 @@ You can type a title, an id, or paste the source's link. The source pills scroll
 | **Books** | Pages, Chapters, Volumes | `1.5 min` per page (fallback: `10 min`/ch, `180 min`/vol) | `(Pages + (Reread × Total Pages)) × 1.5 min` | `(Total Pages - Read Pages) × 1.5 min / 1440` | Rereads multiply total pages (or chapters/volumes) into cumulative read time |
 | **Music** | Tracks & Duration (`m:ss`) | Track length in seconds (`durationMinutes / 60` min) | `((1 if Completed else 0) + Relistens) × Track Sec / 60` | `Track Sec / 60 / 1440` *(0 if Completed)* | Relisten counter multiplies track duration and accumulates total listening time |
 | **Video Games** | Custom Units & % | Average 100% completion time (IGDB/RAWG or manual hours) | `((Progress % / 100) + Replay) × Completion Time` *(or Hours × 60m)* | `((100 - Progress %) / 100) × Completion Time / 1440` (uncompleted titles) | Replay counter tracks total completed playthroughs ("Replayed") |
+| **Software** | Hours Used & Target Total (`100`h default) | Direct hours (`customUnitCurrent`) | `(Hours Used + (Revisit × Target Total)) × 60` min | `(Target Total - Hours Used).coerceAtLeast(0) × 60 / 1440` *(0 if Completed/Dropped)* | Each finished revisit adds one full target total (`Revisited`) |
 | **Custom Categories**| Custom Units | Inherits Watch or Read rate depending on category type | Computed using respective Video or Reading formulas | Remaining units converted based on category type | Rewatch/reread multiplier mirrors primary media archetype |
 
 A few rules behind the numbers:
@@ -360,8 +372,8 @@ Backups of a profile with a passkey are encrypted with that passkey. That covers
 - MyAnimeList XML, as plain `.xml` or compressed `.xml.gz`, for anime and manga.
 - Tachiyomi / Mihon backups (`.tachibk` / `.proto.gz`). The status comes from the chapters you've read: none → Plan to Read, some → Reading, all → Completed. A series that's still ongoing stays in Reading even when you're caught up. Tracker statuses and category names don't set the status.
 - Jellyfin server backups (the `.zip` from Jellyfin's Backup feature). Pick one Jellyfin user and the libraries to import. Watched, in progress, and unwatched become Completed, Watching, and Plan to Watch. A series is Completed only when every episode is watched and the show has ended; if you're caught up on a show that's still airing, it's Watching.
-- Generic CSV with the standard columns (see the [sample below](#1-sample-input-csv-csv-for-load--import)).
-- JSON, the app's own full backup format.
+- Generic CSV with the standard columns (see the [sample below](#1-sample-input-csv-csv-for-load--import)). For `Software` rows (`type` = `Software`, `App`, `Apps`, or `Program`), hours used read from `hoursused`/`usedhours` or `progress`, and target hours from `totalhours`/`targethours` (defaulting to `100` and normalized so total ≥ used); the `hours` column keeps its Games meaning and is ignored for Software.
+- JSON, the app's own full backup format. **Compatibility note:** Older app versions (≤ 1.0.7) map unknown `SOFTWARE` types to `ANIME` via `Converters.toMediaType`'s fallback, so backups containing Software entries should not be restored into older builds.
 
 #### Export
 

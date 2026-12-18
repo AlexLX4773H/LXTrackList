@@ -15,71 +15,79 @@ enum class MediaType(
     SHOW("TV Shows", "TV Show", true, false),
     BOOK("Books", "Book", false, true),
     GAME("Games", "Game", false, false, true),
-    MUSIC("Music", "Track", false, false, false, true);
+    MUSIC("Music", "Track", false, false, false, true),
+    SOFTWARE("Software", "Software", false, false);
 
     fun getCreatorRoleLabel(): String = when (this) {
         MUSIC -> "Artist"
         ANIME -> "Studio"
         MANGA, MANHWA, BOOK -> "Author"
-        GAME -> "Developer"
+        GAME, SOFTWARE -> "Developer"
         MOVIE -> "Director"
         SHOW -> "Creator / Network"
     }
 
-    /** Present-tense base verb for consuming this media type (Watch / Read / Play / Listen). */
+    /** Present-tense base verb for consuming this media type (Watch / Read / Play / Listen / Use). */
     fun consumeVerb(): String = when (this) {
         ANIME, MOVIE, SHOW -> "Watch"
         MANGA, MANHWA, BOOK -> "Read"
         GAME -> "Play"
         MUSIC -> "Listen"
+        SOFTWARE -> "Use"
     }
 
-    /** Past-tense verb for consuming this media type (Watched / Read / Played / Listened). */
+    /** Past-tense verb for consuming this media type (Watched / Read / Played / Listened / Used). */
     fun consumeVerbPast(): String = when (this) {
         ANIME, MOVIE, SHOW -> "Watched"
         MANGA, MANHWA, BOOK -> "Read"
         GAME -> "Played"
         MUSIC -> "Listened"
+        SOFTWARE -> "Used"
     }
 
-    /** Progressive (-ing) verb for active consumption (Watching / Reading / Playing / Listening). */
+    /** Progressive (-ing) verb for active consumption (Watching / Reading / Playing / Listening / Using). */
     fun consumeVerbIng(): String = when (this) {
         ANIME, MOVIE, SHOW -> "Watching"
         MANGA, MANHWA, BOOK -> "Reading"
         GAME -> "Playing"
         MUSIC -> "Listening"
+        SOFTWARE -> "Using"
     }
 
-    /** Base repeat verb (Rewatch / Reread / Replay / Relisten). */
+    /** Base repeat verb (Rewatch / Reread / Replay / Relisten / Revisit). */
     fun repeatVerb(): String = when (this) {
         ANIME, MOVIE, SHOW -> "Rewatch"
         MANGA, MANHWA, BOOK -> "Reread"
         GAME -> "Replay"
         MUSIC -> "Relisten"
+        SOFTWARE -> "Revisit"
     }
 
-    /** Progressive repeat label (Rewatching / Rereading / Replaying / Relistening). */
+    /** Progressive repeat label (Rewatching / Rereading / Replaying / Relistening / Revisiting). */
     fun repeatingLabel(): String = when (this) {
         ANIME, MOVIE, SHOW -> "Rewatching"
         MANGA, MANHWA, BOOK -> "Rereading"
         GAME -> "Replaying"
         MUSIC -> "Relistening"
+        SOFTWARE -> "Revisiting"
     }
 
-    /** Past-tense repeat label (Rewatched / Reread / Replayed / Relistened). */
+    /** Past-tense repeat label (Rewatched / Reread / Replayed / Relistened / Revisited). */
     fun repeatedLabel(): String = when (this) {
         ANIME, MOVIE, SHOW -> "Rewatched"
         MANGA, MANHWA, BOOK -> "Reread"
         GAME -> "Replayed"
         MUSIC -> "Relistened"
+        SOFTWARE -> "Revisited"
     }
 
-    /** Repeat-count label (Times Rewatched / Times Reread / Times Replayed / Times Relistened). */
+    /** Repeat-count label (Times Rewatched / Times Reread / Times Replayed / Times Relistened / Times Revisited). */
     fun timesRepeatedLabel(): String = when (this) {
         ANIME, MOVIE, SHOW -> "Times Rewatched"
         MANGA, MANHWA, BOOK -> "Times Reread"
         GAME -> "Times Replayed"
         MUSIC -> "Times Relistened"
+        SOFTWARE -> "Times Revisited"
     }
 
     /** Personal dates section label (My Watching Dates / My Reading Dates / ...). */
@@ -88,34 +96,35 @@ enum class MediaType(
         MANGA, MANHWA, BOOK -> "My Reading Dates"
         GAME -> "My Playing Dates"
         MUSIC -> "My Listening Dates"
+        SOFTWARE -> "My Usage Dates"
     }
 
     /** Short uppercase badge for unreleased items (NYA / NYP / UNRELEASED). */
     fun unreleasedBadge(): String = when (this) {
         ANIME, SHOW, MOVIE -> "NYA"
         MANGA, MANHWA, BOOK -> "NYP"
-        GAME, MUSIC -> "UNRELEASED"
+        GAME, MUSIC, SOFTWARE -> "UNRELEASED"
     }
 
     /** Short uppercase badge for ongoing items (AIRING / PUBLISHING / null). */
     fun ongoingBadge(): String? = when (this) {
         ANIME, SHOW -> "AIRING"
         MANGA, MANHWA, BOOK -> "PUBLISHING"
-        MOVIE, GAME, MUSIC -> null
+        MOVIE, GAME, MUSIC, SOFTWARE -> null
     }
 
     /** Title-Case label for unreleased items in running text and filters. */
     fun unreleasedLabel(): String = when (this) {
         ANIME, SHOW, MOVIE -> "Not Yet Aired"
         MANGA, MANHWA, BOOK -> "Not Yet Published"
-        GAME, MUSIC -> "Unreleased"
+        GAME, MUSIC, SOFTWARE -> "Unreleased"
     }
 
     /** Title-Case label for ongoing items in running text and filters. */
     fun ongoingLabel(): String? = when (this) {
         ANIME, SHOW -> "Airing"
         MANGA, MANHWA, BOOK -> "Publishing"
-        MOVIE, GAME, MUSIC -> null
+        MOVIE, GAME, MUSIC, SOFTWARE -> null
     }
 
     /** Category-specific placeholder examples when creating a new Subcategory. */
@@ -132,6 +141,7 @@ enum class MediaType(
             BOOK -> "e.g. Classics, Fantasy, Non-Fiction..."
             GAME -> "e.g. Backlog, Co-op, Indie..."
             MUSIC -> "e.g. Instrumental, Live, Remix..."
+            SOFTWARE -> "e.g. Productivity, Dev Tools, Creative..."
         }
     }
 
@@ -147,6 +157,7 @@ enum class MediaType(
             BOOK -> "e.g. Original language or subtitle"
             GAME -> "e.g. Regional title or edition name"
             MUSIC -> "e.g. Featured artist or remix title"
+            SOFTWARE -> "e.g. Former name or edition (Pro, Community)"
         }
     }
 
@@ -175,6 +186,7 @@ enum class MediaType(
                 "BOOK", "BOOKS", "LIGHT NOVEL", "LIGHT NOVELS", "LIGHTNOVEL", "NOVEL", "NOVELS", "LN" -> BOOK
                 "GAME", "GAMES", "VIDEO GAME", "VIDEO GAMES" -> GAME
                 "MUSIC", "SONG", "SONGS", "TRACK", "TRACKS", "ALBUM", "ALBUMS" -> MUSIC
+                "SOFTWARE", "SOFTWARES", "APP", "APPS", "APPLICATION", "APPLICATIONS", "PROGRAM", "PROGRAMS" -> SOFTWARE
                 else -> entries.firstOrNull {
                     it.name.equals(clean, ignoreCase = true) ||
                         it.displayName.equals(clean, ignoreCase = true) ||

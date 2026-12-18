@@ -57,6 +57,16 @@ enum class ConflictStrategy {
     MERGE
 }
 
+/**
+ * Returns IDs of Software entries needing hour fill when batch-updating to Completed, else empty.
+ */
+internal fun softwareIdsNeedingHourFill(entries: List<MediaEntry>, status: MediaStatus): List<Long> =
+    if (status == MediaStatus.COMPLETED) {
+        entries.filter { it.mediaType == MediaType.SOFTWARE }.map { it.id }
+    } else {
+        emptyList()
+    }
+
 data class DuplicateMergePair(
     val primary: MediaEntry,
     val duplicate: MediaEntry
@@ -178,6 +188,7 @@ class MediaRepository(
             com.lx.tracklist.data.remote.BookSyncManager.cancelSync(context)
             com.lx.tracklist.data.remote.GameSyncManager.cancelSync(context)
             com.lx.tracklist.data.remote.MusicSyncManager.cancelSync(context)
+            com.lx.tracklist.data.remote.SoftwareSyncManager.cancelSync(context)
             com.lx.tracklist.data.remote.TachiyomiResolverManager.cancelResolution(context)
             com.lx.tracklist.data.remote.mal.MalSyncManager.cancelSync(context)
         } catch (_: Exception) {}
@@ -616,7 +627,35 @@ class MediaRepository(
 
     suspend fun batchUpdateStatus(ids: List<Long>, status: MediaStatus) {
         if (ids.isEmpty()) return
-        dao.updateStatusForIdsAndUser(_activeUser.value.id, ids, status, System.currentTimeMillis())
+        val userId = _activeUser.value.id
+        val now = System.currentTimeMillis()
+        if (status == MediaStatus.COMPLETED) {
+            suspend fun runBatch() {
+                val entries = dao.getEntriesByIdsTypeAndUser(userId, ids, MediaType.SOFTWARE)
+                val softwareIds = softwareIdsNeedingHourFill(entries, status).toSet()
+                entries.filter { it.id in softwareIds }.forEach { entry ->
+                    dao.update(
+                        entry.withSoftwareCompletedHours().copy(
+                            status = MediaStatus.COMPLETED,
+                            finishDate = entry.finishDate ?: now,
+                            updatedAt = now
+                        )
+                    )
+                }
+                val otherIds = ids.filterNot { it in softwareIds }
+                if (otherIds.isNotEmpty()) {
+                    dao.updateStatusForIdsAndUser(userId, otherIds, status, now)
+                }
+            }
+            val db = database
+            if (db != null) {
+                db.withTransaction { runBatch() }
+            } else {
+                runBatch()
+            }
+            return
+        }
+        dao.updateStatusForIdsAndUser(userId, ids, status, now)
     }
 
     suspend fun batchUpdateFavorite(ids: List<Long>, isFavorite: Boolean) {
@@ -903,7 +942,7 @@ class MediaRepository(
 
         // 3. Exact Title and Media Type
         val byTitle = dao.findByTitleAndType(targetUserId, impTitle, impType)
-            ?.takeIf { isMusicIdentityCompatible(it, imported) }
+            ?.takeIf { isMusicIdentityCompatible(it, imported) && isSoftwareIdentityCompatible(it, imported) }
         if (byTitle != null) {
             val existingCanon = ExternalSources.canonical(byTitle.externalSource, byTitle.externalId)
                 ?: byTitle.externalSource
@@ -937,7 +976,7 @@ class MediaRepository(
 
         for (existing in userEntries) {
             if (!isMediaTypeCompatible(existing.mediaType, impType)) continue
-            if (!isMusicIdentityCompatible(existing, imported)) continue
+            if (!isMusicIdentityCompatible(existing, imported) || !isSoftwareIdentityCompatible(existing, imported)) continue
 
             // If both entries have an authoritative externalSource (e.g. "MAL"), but different external IDs,
             // they are definitively two separate entries in that catalog. Never merge them!
@@ -1000,11 +1039,8 @@ class MediaRepository(
         return looselySame(existing.creator, imported.creator) && looselySame(existing.albumName, imported.albumName)
     }
 
-    private fun looselySame(a: String?, b: String?): Boolean {
-        val x = a?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return true
-        val y = b?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return true
-        return x == y || x.contains(y) || y.contains(x)
-    }
+    private fun looselySame(a: String?, b: String?): Boolean =
+        MediaRepository.looselySame(a, b)
 
     fun isMediaTypeCompatible(typeA: MediaType, typeB: MediaType): Boolean {
         if (typeA == typeB) return true
@@ -1651,6 +1687,21 @@ class MediaRepository(
     }
 
     companion object {
+        internal fun looselySame(a: String?, b: String?): Boolean {
+            val x = a?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return true
+            val y = b?.trim()?.lowercase()?.takeIf { it.isNotEmpty() } ?: return true
+            return x == y || x.contains(y) || y.contains(x)
+        }
+
+        /**
+         * Two Software entries with matching titles only represent the same app when their
+         * developers loosely match (blank developer on either side never contradicts).
+         */
+        fun isSoftwareIdentityCompatible(existing: MediaEntry, imported: MediaEntry): Boolean {
+            if (existing.mediaType != MediaType.SOFTWARE || imported.mediaType != MediaType.SOFTWARE) return true
+            return looselySame(existing.creator, imported.creator)
+        }
+
         /**
          * Returns true when a user-tracked field (status, score, progress, rewatch state,
          * personal dates, or newly enabled external tracking) differs from [previous].

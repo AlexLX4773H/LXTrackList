@@ -28,6 +28,7 @@ object NotificationHelper {
     const val CHANNEL_BOOK_SYNC = "book_sync_channel"
     const val CHANNEL_GAME_SYNC = "game_sync_channel"
     const val CHANNEL_MUSIC_SYNC = "music_sync_channel"
+    const val CHANNEL_SOFTWARE_SYNC = "software_sync_channel"
     const val CHANNEL_TACHIYOMI_RESOLVE = "tachiyomi_resolve_channel"
     const val CHANNEL_MAL_ACCOUNT = "mal_account_sync_channel"
     const val CHANNEL_SYNC_SERVICE = "sync_service_channel"
@@ -39,6 +40,7 @@ object NotificationHelper {
     const val NOTIFICATION_ID_BOOK = 47011
     const val NOTIFICATION_ID_GAME = 47012
     const val NOTIFICATION_ID_MUSIC = 47013
+    const val NOTIFICATION_ID_SOFTWARE = 47016
     const val NOTIFICATION_ID_TACHIYOMI = 47009
     const val NOTIFICATION_ID_MAL_ACCOUNT = 47014
     const val NOTIFICATION_ID_SYNC_SERVICE = 47000
@@ -97,6 +99,14 @@ object NotificationHelper {
                 description = "Shows completion updates for ${SyncJob.MUSIC.displayName}"
             }
 
+            val softwareChannel = NotificationChannel(
+                CHANNEL_SOFTWARE_SYNC,
+                SyncJob.SOFTWARE.displayName,
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "Shows completion updates for ${SyncJob.SOFTWARE.displayName}"
+            }
+
             val tachiyomiChannel = NotificationChannel(
                 CHANNEL_TACHIYOMI_RESOLVE,
                 SyncJob.RESOLVE_IDS.displayName,
@@ -138,6 +148,7 @@ object NotificationHelper {
             manager.createNotificationChannel(bookChannel)
             manager.createNotificationChannel(gameChannel)
             manager.createNotificationChannel(musicChannel)
+            manager.createNotificationChannel(softwareChannel)
             manager.createNotificationChannel(tachiyomiChannel)
             manager.createNotificationChannel(malAccountChannel)
             manager.createNotificationChannel(syncServiceChannel)
@@ -522,6 +533,62 @@ object NotificationHelper {
             getLargeIcon(context)?.let { builder.setLargeIcon(it) }
 
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_MUSIC, builder.build())
+        } catch (_: Exception) {}
+    }
+
+    fun showSoftwareSyncComplete(
+        context: Context,
+        completed: Int,
+        total: Int,
+        updated: Int,
+        failed: Int,
+        lastError: String?,
+        isCancelled: Boolean,
+        profileName: String? = null
+    ) {
+        val prefix = if (!profileName.isNullOrBlank()) "[$profileName] " else ""
+        val jobName = SyncJob.SOFTWARE.displayName
+        onCompleteNotificationForTest?.invoke("$prefix$jobName${if (isCancelled) " canceled" else ""}", isCancelled)
+        if (!hasNotificationPermission(context)) return
+
+        try {
+            val pendingIntent = getMainActivityPendingIntent(context)
+            val title: String
+            val content: String
+            val expanded: String
+
+            if (isCancelled) {
+                title = "$prefix$jobName canceled"
+                content = "$completed / $total completed ($updated updated)"
+                expanded = "Software metadata sync was canceled by user.\n• Profile: ${profileName ?: "Active"}\n• Processed: $completed / $total\n• Updated: $updated entries"
+            } else if (total == 0) {
+                title = "$prefix$jobName"
+                content = if (lastError != null) lastError else "All software entries are already up to date"
+                expanded = if (lastError != null) lastError else "All software entries already have icons and metadata."
+            } else if (failed == 0) {
+                title = "$prefix$jobName completed"
+                content = "Updated $updated software entries"
+                expanded = "Successfully synced $total software entries for ${profileName ?: "profile"} from Wikidata, Flathub & App Store!\n• Updated: $updated entries with icons, developers, platforms & metadata"
+            } else {
+                title = "$prefix$jobName finished"
+                content = "$updated updated, $failed failed"
+                expanded = "Sync finished for ${profileName ?: "profile"} with issues:\n• Updated: $updated entries\n• Failed: $failed entries${if (!lastError.isNullOrBlank()) "\n• Note: $lastError" else ""}"
+            }
+
+            val builder = NotificationCompat.Builder(context, CHANNEL_SOFTWARE_SYNC)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle(title)
+                .setContentText(content)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(expanded))
+                .setProgress(0, 0, false)
+                .setOngoing(false)
+                .setAutoCancel(true)
+                .setContentIntent(pendingIntent)
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+
+            getLargeIcon(context)?.let { builder.setLargeIcon(it) }
+
+            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID_SOFTWARE, builder.build())
         } catch (_: Exception) {}
     }
 

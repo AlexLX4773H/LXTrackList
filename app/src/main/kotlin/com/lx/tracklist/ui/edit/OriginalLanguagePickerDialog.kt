@@ -47,6 +47,7 @@ fun OriginalLanguagePickerDialog(
             MediaType.SHOW -> SearchCategory.TV_SHOWS
             MediaType.GAME -> SearchCategory.GAMES
             MediaType.MUSIC -> SearchCategory.MUSIC
+            MediaType.SOFTWARE -> SearchCategory.SOFTWARE
         }
     }
 
