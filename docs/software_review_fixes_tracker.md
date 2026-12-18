@@ -28,8 +28,8 @@ Status values: `TODO` → `IN PROGRESS` → `DONE`, or `BLOCKED` (explain why in
 | 7 | F-01 | important | Broken icon makes Fetch Missing a forced overwrite | DONE | a30ef3c | Tests: `brokenCoverReplacesOnlyTheCover` |
 | 8 | F-05 | important | App Store throttle is per search, not per request | DONE | a72c5fd | Tests: `MinSpacingGateTest` (`backToBackCallsAtZeroSleepZeroThreeThousandAndThreeThousand`, `callAfterFiveThousandMsDoesNotSleep`, `callAfterOneThousandMsSleepsTwoThousandMs`) |
 | 9 | F-08 | important | Two Software Sync jobs can start at once | DONE | 9356c0b | no test (by design) |
-| 10 | F-02 | important | "video game" substring excludes real apps (Steam, emulators) | DONE | | Tests: `descriptionExclusionRule` |
-| 11 | F-06 | important | Adding as Completed keeps 0 hours | TODO | | |
+| 10 | F-02 | important | "video game" substring excludes real apps (Steam, emulators) | DONE | 7a9fa9c | Tests: `descriptionExclusionRule` |
+| 11 | F-06 | important | Adding as Completed keeps 0 hours | DONE | | Tests: `SoftwareSearchTest.addAsCompletedFillsHours`, `SoftwareImportExportTest.csvCompletedWithoutHoursFillsToTotal`, `SoftwareImportExportTest.jsonKeepsStoredHours` |
 | 12 | F-10 | nit | Detail refresh shows network errors as "no match" | TODO | | |
 | 13 | F-11 | nit | Batch Completed does N single reads and no transaction | TODO | | |
 | 14 | F-13 | nit | Out-of-date 429 comments in `HostRateLimiter` | TODO | | |

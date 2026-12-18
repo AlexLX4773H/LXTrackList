@@ -249,8 +249,13 @@ object CsvImporter {
             val rawProgress = if (progressIdx in cols.indices) cols[progressIdx].trim().toDoubleOrNull() else null
             val rawHoursUsed = if (hoursUsedIdx in cols.indices) cols[hoursUsedIdx].trim().toDoubleOrNull() else null
             val rawTotalHours = if (totalHoursIdx in cols.indices) cols[totalHoursIdx].trim().toDoubleOrNull() else null
-            val softwareHoursUsed = (rawHoursUsed ?: rawProgress ?: 0.0).coerceAtLeast(0.0)
             val softwareTotalHours = rawTotalHours?.takeIf { it > 0.0 } ?: MediaEntry.SOFTWARE_DEFAULT_TOTAL_HOURS
+            val softwareHoursUsed = when {
+                rawHoursUsed != null -> rawHoursUsed.coerceAtLeast(0.0)
+                rawProgress != null -> rawProgress.coerceAtLeast(0.0)
+                mediaType == MediaType.SOFTWARE && status == MediaStatus.COMPLETED -> softwareTotalHours
+                else -> 0.0
+            }
             val explicitEp = if (currentEpIdx in cols.indices) cols[currentEpIdx].toIntOrNull() else null
             val explicitCh = if (currentChIdx in cols.indices) cols[currentChIdx].toIntOrNull() else null
             val explicitPages = if (currentPagesIdx in cols.indices) cols[currentPagesIdx].toIntOrNull() else null

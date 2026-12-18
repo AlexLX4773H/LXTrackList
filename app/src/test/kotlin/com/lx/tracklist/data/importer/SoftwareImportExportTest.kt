@@ -71,4 +71,43 @@ class SoftwareImportExportTest {
         assertEquals("Windows, Linux", back.gamePlatforms)
         assertEquals("Wikidata", back.externalSource)
     }
+
+    @Test
+    fun csvCompletedWithoutHoursFillsToTotal() {
+        val csv = """
+            title,type,status,hoursused,totalhours
+            Obsidian,software,completed,,
+            Zed,software,completed,,250
+            GIMP,software,completed,40,100
+        """.trimIndent()
+        val entries = CsvImporter.parse(csv.byteInputStream())
+        val obsidian = entries.first { it.title == "Obsidian" }
+        assertEquals(100.0, obsidian.customUnitCurrent, 0.0)
+        assertEquals(100.0, obsidian.customUnitTotal, 0.0)
+
+        val zed = entries.first { it.title == "Zed" }
+        assertEquals(250.0, zed.customUnitCurrent, 0.0)
+        assertEquals(250.0, zed.customUnitTotal, 0.0)
+
+        val gimp = entries.first { it.title == "GIMP" }
+        assertEquals(40.0, gimp.customUnitCurrent, 0.0)
+        assertEquals(100.0, gimp.customUnitTotal, 0.0)
+    }
+
+    @Test
+    fun jsonKeepsStoredHours() {
+        val e = MediaEntry(
+            title = "GIMP",
+            mediaType = MediaType.SOFTWARE,
+            status = MediaStatus.COMPLETED,
+            trackingUnit = TrackingUnit.CUSTOM,
+            customUnitLabel = "Hours",
+            customUnitCurrent = 40.0,
+            customUnitTotal = 100.0
+        )
+        val back = JsonImporter.parse(JsonExporter.exportToJson(listOf(e)).byteInputStream()).single()
+        assertEquals(MediaStatus.COMPLETED, back.status)
+        assertEquals(40.0, back.customUnitCurrent, 0.0)
+        assertEquals(100.0, back.customUnitTotal, 0.0)
+    }
 }

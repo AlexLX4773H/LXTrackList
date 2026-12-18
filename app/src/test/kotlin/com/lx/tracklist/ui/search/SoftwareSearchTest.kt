@@ -65,6 +65,16 @@ class SoftwareSearchTest {
     }
 
     @Test
+    fun addAsCompletedFillsHours() {
+        val completed = hit.toMediaEntry(status = MediaStatus.COMPLETED)
+        assertEquals(100.0, completed.customUnitCurrent, 0.0)
+        assertEquals(100.0, completed.customUnitTotal, 0.0)
+
+        val watching = hit.toMediaEntry(status = MediaStatus.WATCHING)
+        assertEquals(0.0, watching.customUnitCurrent, 0.0)
+    }
+
+    @Test
     fun sameTitleDifferentDeveloperIsNotTheSameApp() {
         val notesA = MediaEntry(
             title = "Notes",

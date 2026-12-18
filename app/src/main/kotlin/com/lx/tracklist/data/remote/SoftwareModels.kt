@@ -95,7 +95,7 @@ data class SoftwareSearchResult(
             null
         }
 
-        return MediaEntry(
+        val entry = MediaEntry(
             userId = userId,
             title = title,
             alternateTitle = resolvedAltTitles,
@@ -119,6 +119,7 @@ data class SoftwareSearchResult(
             customUnitTotal = MediaEntry.SOFTWARE_DEFAULT_TOTAL_HOURS,
             isAdult = false
         )
+        return if (status == MediaStatus.COMPLETED) entry.withSoftwareCompletedHours() else entry
     }
 }
 
