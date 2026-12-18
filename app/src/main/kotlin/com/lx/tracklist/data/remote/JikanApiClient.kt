@@ -230,10 +230,12 @@ object JikanApiClient {
     /**
      * Runs [request] on [client] and retries once after HTTP 429 when the wait is short.
      *
-     * [HostRateLimitInterceptor] pauses Jikan and AniList for as long as a 429 asks. A short
-     * pause (Jikan's usual) is slept through before the retry. A long one (AniList blocks for
-     * about a minute) returns the 429 at once: the caller reports it, and a sync job waits the
-     * pause out with a cancellable delay instead of holding this thread.
+     * [HostRateLimitInterceptor] pauses Jikan, AniList, Wikidata, and Wikipedia for as long as a
+     * 429 asks (without `Retry-After`, AniList pauses a minute and Jikan, Wikidata, and Wikipedia
+     * default to 2 s, doubling per consecutive 429). A short pause (such as Jikan's or
+     * Wikimedia's initial fallback) is slept through before the retry. A long one (AniList blocks
+     * for about a minute) returns the 429 at once: the caller reports it, and a sync job waits
+     * the pause out with a cancellable delay instead of holding this thread.
      */
     private fun executeWithShortRetry(client: OkHttpClient, request: Request): Response {
         val response = client.newCall(request).execute()

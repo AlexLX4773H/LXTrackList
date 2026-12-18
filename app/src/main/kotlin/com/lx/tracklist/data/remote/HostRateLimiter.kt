@@ -23,8 +23,10 @@ import java.util.concurrent.ConcurrentHashMap
  * - TMDB, Google Books, MangaDex, Kitsu, Apple Music, MAL API, SteamGridDB: 250-300 ms
  * - MAL web pages (`myanimelist.net`): 1000 ms
  *
- * Jikan and AniList also get a pause after HTTP 429: the host is left alone for as long as its
- * `Retry-After` asks, so parallel workers stop extending the block (see [recordRateLimited]).
+ * Jikan, AniList, Wikidata, and Wikipedia also get a pause after HTTP 429: the host is left
+ * alone for as long as its `Retry-After` asks (without one, AniList pauses a minute while
+ * Jikan, Wikidata, and Wikipedia default to 2 s, doubling per consecutive 429), so parallel
+ * workers stop extending the block (see [recordRateLimited]).
  */
 object HostRateLimiter {
 
@@ -189,8 +191,9 @@ object HostRateLimiter {
 
     /**
      * Pauses [host] after a 429 and returns the pause in ms. [retryAfterMs] is the wait the server
-     * asked for; without one, AniList pauses a minute and Jikan 2 s, doubling per consecutive 429.
-     * Every pause is capped at [MAX_PAUSE_MS]. Hosts outside Jikan and AniList are not paused.
+     * asked for; without one, AniList pauses a minute while Jikan, Wikidata, and Wikipedia start
+     * at 2 s, doubling per consecutive 429. Every pause is capped at [MAX_PAUSE_MS]. Hosts outside
+     * Jikan, AniList, Wikidata, and Wikipedia are not paused.
      */
     fun recordRateLimited(host: String, retryAfterMs: Long?): Long {
         val normalized = normalize(host)
