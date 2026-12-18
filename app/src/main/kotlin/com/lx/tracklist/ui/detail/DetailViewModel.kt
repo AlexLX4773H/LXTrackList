@@ -30,6 +30,8 @@ import com.lx.tracklist.data.remote.MalWorkKind
 import com.lx.tracklist.data.remote.MangaDexApiClient
 import com.lx.tracklist.data.remote.MusicMetadataManager
 import com.lx.tracklist.data.remote.OpenLibraryApiClient
+import com.lx.tracklist.data.remote.SoftwareMetadataManager
+import com.lx.tracklist.data.remote.SoftwareSyncManager
 import com.lx.tracklist.data.remote.SyncJob
 import com.lx.tracklist.data.remote.SyncRouter
 import com.lx.tracklist.data.remote.TachiyomiResolverManager
@@ -684,8 +686,47 @@ class DetailViewModel(
             _isRefreshingMetadata.value = true
             try {
                 if (plan.provider == DetailRefreshProvider.SOFTWARE) {
-                    _metadataRefreshMessage.value = "Software refresh is not available yet"
-                    return@launch
+                    val details = SoftwareMetadataManager
+                        .resolveSoftwareMetadataForSync(cur, skipIdLookup = forceReLink)
+                        .getOrNull()
+                    if (details != null) {
+                        val now = System.currentTimeMillis()
+                        val latest = repository.getEntryByIdSync(cur.id) ?: cur
+                        val merged = SoftwareSyncManager.applySyncedSoftwareDetails(
+                            entry = latest,
+                            details = details,
+                            forceRefresh = true,
+                            replaceCustomCovers = true,
+                            now = now
+                        )
+                        val (finalId, finalSource) = resolveRefAfterRefresh(
+                            existing = latest,
+                            candidateId = details.externalId.takeIf { it.isNotBlank() },
+                            candidateSource = details.externalSource.takeIf { it.isNotBlank() },
+                            forceReLink = forceReLink
+                        )
+                        val finalAlts = MetadataMergeRules.mergeStoredAlternateTitles(
+                            entryTitle = latest.title,
+                            stored = merged.alternateTitle,
+                            incoming = listOfNotNull(details.title) + details.alternateTitles,
+                            confirmedMatch = forceReLink
+                        )
+                        val updated = merged.copy(
+                            externalId = finalId,
+                            externalSource = finalSource?.let { ExternalSources.canonical(it, finalId) ?: it },
+                            alternateTitle = finalAlts ?: merged.alternateTitle
+                        )
+                        val changed = repository.updateMetadataOnly(updated)
+                        _metadataRefreshMessage.value = detailRefreshResultMessage(
+                            changed,
+                            "${plan.sourceDisplayName} (${details.title})"
+                        )
+                        loadRelatedEntries(updated, context, force = true)
+                        return@launch
+                    } else {
+                        _metadataRefreshMessage.value = "No matching software found for \"${cur.title}\""
+                        return@launch
+                    }
                 }
 
                 if (plan.provider == DetailRefreshProvider.MUSIC) {

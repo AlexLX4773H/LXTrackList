@@ -280,6 +280,7 @@ fun DetailScreen(
         val isBook = current.mediaType == MediaType.BOOK
         val isGame = current.mediaType == MediaType.GAME
         val isMusic = current.mediaType == MediaType.MUSIC
+        val isSoftware = current.mediaType == MediaType.SOFTWARE
         val sourceName = refreshPlan.sourceDisplayName
         val isFindingAndLinking = refreshPlan.isFindingAndLinking
         val extId = current.externalId
@@ -301,6 +302,7 @@ fun DetailScreen(
                             when {
                                 isGame -> "Find & Link Game ID?"
                                 isMusic -> "Find & Link Music ID?"
+                                isSoftware -> "Find & Link Software ID?"
                                 refreshPlan.provider == DetailRefreshProvider.TMDB -> "Find & Link TMDB ID?"
                                 isBook -> "Find & Link Book ID?"
                                 else -> "Find & Link External ID?"
@@ -327,6 +329,7 @@ fun DetailScreen(
                             when {
                                 isGame -> "This will search $sourceName to link a valid game ID and update cover art, release date, platforms, genres, ratings, and synopsis."
                                 isMusic -> "This will search $sourceName to link a track ID and update album artwork, artist, album info, duration, release date, and related album tracks."
+                                isSoftware -> "This will search $sourceName to link a valid software ID and update app icon, developer, description, platforms, tags, license, release date, and ratings."
                                 refreshPlan.provider == DetailRefreshProvider.TMDB -> "This will search $sourceName to link a valid ID and update poster, release dates, runtime, genres, scores, and synopsis."
                                 isBook -> "This will search $sourceName to link a valid book ID and update cover, pages, publication details, and synopsis."
                                 else -> "This will search $sourceName to link a valid external ID and update cover, chapters/episodes, and synopsis. Once linked, external tracking can be enabled."
@@ -336,6 +339,8 @@ fun DetailScreen(
                                 "This will update cover art, release dates, platforms, genres, scores, and synopsis to the latest information from $sourceName."
                             } else if (isMusic) {
                                 "This will update album artwork, artist, album info, duration, genres, release date, and related album tracks from $sourceName."
+                            } else if (isSoftware) {
+                                "This will update app icon, developer, description, platforms, tags, license, release date, and ratings to the latest information from $sourceName."
                             } else if (isBook) {
                                 "This will update cover, page counts, publisher, published dates, ratings, and description to the latest information from $sourceName."
                             } else if (isMovieOrShow && refreshPlan.provider == DetailRefreshProvider.TMDB) {
