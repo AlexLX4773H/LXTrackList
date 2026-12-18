@@ -1170,7 +1170,7 @@ class DetailViewModel(
                 coverImageUri = coverUrl,
                 updatedAt = System.currentTimeMillis()
             )
-            repository.updateMetadataOnly(updated)
+            repository.updateMetadataOnly(updated, allowCoverChange = true)
             _metadataRefreshMessage.value = "Cover image updated"
         }
     }

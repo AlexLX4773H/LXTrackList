@@ -161,6 +161,14 @@ object TachiyomiResolverManager {
         return false
     }
 
+    private fun shouldReplacePoster(entry: MediaEntry): Boolean {
+        if (entry.isCoverLocked && !entry.coverImageUri.isNullOrBlank()) return false
+        val isCoverBroken = FailedCoverTracker.isEntryCoverBroken(entry)
+        return entry.coverImageUri.isNullOrBlank() ||
+            entry.coverImageUri.startsWith("file:") ||
+            isCoverBroken
+    }
+
     fun isManhwaEntry(entry: MediaEntry): Boolean {
         if (entry.mediaType == MediaType.MANHWA) return true
         val tags = entry.tags?.lowercase(Locale.ROOT) ?: ""
@@ -1221,10 +1229,7 @@ object TachiyomiResolverManager {
                 .filter { it.isNotBlank() && !it.equals(entry.title, ignoreCase = true) }
             val allAlts = (extraAlts + currentAlts).distinct().filter { !it.equals(entry.title, ignoreCase = true) }
 
-            val isCoverBroken = FailedCoverTracker.isEntryCoverBroken(entry)
-            val needsPoster = entry.coverImageUri.isNullOrBlank() ||
-                    entry.coverImageUri.startsWith("file:") ||
-                    isCoverBroken
+            val needsPoster = shouldReplacePoster(entry)
             val incomingCover = PlaceholderCovers.realPosterOrNull(book.coverUrl)
             val finalCover = if (needsPoster && incomingCover != null) incomingCover else entry.coverImageUri
             val coverUpdated = finalCover != entry.coverImageUri
@@ -1420,10 +1425,7 @@ object TachiyomiResolverManager {
                 .filter { it.isNotBlank() && !it.equals(entry.title, ignoreCase = true) }
             val allAlts = (extraAlts + currentAlts).distinct().filter { !it.equals(entry.title, ignoreCase = true) }
 
-            val isCoverBroken = FailedCoverTracker.isEntryCoverBroken(entry)
-            val needsPoster = entry.coverImageUri.isNullOrBlank() ||
-                    entry.coverImageUri.startsWith("file:") ||
-                    isCoverBroken
+            val needsPoster = shouldReplacePoster(entry)
 
             val bestPoster = when {
                 !game.coverUrl.isNullOrBlank() -> game.coverUrl
@@ -1570,10 +1572,7 @@ object TachiyomiResolverManager {
             if (baseDesc.isNullOrBlank()) tachiNoteMarker else "$baseDesc\n\n$tachiNoteMarker"
         } else baseDesc
 
-        val isCoverBroken = FailedCoverTracker.isEntryCoverBroken(entry)
-        val needsPoster = entry.coverImageUri.isNullOrBlank() ||
-                entry.coverImageUri.startsWith("file:") ||
-                isCoverBroken
+        val needsPoster = shouldReplacePoster(entry)
         val incomingCover = PlaceholderCovers.realPosterOrNull(matchDetails.posterUrl)
         val finalCover = if (needsPoster && incomingCover != null) incomingCover else entry.coverImageUri
         val coverUpdated = finalCover != entry.coverImageUri
@@ -1872,10 +1871,7 @@ object TachiyomiResolverManager {
             .distinct()
             .filter { !it.equals(entry.title, ignoreCase = true) }
 
-        val isCoverBroken = FailedCoverTracker.isEntryCoverBroken(entry)
-        val needsPoster = entry.coverImageUri.isNullOrBlank() ||
-                entry.coverImageUri.startsWith("file:") ||
-                isCoverBroken
+        val needsPoster = shouldReplacePoster(entry)
         val incomingCover = PlaceholderCovers.realPosterOrNull(matchDetails.posterUrl)
         val finalCover = if (needsPoster && incomingCover != null) incomingCover else entry.coverImageUri
         val coverUpdated = finalCover != entry.coverImageUri
@@ -2107,10 +2103,7 @@ object TachiyomiResolverManager {
             .distinct()
             .filter { !it.equals(entry.title, ignoreCase = true) }
 
-        val isCoverBroken = FailedCoverTracker.isEntryCoverBroken(entry)
-        val needsPoster = entry.coverImageUri.isNullOrBlank() ||
-                entry.coverImageUri.startsWith("file:") ||
-                isCoverBroken
+        val needsPoster = shouldReplacePoster(entry)
         val incomingCover = PlaceholderCovers.realPosterOrNull(matchDetails.posterUrl)
         val finalCover = if (needsPoster && incomingCover != null) incomingCover else entry.coverImageUri
         val coverUpdated = finalCover != entry.coverImageUri

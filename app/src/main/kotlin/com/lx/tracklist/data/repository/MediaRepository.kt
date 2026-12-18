@@ -565,25 +565,36 @@ class MediaRepository(
     }
 
     /**
-     * Persists metadata-only changes (e.g. background sync, ID resolution, detail refresh)
-     * without triggering a MAL push.
-     */
-    /**
-     * Persists a metadata refresh. When the refreshed data matches the stored row (ignoring
-     * sync housekeeping timestamps), the stored [MediaEntry.updatedAt] is kept so the entry
-     * does not jump to the top of "Recently updated" without a real change.
+     * Persists a metadata refresh (e.g. background sync, ID resolution, detail refresh) without
+     * triggering a MAL push. When the refreshed data matches the stored row (ignoring sync
+     * housekeeping timestamps), the stored [MediaEntry.updatedAt] is kept so the entry does not
+     * jump to the top of "Recently updated" without a real change.
+     *
+     * Always keeps the stored [MediaEntry.isCoverLocked] flag. When locked and a non-blank cover
+     * is already stored, the cover image is kept unless [allowCoverChange] is true.
      *
      * @return true when at least one metadata field changed.
      */
-    suspend fun updateMetadataOnly(entry: MediaEntry): Boolean {
+    suspend fun updateMetadataOnly(entry: MediaEntry, allowCoverChange: Boolean = false): Boolean {
         val existing = dao.getEntryByIdSync(entry.id)
         val withUser = if (entry.userId <= 0L) {
             entry.copy(userId = existing?.userId ?: _activeUser.value.id)
         } else {
             entry
         }
-        val changed = existing == null || SyncJobReadiness.hasMetadataChanges(existing, withUser)
-        val effectiveEntry = if (existing != null && !changed) withUser.copy(updatedAt = existing.updatedAt) else withUser
+        val guarded = if (existing != null) {
+            val keepLockedCover = !allowCoverChange &&
+                existing.isCoverLocked &&
+                !existing.coverImageUri.isNullOrBlank()
+            withUser.copy(
+                isCoverLocked = existing.isCoverLocked,
+                coverImageUri = if (keepLockedCover) existing.coverImageUri else withUser.coverImageUri
+            )
+        } else {
+            withUser
+        }
+        val changed = existing == null || SyncJobReadiness.hasMetadataChanges(existing, guarded)
+        val effectiveEntry = if (existing != null && !changed) guarded.copy(updatedAt = existing.updatedAt) else guarded
         if (effectiveEntry != existing) {
             dao.update(effectiveEntry)
         }
@@ -868,7 +879,18 @@ class MediaRepository(
                         // Do nothing
                     }
                     ConflictStrategy.OVERWRITE -> {
-                        val overwritten = entry.copy(id = existing.id, userId = targetUserId, updatedAt = System.currentTimeMillis())
+                        val preserveLockedCover = isAuthoritativePull && existing.isCoverLocked
+                        val overwritten = entry.copy(
+                            id = existing.id,
+                            userId = targetUserId,
+                            coverImageUri = if (preserveLockedCover && !existing.coverImageUri.isNullOrBlank()) {
+                                existing.coverImageUri
+                            } else {
+                                entry.coverImageUri
+                            },
+                            isCoverLocked = if (isAuthoritativePull) existing.isCoverLocked else entry.isCoverLocked,
+                            updatedAt = System.currentTimeMillis()
+                        )
                         dao.update(overwritten)
                         userEntries.removeAll { it.id == existing.id }
                         userEntries.add(overwritten)
@@ -1152,6 +1174,8 @@ class MediaRepository(
         // (a source's stand-in image, [PlaceholderCovers]).
         fun isWebPoster(uri: String?) = uri != null && !uri.startsWith("file:") && !PlaceholderCovers.isPlaceholder(uri)
         val finalCover = when {
+            existing.isCoverLocked && !existing.coverImageUri.isNullOrBlank() -> existing.coverImageUri
+            imported.isCoverLocked && !imported.coverImageUri.isNullOrBlank() -> imported.coverImageUri
             isWebPoster(existing.coverImageUri) -> existing.coverImageUri
             isWebPoster(imported.coverImageUri) -> imported.coverImageUri
             PlaceholderCovers.isPlaceholder(imported.coverImageUri) -> existing.coverImageUri ?: imported.coverImageUri
@@ -1249,6 +1273,7 @@ class MediaRepository(
             description = finalDesc,
             userComments = finalUserComments,
             coverImageUri = finalCover,
+            isCoverLocked = existing.isCoverLocked || imported.isCoverLocked,
             customCategory = existing.customCategory?.takeIf { it.isNotBlank() } ?: imported.customCategory?.takeIf { it.isNotBlank() },
             subCategory = existing.subCategory?.takeIf { it.isNotBlank() } ?: imported.subCategory?.takeIf { it.isNotBlank() },
             isExternallyTracked = existing.isExternallyTracked || imported.isExternallyTracked,

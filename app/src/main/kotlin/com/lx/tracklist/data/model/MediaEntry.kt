@@ -153,7 +153,10 @@ data class MediaEntry(
     val lastMetadataSyncAt: Long? = null,
 
     // Whether this entity represents 18+ / adult content (aligned with Discovery 18+ rules)
-    val isAdult: Boolean = false
+    val isAdult: Boolean = false,
+
+    // Whether metadata refreshes and sync jobs must preserve the current cover image
+    val isCoverLocked: Boolean = false
 ) {
     // Backward compatibility reference for legacy callers
     @get:Ignore

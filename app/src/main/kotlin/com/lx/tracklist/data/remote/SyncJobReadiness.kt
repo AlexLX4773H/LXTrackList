@@ -151,18 +151,23 @@ object SyncJobReadiness {
         missingEssentialField: Boolean,
         now: Long = System.currentTimeMillis()
     ): Boolean {
+        val canReplaceCover = !(entry.isCoverLocked && !entry.coverImageUri.isNullOrBlank())
         if (forceRefresh) return true
         // A source's placeholder image is never the poster, however recent the last sync.
-        if (PlaceholderCovers.isPlaceholder(entry.coverImageUri)) return true
+        if (canReplaceCover && PlaceholderCovers.isPlaceholder(entry.coverImageUri)) return true
         val lastSyncAt = entry.lastMetadataSyncAt ?: return true
         val elapsed = now - lastSyncAt
         if (elapsed in 0L until AIRING_RESYNC_INTERVAL_MS) return false
-        val isCoverBroken = try {
-            val uri = entry.coverImageUri
-            uri?.startsWith("file:") == true ||
-                (!uri.isNullOrBlank() && FailedCoverTracker.isEntryCoverBroken(entry))
-        } catch (_: Throwable) {
-            entry.coverImageUri?.startsWith("file:") == true
+        val isCoverBroken = if (canReplaceCover) {
+            try {
+                val uri = entry.coverImageUri
+                uri?.startsWith("file:") == true ||
+                    (!uri.isNullOrBlank() && FailedCoverTracker.isEntryCoverBroken(entry))
+            } catch (_: Throwable) {
+                entry.coverImageUri?.startsWith("file:") == true
+            }
+        } else {
+            false
         }
         if (isCoverBroken) return true
         if (!hasValidId) return true
@@ -193,8 +198,10 @@ object SyncJobReadiness {
         incomingUri: String?,
         isCoverBroken: Boolean = false,
         forceRefresh: Boolean = false,
-        replaceCustomCovers: Boolean = false
+        replaceCustomCovers: Boolean = false,
+        isCoverLocked: Boolean = false
     ): String? {
+        if (isCoverLocked && !existingUri.isNullOrBlank()) return existingUri
         val incoming = PlaceholderCovers.realPosterOrNull(incomingUri) ?: return existingUri
         val existing = existingUri?.takeIf { it.isNotBlank() } ?: return incoming
         val isUserPicked = isUserPickedCover(existing)
