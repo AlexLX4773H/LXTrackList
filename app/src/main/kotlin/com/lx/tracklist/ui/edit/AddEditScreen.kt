@@ -55,6 +55,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sync
@@ -2219,6 +2220,56 @@ fun AddEditScreen(
                         Text("Search Web", style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold), maxLines = 1, softWrap = false)
                     }
                 }
+            }
+
+            // Lock Cover Image Toggle
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { viewModel.updateCoverLocked(!state.isCoverLocked) }
+                    .padding(vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (state.isCoverLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                        contentDescription = "Lock cover image",
+                        tint = if (state.isCoverLocked) LXPrimaryGreen else LXTextSecondary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text(
+                            text = "Lock cover image",
+                            color = LXTextPrimary,
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Text(
+                            text = if (state.isCoverLocked) {
+                                "Refreshes and sync jobs keep this cover"
+                            } else {
+                                "Refreshes may replace this cover"
+                            },
+                            color = LXTextSecondary,
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+                Switch(
+                    checked = state.isCoverLocked,
+                    onCheckedChange = { viewModel.updateCoverLocked(it) },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = LXBackgroundBlack,
+                        checkedTrackColor = LXPrimaryGreen,
+                        uncheckedThumbColor = LXTextSecondary,
+                        uncheckedTrackColor = LXSurfaceElevated
+                    )
+                )
             }
 
             var isCoverImageError by remember(state.coverImageUri) { mutableStateOf(false) }

@@ -16,6 +16,7 @@ import com.lx.tracklist.data.model.SoftwarePlatforms
 import com.lx.tracklist.data.model.SubCategory
 import com.lx.tracklist.data.model.TrackingUnit
 import com.lx.tracklist.data.remote.GameApiConfig
+import com.lx.tracklist.data.remote.GameDetails
 import com.lx.tracklist.data.remote.GameMetadataManager
 import com.lx.tracklist.data.remote.GameSearchResult
 import com.lx.tracklist.data.remote.buildGameDescriptionWithMetadata
@@ -99,6 +100,7 @@ data class AddEditUiState(
     val externalScoreSource: String = "",
     val priority: Priority = Priority.MEDIUM,
     val coverImageUri: String = "",
+    val isCoverLocked: Boolean = false,
     val isFavorite: Boolean = false,
     val isAdult: Boolean = false,
     val isExternallyTracked: Boolean = false,
@@ -257,6 +259,7 @@ class AddEditViewModel(
                             externalScoreSource = entry.externalScoreSource ?: "",
                             priority = entry.priority,
                             coverImageUri = entry.coverImageUri ?: "",
+                            isCoverLocked = entry.isCoverLocked,
                             isFavorite = entry.isFavorite,
                             isAdult = entry.isAdultContent(),
                             isExternallyTracked = entry.isExternallyTracked,
@@ -391,6 +394,7 @@ class AddEditViewModel(
     fun updateExternalScoreSource(value: String) = _uiState.update { it.copy(externalScoreSource = value) }
     fun updatePriority(value: Priority) = _uiState.update { it.copy(priority = value) }
     fun updateCoverUri(value: String) = _uiState.update { it.copy(coverImageUri = value) }
+    fun updateCoverLocked(value: Boolean) = _uiState.update { it.copy(isCoverLocked = value) }
     fun updateIsFavorite(value: Boolean) = _uiState.update { it.copy(isFavorite = value) }
     fun updateIsAdult(value: Boolean) = _uiState.update { it.copy(isAdult = value) }
     fun updateIsExternallyTracked(value: Boolean) = _uiState.update { state ->
@@ -625,83 +629,7 @@ class AddEditViewModel(
 
             withContext(Dispatchers.Main) {
                 _uiState.update { current ->
-                    val queryTitle = current.title.trim()
-                    val cleanedOriginalTitle = TitleMatch.stripBracketedSuffixes(queryTitle).takeIf { it.isNotBlank() } ?: queryTitle
-                    val candidateTitle = (fullDetails?.title ?: item.title).trim().takeIf { it.isNotBlank() }
-                    val targetTitle = if ((entryId != null && entryId > 0) || current.title.isNotBlank()) current.title else (candidateTitle ?: cleanedOriginalTitle)
-
-                    val candidateAlts = mutableListOf<String>()
-                    fullDetails?.alternateTitles?.forEach { line ->
-                        val clean = line.trim()
-                        if (clean.isNotBlank() && !clean.equals(targetTitle, ignoreCase = true)) {
-                            candidateAlts.add(clean)
-                        }
-                    }
-                    if (!item.alternateTitle.isNullOrBlank() && !item.alternateTitle.equals(targetTitle, ignoreCase = true)) {
-                        candidateAlts.add(item.alternateTitle.trim())
-                    }
-
-                    val currentAlts = (current.alternateTitle?.split("\n") ?: emptyList()).map { it.trim() }.filter { it.isNotBlank() } + current.alternateTitles
-                    val extraAlts = (listOfNotNull(candidateTitle, cleanedOriginalTitle.takeIf { it != targetTitle }))
-                        .filter { it.isNotBlank() && !it.equals(targetTitle, ignoreCase = true) }
-
-                    val allAlts = (extraAlts + candidateAlts + currentAlts)
-                        .distinct()
-                        .filter { !it.equals(targetTitle, ignoreCase = true) }
-
-                    val descWithMeta = fullDetails?.buildDescriptionWithMetadata()
-                        ?: buildGameDescriptionWithMetadata(item.summary, item.developers, item.publishers)
-                    val baseDesc = if (current.description.isBlank() && descWithMeta.isNotBlank()) {
-                        descWithMeta
-                    } else current.description
-
-                    // Platforms
-                    val remotePlatforms = (fullDetails?.platforms?.takeIf { it.isNotEmpty() } ?: item.platforms)
-                    val mergedPlatforms = if (current.gamePlatforms.isBlank()) {
-                        MediaEntry.formatGamePlatforms(remotePlatforms) ?: ""
-                    } else {
-                        val curList = MediaEntry.parseGamePlatforms(current.gamePlatforms).toMutableList()
-                        remotePlatforms.forEach { p ->
-                            if (!curList.any { it.equals(p, ignoreCase = true) }) curList.add(p)
-                        }
-                        MediaEntry.formatGamePlatforms(curList) ?: ""
-                    }
-
-                    val newScore = fullDetails?.rating ?: item.score ?: current.externalScore
-                    val canonicalGameSrc = ExternalSources.canonical(item.externalSource, item.externalId) ?: item.externalSource
-                    val scoreSrc = (fullDetails?.ratingSource ?: canonicalGameSrc).let { ExternalSources.canonical(it) ?: it }
-                    val releaseDate = fullDetails?.releaseDateMillis ?: item.releaseDateMillis ?: current.airedStartDate
-
-                    current.copy(
-                        title = targetTitle,
-                        alternateTitle = allAlts.joinToString("\n").takeIf { it.isNotBlank() } ?: current.alternateTitle,
-                        alternateTitles = allAlts,
-                        creator = (fullDetails?.developers?.firstOrNull() ?: item.developers.firstOrNull()) ?: current.creator,
-                        mediaType = MediaType.GAME,
-                        coverImageUri = fullDetails?.coverUrl ?: item.coverUrl ?: current.coverImageUri,
-                        externalId = item.externalId,
-                        externalSource = canonicalGameSrc,
-                        externalScore = newScore,
-                        externalScoreSource = scoreSrc,
-                        description = baseDesc,
-                        tags = (if (current.tags.isBlank()) {
-                            val g = fullDetails?.genres ?: item.genres
-                            if (g.isNotEmpty()) g.joinToString(", ") else current.tags
-                        } else current.tags) ?: "",
-                        isAdult = MetadataMergeRules.resolveAdultFlag(
-                            currentIsAdult = current.isAdult,
-                            incomingIsAdult = fullDetails?.isAdult == true || item.isAdult,
-                            appliedTags = if (current.tags.isBlank()) (fullDetails?.genres ?: item.genres).joinToString(", ") else current.tags,
-                            mediaType = MediaType.GAME,
-                            confirmedMatch = false
-                        ),
-                        airedStartDate = releaseDate,
-                        durationMinutes = fullDetails?.completionTimeMinutes ?: item.completionTimeMinutes ?: current.durationMinutes,
-                        gamePlatforms = mergedPlatforms,
-                        // DEAD-06: metadata sync never discards the user's franchise data
-                        isGameFranchise = current.isGameFranchise,
-                        gameSeriesEntries = current.gameSeriesEntries
-                    )
+                    applyGameSelection(current, item, fullDetails, entryId)
                 }
                 val appliedLabel = resolveAppliedSourceDisplayName(item.externalSource, _syncState.value.selectedSource)
                 _syncState.update { it.copy(successMessage = "Applied '${item.title}' from $appliedLabel!") }
@@ -710,33 +638,7 @@ class AddEditViewModel(
     }
 
     fun applySelectedMusicResult(item: MusicSearchResult) {
-        _uiState.update { current ->
-            val queryTitle = current.title.trim()
-            val candidateTitle = item.title.trim()
-            val targetTitle = if ((entryId != null && entryId > 0) || current.title.isNotBlank()) current.title else candidateTitle.ifBlank { queryTitle }
-            val currentAlts = (current.alternateTitle?.split("\n") ?: emptyList()).map { it.trim() }.filter { it.isNotBlank() } + current.alternateTitles
-            val extraAlts = if (candidateTitle.isNotBlank() && !candidateTitle.equals(targetTitle, ignoreCase = true)) {
-                listOf(candidateTitle)
-            } else emptyList()
-            val allAlts = (extraAlts + currentAlts).distinct().filter { !it.equals(targetTitle, ignoreCase = true) }
-
-            current.copy(
-                title = targetTitle,
-                alternateTitle = allAlts.joinToString("\n").takeIf { it.isNotBlank() } ?: current.alternateTitle,
-                alternateTitles = allAlts,
-                creator = item.artist.takeIf { it.isNotBlank() } ?: current.creator,
-                movieSeriesName = item.albumName?.takeIf { it.isNotBlank() } ?: current.movieSeriesName,
-                movieSeriesNumber = item.trackNumber ?: current.movieSeriesNumber,
-                musicAlbumId = item.musicAlbumId ?: current.musicAlbumId,
-                durationMinutes = item.durationSeconds ?: current.durationMinutes,
-                coverImageUri = item.coverUrl?.takeIf { it.isNotBlank() } ?: current.coverImageUri,
-                externalId = item.externalId,
-                externalSource = item.externalSource,
-                tags = if (current.tags.isBlank() && item.genres.isNotEmpty()) item.genres.joinToString(", ") else current.tags,
-                airedStartDate = item.releaseDateMillis ?: current.airedStartDate,
-                mediaType = MediaType.MUSIC
-            )
-        }
+        _uiState.update { current -> applyMusicSelection(current, item, entryId) }
         val appliedLabel = resolveAppliedSourceDisplayName(item.externalSource, _syncState.value.selectedSource)
         _syncState.update { it.copy(successMessage = "Applied '${item.title}' from $appliedLabel!") }
     }
@@ -1331,6 +1233,7 @@ fun applyEdits(
         externalScoreSource = extScoreSrc,
         priority = s.priority,
         coverImageUri = coverUri,
+        isCoverLocked = s.isCoverLocked,
         isFavorite = s.isFavorite,
         isAdult = s.isAdult,
         isExternallyTracked = s.isExternallyTracked,
@@ -1390,6 +1293,7 @@ fun applyEdits(
         externalScoreSource = extScoreSrc,
         priority = s.priority,
         coverImageUri = coverUri,
+        isCoverLocked = s.isCoverLocked,
         isFavorite = s.isFavorite,
         isAdult = s.isAdult,
         isExternallyTracked = s.isExternallyTracked,
@@ -1524,7 +1428,7 @@ internal fun applyMalSelection(
         alternateTitles = allAlts,
         creator = item.authors?.takeIf { it.isNotBlank() } ?: current.creator,
         mediaType = targetMediaType,
-        coverImageUri = item.posterUrl ?: current.coverImageUri,
+        coverImageUri = resolveAppliedCoverUri(current, item.posterUrl),
         externalId = resolvedExtId,
         externalSource = externalSrc,
         externalScore = item.externalScore ?: current.externalScore,
@@ -1617,7 +1521,7 @@ internal fun applyTmdbSelection(
         alternateTitles = allAlts,
         creator = fullDetails?.resolveCreatorFor(!isMovie) ?: current.creator,
         mediaType = targetMediaType,
-        coverImageUri = fullDetails?.posterUrl ?: item.posterUrl ?: item.backdropUrl ?: current.coverImageUri,
+        coverImageUri = resolveAppliedCoverUri(current, fullDetails?.posterUrl ?: item.posterUrl ?: item.backdropUrl),
         externalId = item.tmdbId.toString(),
         externalSource = ExternalSources.TMDB,
         externalScore = pairedTmdbScore,
@@ -1692,11 +1596,13 @@ internal fun applySoftwareSelection(
         .takeIf { it.isNotBlank() }
 
     val curCover = state.coverImageUri.trim()
-    val canReplaceCover = curCover.isBlank() ||
-        curCover.startsWith("http://", ignoreCase = true) ||
-        curCover.startsWith("https://", ignoreCase = true)
-    val nextCover = if (canReplaceCover && !details.iconUrl.isNullOrBlank()) {
-        details.iconUrl.trim()
+    val canReplaceCover = !state.isCoverLocked && (
+        curCover.isBlank() ||
+            curCover.startsWith("http://", ignoreCase = true) ||
+            curCover.startsWith("https://", ignoreCase = true)
+        )
+    val nextCover = if (canReplaceCover) {
+        resolveAppliedCoverUri(state, details.iconUrl?.trim())
     } else {
         state.coverImageUri
     }
@@ -1732,6 +1638,128 @@ internal fun applySoftwareSelection(
         externalSource = canonExtSrc,
         externalScore = details.score ?: state.externalScore,
         externalScoreSource = canonScoreSrc
+    )
+}
+
+/** Keeps the form's current cover when locked; otherwise adopts [incomingCover] if non-blank. */
+internal fun resolveAppliedCoverUri(current: AddEditUiState, incomingCover: String?): String {
+    if (current.isCoverLocked) return current.coverImageUri
+    return incomingCover?.takeIf { it.isNotBlank() } ?: current.coverImageUri
+}
+
+internal fun applyGameSelection(
+    current: AddEditUiState,
+    item: GameSearchResult,
+    fullDetails: GameDetails?,
+    entryId: Long? = null
+): AddEditUiState {
+    val queryTitle = current.title.trim()
+    val cleanedOriginalTitle = TitleMatch.stripBracketedSuffixes(queryTitle).takeIf { it.isNotBlank() } ?: queryTitle
+    val candidateTitle = (fullDetails?.title ?: item.title).trim().takeIf { it.isNotBlank() }
+    val targetTitle = if ((entryId != null && entryId > 0) || current.title.isNotBlank()) current.title else (candidateTitle ?: cleanedOriginalTitle)
+
+    val candidateAlts = mutableListOf<String>()
+    fullDetails?.alternateTitles?.forEach { line ->
+        val clean = line.trim()
+        if (clean.isNotBlank() && !clean.equals(targetTitle, ignoreCase = true)) {
+            candidateAlts.add(clean)
+        }
+    }
+    if (!item.alternateTitle.isNullOrBlank() && !item.alternateTitle.equals(targetTitle, ignoreCase = true)) {
+        candidateAlts.add(item.alternateTitle.trim())
+    }
+
+    val currentAlts = (current.alternateTitle?.split("\n") ?: emptyList()).map { it.trim() }.filter { it.isNotBlank() } + current.alternateTitles
+    val extraAlts = (listOfNotNull(candidateTitle, cleanedOriginalTitle.takeIf { it != targetTitle }))
+        .filter { it.isNotBlank() && !it.equals(targetTitle, ignoreCase = true) }
+
+    val allAlts = (extraAlts + candidateAlts + currentAlts)
+        .distinct()
+        .filter { !it.equals(targetTitle, ignoreCase = true) }
+
+    val descWithMeta = fullDetails?.buildDescriptionWithMetadata()
+        ?: buildGameDescriptionWithMetadata(item.summary, item.developers, item.publishers)
+    val baseDesc = if (current.description.isBlank() && descWithMeta.isNotBlank()) {
+        descWithMeta
+    } else current.description
+
+    val remotePlatforms = (fullDetails?.platforms?.takeIf { it.isNotEmpty() } ?: item.platforms)
+    val mergedPlatforms = if (current.gamePlatforms.isBlank()) {
+        MediaEntry.formatGamePlatforms(remotePlatforms) ?: ""
+    } else {
+        val curList = MediaEntry.parseGamePlatforms(current.gamePlatforms).toMutableList()
+        remotePlatforms.forEach { p ->
+            if (!curList.any { it.equals(p, ignoreCase = true) }) curList.add(p)
+        }
+        MediaEntry.formatGamePlatforms(curList) ?: ""
+    }
+
+    val newScore = fullDetails?.rating ?: item.score ?: current.externalScore
+    val canonicalGameSrc = ExternalSources.canonical(item.externalSource, item.externalId) ?: item.externalSource
+    val scoreSrc = (fullDetails?.ratingSource ?: canonicalGameSrc).let { ExternalSources.canonical(it) ?: it }
+    val releaseDate = fullDetails?.releaseDateMillis ?: item.releaseDateMillis ?: current.airedStartDate
+
+    return current.copy(
+        title = targetTitle,
+        alternateTitle = allAlts.joinToString("\n").takeIf { it.isNotBlank() } ?: current.alternateTitle,
+        alternateTitles = allAlts,
+        creator = (fullDetails?.developers?.firstOrNull() ?: item.developers.firstOrNull()) ?: current.creator,
+        mediaType = MediaType.GAME,
+        coverImageUri = resolveAppliedCoverUri(current, fullDetails?.coverUrl ?: item.coverUrl),
+        externalId = item.externalId,
+        externalSource = canonicalGameSrc,
+        externalScore = newScore,
+        externalScoreSource = scoreSrc,
+        description = baseDesc,
+        tags = (if (current.tags.isBlank()) {
+            val g = fullDetails?.genres ?: item.genres
+            if (g.isNotEmpty()) g.joinToString(", ") else current.tags
+        } else current.tags) ?: "",
+        isAdult = MetadataMergeRules.resolveAdultFlag(
+            currentIsAdult = current.isAdult,
+            incomingIsAdult = fullDetails?.isAdult == true || item.isAdult,
+            appliedTags = if (current.tags.isBlank()) (fullDetails?.genres ?: item.genres).joinToString(", ") else current.tags,
+            mediaType = MediaType.GAME,
+            confirmedMatch = false
+        ),
+        airedStartDate = releaseDate,
+        durationMinutes = fullDetails?.completionTimeMinutes ?: item.completionTimeMinutes ?: current.durationMinutes,
+        gamePlatforms = mergedPlatforms,
+        // DEAD-06: metadata sync never discards the user's franchise data
+        isGameFranchise = current.isGameFranchise,
+        gameSeriesEntries = current.gameSeriesEntries
+    )
+}
+
+internal fun applyMusicSelection(
+    current: AddEditUiState,
+    item: MusicSearchResult,
+    entryId: Long? = null
+): AddEditUiState {
+    val queryTitle = current.title.trim()
+    val candidateTitle = item.title.trim()
+    val targetTitle = if ((entryId != null && entryId > 0) || current.title.isNotBlank()) current.title else candidateTitle.ifBlank { queryTitle }
+    val currentAlts = (current.alternateTitle?.split("\n") ?: emptyList()).map { it.trim() }.filter { it.isNotBlank() } + current.alternateTitles
+    val extraAlts = if (candidateTitle.isNotBlank() && !candidateTitle.equals(targetTitle, ignoreCase = true)) {
+        listOf(candidateTitle)
+    } else emptyList()
+    val allAlts = (extraAlts + currentAlts).distinct().filter { !it.equals(targetTitle, ignoreCase = true) }
+
+    return current.copy(
+        title = targetTitle,
+        alternateTitle = allAlts.joinToString("\n").takeIf { it.isNotBlank() } ?: current.alternateTitle,
+        alternateTitles = allAlts,
+        creator = item.artist.takeIf { it.isNotBlank() } ?: current.creator,
+        movieSeriesName = item.albumName?.takeIf { it.isNotBlank() } ?: current.movieSeriesName,
+        movieSeriesNumber = item.trackNumber ?: current.movieSeriesNumber,
+        musicAlbumId = item.musicAlbumId ?: current.musicAlbumId,
+        durationMinutes = item.durationSeconds ?: current.durationMinutes,
+        coverImageUri = resolveAppliedCoverUri(current, item.coverUrl),
+        externalId = item.externalId,
+        externalSource = item.externalSource,
+        tags = if (current.tags.isBlank() && item.genres.isNotEmpty()) item.genres.joinToString(", ") else current.tags,
+        airedStartDate = item.releaseDateMillis ?: current.airedStartDate,
+        mediaType = MediaType.MUSIC
     )
 }
 

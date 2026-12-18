@@ -194,7 +194,8 @@ object JikanSyncManager {
     ): Boolean {
         if (isTachiyomiSource(entry)) return false
         val isVideo = entry.mediaType == MediaType.ANIME || entry.mediaType == MediaType.MOVIE || entry.mediaType == MediaType.SHOW
-        val missingCover = PlaceholderCovers.realPosterOrNull(entry.coverImageUri) == null
+        val missingCover = !(entry.isCoverLocked && !entry.coverImageUri.isNullOrBlank()) &&
+            PlaceholderCovers.realPosterOrNull(entry.coverImageUri) == null
         val missingDescription = entry.description.isNullOrBlank()
         val missingTotalUnit = when {
             entry.mediaType == MediaType.MOVIE -> entry.durationMinutes == null || entry.durationMinutes <= 0

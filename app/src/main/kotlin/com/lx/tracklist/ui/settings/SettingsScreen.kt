@@ -1204,7 +1204,8 @@ fun SettingsScreen(
                             viewModel.startCustomExport {
                                 exportLauncher.launch(
                                     StorageHelper.buildManualExportFileName(
-                                        stamp = System.currentTimeMillis().toString(),
+                                        profileName = state.activeUser.name,
+                                        stamp = StorageHelper.manualExportStamp(),
                                         encrypted = !state.activeUser.passKey.isNullOrBlank()
                                     )
                                 )

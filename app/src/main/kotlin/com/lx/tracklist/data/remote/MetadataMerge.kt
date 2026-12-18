@@ -70,7 +70,8 @@ object MetadataMerge {
             incomingUri = incoming.coverUrl,
             isCoverBroken = policy.isCoverBroken,
             forceRefresh = overwrite,
-            replaceCustomCovers = policy.replaceCustomCovers
+            replaceCustomCovers = policy.replaceCustomCovers,
+            isCoverLocked = entry.isCoverLocked
         ).takeUnless { it.isNullOrBlank() } ?: entry.coverImageUri
 
         val tags = fillOrOverwrite(entry.tags, incoming.tags.present(), overwrite || confirmedMatch, entry.tags.isNullOrBlank())

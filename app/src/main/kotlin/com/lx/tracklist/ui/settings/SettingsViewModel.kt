@@ -1801,7 +1801,11 @@ class SettingsViewModel(
                 val profile = repository.activeUser.value
                 val (exported, targetFile) = withContext(Dispatchers.IO) {
                     val exported = exportEntriesForActiveProfile(filteredEntries)
-                    exported to StorageHelper.exportToJsonFile(exported.content, encrypted = exported.isEncrypted)
+                    exported to StorageHelper.exportToJsonFile(
+                        jsonContent = exported.content,
+                        profileName = profile.name,
+                        encrypted = exported.isEncrypted
+                    )
                 }
 
                 _uiState.update {

@@ -161,7 +161,8 @@ object GameSyncManager {
             incomingUri = incomingCover,
             isCoverBroken = isCoverBroken,
             forceRefresh = forceRefresh,
-            replaceCustomCovers = replaceCustomCovers
+            replaceCustomCovers = replaceCustomCovers,
+            isCoverLocked = latest.isCoverLocked
         )
 
         if (coverUri != latest.coverImageUri && !coverUri.isNullOrBlank()) {

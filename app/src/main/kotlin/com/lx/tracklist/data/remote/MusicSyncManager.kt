@@ -165,7 +165,8 @@ object MusicSyncManager {
             incomingUri = remoteCover,
             isCoverBroken = isCoverBroken,
             forceRefresh = forceRefresh,
-            replaceCustomCovers = replaceCustomCovers
+            replaceCustomCovers = replaceCustomCovers,
+            isCoverLocked = latest.isCoverLocked
         )
 
         if (coverUri != latest.coverImageUri && !coverUri.isNullOrBlank()) {
@@ -283,7 +284,7 @@ object MusicSyncManager {
         val keepCustomCoverWithoutLookup = SyncJobReadiness.isUserPickedCover(latest.coverImageUri) &&
             !replaceCustomCovers &&
             !isCoverBroken
-        if (keepCustomCoverWithoutLookup) {
+        if (keepCustomCoverWithoutLookup || (latest.isCoverLocked && !latest.coverImageUri.isNullOrBlank())) {
             return initialRemoteCover
         }
         val needsFallback = initialRemoteCover == null ||
