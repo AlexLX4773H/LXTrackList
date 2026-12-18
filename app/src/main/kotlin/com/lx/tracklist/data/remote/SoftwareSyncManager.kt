@@ -276,229 +276,231 @@ object SoftwareSyncManager {
         val effectiveProfileId = profileId ?: repository.activeUser.value.id
         val effectiveProfileName = profileName ?: repository.activeUser.value.name
 
-        if (_syncState.value.isRunning) {
-            if (_syncState.value.profileId == effectiveProfileId) {
-                return
-            } else {
-                cancelSync(context)
-            }
-        }
-
-        cancelNotified.set(false)
-        _syncState.value = SoftwareSyncProgress(
-            isRunning = true,
-            profileId = effectiveProfileId,
-            profileName = effectiveProfileName,
-            statusMessage = if (!forceRefresh) "Checking software icons & metadata..." else "Preparing software sync..."
-        )
-
-        syncJob = scope.launch {
-            SyncForegroundService.start(context, effectiveProfileName)
-            NotificationHelper.initNotificationChannels(context)
-            val runLog = SyncJobLogs.start(
-                job = SyncJob.SOFTWARE,
-                mode = SyncJobLogs.modeLabel(forceRefresh, replaceCustomCovers, targetEntryIds?.size),
-                profileName = effectiveProfileName
-            )
-            try {
-                val allEntries = repository.getAllEntriesForUserSync(effectiveProfileId)
-                val pool = if (targetEntryIds != null) {
-                    allEntries.filter { targetEntryIds.contains(it.id) }
+        synchronized(this) {
+            if (_syncState.value.isRunning) {
+                if (_syncState.value.profileId == effectiveProfileId) {
+                    return
                 } else {
-                    allEntries
+                    cancelSync(context)
                 }
+            }
 
-                val softwareEntries = pool.filter { isSoftwareSource(it) && it.title.isNotBlank() }
+            cancelNotified.set(false)
+            _syncState.value = SoftwareSyncProgress(
+                isRunning = true,
+                profileId = effectiveProfileId,
+                profileName = effectiveProfileName,
+                statusMessage = if (!forceRefresh) "Checking software icons & metadata..." else "Preparing software sync..."
+            )
 
-                val hasExplicitTargets = targetEntryIds != null
-                val effectiveForce = forceRefresh || hasExplicitTargets
-
-                if (!effectiveForce && softwareEntries.isNotEmpty()) {
-                    _syncState.update { it.copy(statusMessage = "Checking app icons...") }
-                    FailedCoverTracker.probeBrokenCovers(softwareEntries, context)
-                }
-
-                val targetEntries = SyncJobReadiness.selectEntriesToSync(
-                    pool = softwareEntries,
-                    hasExplicitTargets = hasExplicitTargets,
-                    needsSyncPredicate = { needsSync(it, forceRefresh) }
+            syncJob = scope.launch {
+                SyncForegroundService.start(context, effectiveProfileName)
+                NotificationHelper.initNotificationChannels(context)
+                val runLog = SyncJobLogs.start(
+                    job = SyncJob.SOFTWARE,
+                    mode = SyncJobLogs.modeLabel(forceRefresh, replaceCustomCovers, targetEntryIds?.size),
+                    profileName = effectiveProfileName
                 )
-                runLog.note(
-                    if (targetEntryIds != null) "Eligible: ${targetEntries.size} of ${targetEntryIds.size} selected entries"
-                    else "Eligible: ${targetEntries.size} of ${softwareEntries.size} software entries"
-                )
-                if (targetEntries.isEmpty()) {
-                    val msg = if (softwareEntries.isEmpty()) {
-                        "No software entries found to sync."
+                try {
+                    val allEntries = repository.getAllEntriesForUserSync(effectiveProfileId)
+                    val pool = if (targetEntryIds != null) {
+                        allEntries.filter { targetEntryIds.contains(it.id) }
                     } else {
-                        "All ${softwareEntries.size} software entries already have metadata."
+                        allEntries
                     }
+
+                    val softwareEntries = pool.filter { isSoftwareSource(it) && it.title.isNotBlank() }
+
+                    val hasExplicitTargets = targetEntryIds != null
+                    val effectiveForce = forceRefresh || hasExplicitTargets
+
+                    if (!effectiveForce && softwareEntries.isNotEmpty()) {
+                        _syncState.update { it.copy(statusMessage = "Checking app icons...") }
+                        FailedCoverTracker.probeBrokenCovers(softwareEntries, context)
+                    }
+
+                    val targetEntries = SyncJobReadiness.selectEntriesToSync(
+                        pool = softwareEntries,
+                        hasExplicitTargets = hasExplicitTargets,
+                        needsSyncPredicate = { needsSync(it, forceRefresh) }
+                    )
+                    runLog.note(
+                        if (targetEntryIds != null) "Eligible: ${targetEntries.size} of ${targetEntryIds.size} selected entries"
+                        else "Eligible: ${targetEntries.size} of ${softwareEntries.size} software entries"
+                    )
+                    if (targetEntries.isEmpty()) {
+                        val msg = if (softwareEntries.isEmpty()) {
+                            "No software entries found to sync."
+                        } else {
+                            "All ${softwareEntries.size} software entries already have metadata."
+                        }
+                        _syncState.value = SoftwareSyncProgress(
+                            isRunning = false,
+                            profileId = effectiveProfileId,
+                            profileName = effectiveProfileName,
+                            isCompleted = true,
+                            statusMessage = msg
+                        )
+                        _lastResult.value = SyncJobReadiness.buildSyncResult(emptyOrInfoMessage = msg)
+                        runLog.finish(_lastResult.value)
+                        NotificationHelper.showSoftwareSyncComplete(
+                            context = context,
+                            completed = 0,
+                            total = 0,
+                            updated = 0,
+                            failed = 0,
+                            lastError = if (softwareEntries.isEmpty()) msg else null,
+                            isCancelled = false,
+                            profileName = effectiveProfileName
+                        )
+                        return@launch
+                    }
+
                     _syncState.value = SoftwareSyncProgress(
-                        isRunning = false,
+                        isRunning = true,
                         profileId = effectiveProfileId,
                         profileName = effectiveProfileName,
-                        isCompleted = true,
-                        statusMessage = msg
-                    )
-                    _lastResult.value = SyncJobReadiness.buildSyncResult(emptyOrInfoMessage = msg)
-                    runLog.finish(_lastResult.value)
-                    NotificationHelper.showSoftwareSyncComplete(
-                        context = context,
-                        completed = 0,
-                        total = 0,
-                        updated = 0,
-                        failed = 0,
-                        lastError = if (softwareEntries.isEmpty()) msg else null,
-                        isCancelled = false,
-                        profileName = effectiveProfileName
-                    )
-                    return@launch
-                }
-
-                _syncState.value = SoftwareSyncProgress(
-                    isRunning = true,
-                    profileId = effectiveProfileId,
-                    profileName = effectiveProfileName,
-                    totalCount = targetEntries.size,
-                    pendingCount = targetEntries.size,
-                    statusMessage = if (forceRefresh) {
-                        "Re-fetching all ${targetEntries.size} software entries..."
-                    } else {
-                        "Syncing ${targetEntries.size} software entries..."
-                    }
-                )
-
-                var completed = 0
-                var updated = 0
-                var failed = 0
-                var lastError: String? = null
-                val appStoreGate = MinSpacingGate(APP_STORE_SYNC_DELAY_MS)
-
-                for (entry in targetEntries) {
-                    coroutineContext.ensureActive()
-
-                    _syncState.update {
-                        it.copy(
-                            currentTitle = entry.title,
-                            completedCount = completed,
-                            pendingCount = targetEntries.size - completed
-                        )
-                    }
-
-                    val (res, hasChanges) = syncSingleEntryWithOutcome(
-                        context = context,
-                        entry = entry,
-                        repository = repository,
-                        forceRefresh = effectiveForce,
-                        replaceCustomCovers = replaceCustomCovers,
-                        appStoreGate = appStoreGate
-                    )
-                    val synced = res.getOrNull()
-                    when {
-                        synced == null -> runLog.entry(entry, SyncLogOutcome.FAILED, res.exceptionOrNull()?.message)
-                        hasChanges -> runLog.entry(entry, SyncLogOutcome.UPDATED, SyncLogDiff.describe(entry, synced))
-                        else -> runLog.entry(entry, SyncLogOutcome.UNCHANGED)
-                    }
-                    if (res.isSuccess) {
-                        if (hasChanges) updated++
-                    } else {
-                        failed++
-                        lastError = res.exceptionOrNull()?.message
-                    }
-
-                    completed++
-                    _syncState.update {
-                        it.copy(
-                            completedCount = completed,
-                            pendingCount = targetEntries.size - completed,
-                            updatedCount = updated,
-                            failedCount = failed,
-                            lastErrorMessage = lastError
-                        )
-                    }
-                }
-
-                val isCancelled = !coroutineContext.isActive
-                _syncState.update {
-                    it.copy(
-                        isRunning = false,
-                        isCompleted = true,
-                        statusMessage = when {
-                            isCancelled -> "Sync canceled ($completed/${targetEntries.size} processed, $updated updated)"
-                            failed == 0 -> "Synced $updated software entries"
-                            else -> "Synced $updated software entries ($failed failed)"
+                        totalCount = targetEntries.size,
+                        pendingCount = targetEntries.size,
+                        statusMessage = if (forceRefresh) {
+                            "Re-fetching all ${targetEntries.size} software entries..."
+                        } else {
+                            "Syncing ${targetEntries.size} software entries..."
                         }
                     )
-                }
 
-                _lastResult.value = SyncJobReadiness.buildSyncResult(
-                    updated = updated,
-                    failed = failed,
-                    total = targetEntries.size,
-                    lastError = lastError,
-                    isCancelled = isCancelled
-                )
-                runLog.finish(_lastResult.value)
-                if (!isCancelled || cancelNotified.compareAndSet(false, true)) {
-                    NotificationHelper.showSoftwareSyncComplete(
-                        context = context,
-                        completed = completed,
-                        total = targetEntries.size,
+                    var completed = 0
+                    var updated = 0
+                    var failed = 0
+                    var lastError: String? = null
+                    val appStoreGate = MinSpacingGate(APP_STORE_SYNC_DELAY_MS)
+
+                    for (entry in targetEntries) {
+                        coroutineContext.ensureActive()
+
+                        _syncState.update {
+                            it.copy(
+                                currentTitle = entry.title,
+                                completedCount = completed,
+                                pendingCount = targetEntries.size - completed
+                            )
+                        }
+
+                        val (res, hasChanges) = syncSingleEntryWithOutcome(
+                            context = context,
+                            entry = entry,
+                            repository = repository,
+                            forceRefresh = effectiveForce,
+                            replaceCustomCovers = replaceCustomCovers,
+                            appStoreGate = appStoreGate
+                        )
+                        val synced = res.getOrNull()
+                        when {
+                            synced == null -> runLog.entry(entry, SyncLogOutcome.FAILED, res.exceptionOrNull()?.message)
+                            hasChanges -> runLog.entry(entry, SyncLogOutcome.UPDATED, SyncLogDiff.describe(entry, synced))
+                            else -> runLog.entry(entry, SyncLogOutcome.UNCHANGED)
+                        }
+                        if (res.isSuccess) {
+                            if (hasChanges) updated++
+                        } else {
+                            failed++
+                            lastError = res.exceptionOrNull()?.message
+                        }
+
+                        completed++
+                        _syncState.update {
+                            it.copy(
+                                completedCount = completed,
+                                pendingCount = targetEntries.size - completed,
+                                updatedCount = updated,
+                                failedCount = failed,
+                                lastErrorMessage = lastError
+                            )
+                        }
+                    }
+
+                    val isCancelled = !coroutineContext.isActive
+                    _syncState.update {
+                        it.copy(
+                            isRunning = false,
+                            isCompleted = true,
+                            statusMessage = when {
+                                isCancelled -> "Sync canceled ($completed/${targetEntries.size} processed, $updated updated)"
+                                failed == 0 -> "Synced $updated software entries"
+                                else -> "Synced $updated software entries ($failed failed)"
+                            }
+                        )
+                    }
+
+                    _lastResult.value = SyncJobReadiness.buildSyncResult(
                         updated = updated,
                         failed = failed,
+                        total = targetEntries.size,
                         lastError = lastError,
-                        isCancelled = isCancelled,
-                        profileName = effectiveProfileName
+                        isCancelled = isCancelled
                     )
-                }
-            } catch (e: CancellationException) {
-                runLog.finish(SyncJobReadiness.buildSyncResult(isCancelled = true))
-                val snap = _syncState.value
-                _syncState.update { it.copy(isRunning = false, isCompleted = true, statusMessage = "Sync canceled") }
-                _lastResult.value = SyncJobReadiness.buildSyncResult(
-                    updated = snap.updatedCount,
-                    failed = snap.failedCount,
-                    total = snap.totalCount,
-                    isCancelled = true
-                )
-                if (cancelNotified.compareAndSet(false, true)) {
+                    runLog.finish(_lastResult.value)
+                    if (!isCancelled || cancelNotified.compareAndSet(false, true)) {
+                        NotificationHelper.showSoftwareSyncComplete(
+                            context = context,
+                            completed = completed,
+                            total = targetEntries.size,
+                            updated = updated,
+                            failed = failed,
+                            lastError = lastError,
+                            isCancelled = isCancelled,
+                            profileName = effectiveProfileName
+                        )
+                    }
+                } catch (e: CancellationException) {
+                    runLog.finish(SyncJobReadiness.buildSyncResult(isCancelled = true))
+                    val snap = _syncState.value
+                    _syncState.update { it.copy(isRunning = false, isCompleted = true, statusMessage = "Sync canceled") }
+                    _lastResult.value = SyncJobReadiness.buildSyncResult(
+                        updated = snap.updatedCount,
+                        failed = snap.failedCount,
+                        total = snap.totalCount,
+                        isCancelled = true
+                    )
+                    if (cancelNotified.compareAndSet(false, true)) {
+                        NotificationHelper.showSoftwareSyncComplete(
+                            context = context,
+                            completed = snap.completedCount,
+                            total = snap.totalCount,
+                            updated = snap.updatedCount,
+                            failed = snap.failedCount,
+                            lastError = "Sync canceled",
+                            isCancelled = true,
+                            profileName = effectiveProfileName
+                        )
+                    }
+                    throw e
+                } catch (e: Exception) {
+                    Log.e(TAG, "Library software sync error", e)
+                    val snap = _syncState.value
+                    _syncState.update { it.copy(isRunning = false, isCompleted = true, lastErrorMessage = e.message) }
+                    _lastResult.value = SyncResult(
+                        finishedAt = System.currentTimeMillis(),
+                        updated = snap.updatedCount,
+                        failed = snap.failedCount,
+                        message = e.message ?: "Software sync error",
+                        isError = true
+                    )
+                    runLog.finish(_lastResult.value)
                     NotificationHelper.showSoftwareSyncComplete(
                         context = context,
                         completed = snap.completedCount,
                         total = snap.totalCount,
                         updated = snap.updatedCount,
                         failed = snap.failedCount,
-                        lastError = "Sync canceled",
-                        isCancelled = true,
+                        lastError = e.message,
+                        isCancelled = false,
                         profileName = effectiveProfileName
                     )
+                } finally {
+                    runLog.finish(null)
+                    SyncForegroundService.checkAndStop(context)
                 }
-                throw e
-            } catch (e: Exception) {
-                Log.e(TAG, "Library software sync error", e)
-                val snap = _syncState.value
-                _syncState.update { it.copy(isRunning = false, isCompleted = true, lastErrorMessage = e.message) }
-                _lastResult.value = SyncResult(
-                    finishedAt = System.currentTimeMillis(),
-                    updated = snap.updatedCount,
-                    failed = snap.failedCount,
-                    message = e.message ?: "Software sync error",
-                    isError = true
-                )
-                runLog.finish(_lastResult.value)
-                NotificationHelper.showSoftwareSyncComplete(
-                    context = context,
-                    completed = snap.completedCount,
-                    total = snap.totalCount,
-                    updated = snap.updatedCount,
-                    failed = snap.failedCount,
-                    lastError = e.message,
-                    isCancelled = false,
-                    profileName = effectiveProfileName
-                )
-            } finally {
-                runLog.finish(null)
-                SyncForegroundService.checkAndStop(context)
             }
         }
     }
