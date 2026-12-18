@@ -88,7 +88,12 @@ internal object ExternalDbSearch {
             ExternalDbSource.TMDB -> idFromUrl(TMDB_URL, trimmed) ?: bareNumber
             ExternalDbSource.MANGADEX -> JikanSyncManager.extractMangaDexUuid(trimmed)?.let { ExternalIdQuery(it) }
             ExternalDbSource.IGDB, ExternalDbSource.RAWG -> bareNumber
-            ExternalDbSource.GOOGLE_BOOKS, ExternalDbSource.OPEN_LIBRARY, ExternalDbSource.MUSICBRAINZ -> null
+            ExternalDbSource.GOOGLE_BOOKS,
+            ExternalDbSource.OPEN_LIBRARY,
+            ExternalDbSource.MUSICBRAINZ,
+            ExternalDbSource.WIKIDATA,
+            ExternalDbSource.FLATHUB,
+            ExternalDbSource.APP_STORE -> null
         }
     }
 
@@ -182,7 +187,10 @@ internal object ExternalDbSearch {
             }
             ExternalDbSource.GOOGLE_BOOKS,
             ExternalDbSource.OPEN_LIBRARY,
-            ExternalDbSource.MUSICBRAINZ -> ExternalResults()
+            ExternalDbSource.MUSICBRAINZ,
+            ExternalDbSource.WIKIDATA,
+            ExternalDbSource.FLATHUB,
+            ExternalDbSource.APP_STORE -> ExternalResults()
         }
     }
 
@@ -250,10 +258,14 @@ internal object ExternalDbSearch {
                 }
                 mediaType == MediaType.ANIME || mediaType == MediaType.MOVIE || mediaType == MediaType.SHOW ->
                     JikanApiClient.queryAniListMultiple(query, isManga = false, subType = null, limit = LIMIT)
+                mediaType == MediaType.SOFTWARE -> Result.success(emptyList())
                 else -> JikanApiClient.queryAniListMultiple(query, isManga = mediaType.isReadType, subType = null, limit = LIMIT)
             }
             ExternalResults(mal = res.getOrDefault(emptyList()))
         }
+        ExternalDbSource.WIKIDATA,
+        ExternalDbSource.FLATHUB,
+        ExternalDbSource.APP_STORE -> ExternalResults()
     }
 
     /** Keeps the first row for each title, ignoring case; rows without a title are dropped. */

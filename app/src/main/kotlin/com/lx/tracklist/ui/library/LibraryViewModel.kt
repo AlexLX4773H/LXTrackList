@@ -128,7 +128,7 @@ enum class AiringFilterOption {
 }
 
 internal fun MediaType.supportsOngoingAiringFilter(): Boolean =
-    this != MediaType.MOVIE && this != MediaType.GAME && this != MediaType.MUSIC
+    this != MediaType.MOVIE && this != MediaType.GAME && this != MediaType.MUSIC && this != MediaType.SOFTWARE
 
 internal data class AiringFilterUiCopy(
     val title: String,

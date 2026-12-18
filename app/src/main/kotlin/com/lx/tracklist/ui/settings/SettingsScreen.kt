@@ -2474,6 +2474,7 @@ private fun defaultTrackingUnitForBaseType(
 ): TrackingUnit {
     return when {
         mediaType.isReadType -> TrackingUnit.sanitizeForMediaType(currentUnit, mediaType)
+        mediaType == MediaType.SOFTWARE -> TrackingUnit.CUSTOM
         mediaType == MediaType.GAME || mediaType == MediaType.MUSIC -> TrackingUnit.PERCENTAGE
         else -> TrackingUnit.CHAPTERS
     }

@@ -51,7 +51,10 @@ enum class ExternalDbSource(val displayName: String, val shortName: String) {
     OPEN_LIBRARY("Open Library", "Open Library"),
     IGDB("IGDB", "IGDB"),
     RAWG("RAWG", "RAWG"),
-    MUSICBRAINZ("Apple Music / MusicBrainz", "Apple Music / MusicBrainz")
+    MUSICBRAINZ("Apple Music / MusicBrainz", "Apple Music / MusicBrainz"),
+    WIKIDATA("Wikidata", "Wikidata"),
+    FLATHUB("Flathub", "Flathub"),
+    APP_STORE("App Store", "App Store")
 }
 
 data class ExternalSyncUiState(
@@ -715,6 +718,11 @@ class AddEditViewModel(
         }
 
         fun externalSyncSourcesFor(mediaType: MediaType): List<ExternalDbSource> = when {
+            mediaType == MediaType.SOFTWARE -> listOf(
+                ExternalDbSource.WIKIDATA,
+                ExternalDbSource.FLATHUB,
+                ExternalDbSource.APP_STORE
+            )
             mediaType == MediaType.MUSIC -> listOf(ExternalDbSource.MUSICBRAINZ)
             mediaType == MediaType.GAME -> listOf(ExternalDbSource.IGDB, ExternalDbSource.RAWG)
             mediaType == MediaType.MANHWA -> listOf(
@@ -769,6 +777,9 @@ class AddEditViewModel(
                 ExternalSources.APPLE_MUSIC -> ExternalSources.APPLE_MUSIC
                 ExternalSources.MUSICBRAINZ -> ExternalSources.MUSICBRAINZ
                 ExternalSources.KITSU -> ExternalSources.KITSU
+                ExternalSources.WIKIDATA -> ExternalSources.WIKIDATA
+                ExternalSources.FLATHUB -> ExternalSources.FLATHUB
+                ExternalSources.APP_STORE -> ExternalSources.APP_STORE
                 else -> rawProvider?.trim()?.takeIf { it.isNotBlank() } ?: selectedSource.displayName
             }
         }
@@ -779,6 +790,7 @@ class AddEditViewModel(
             isIgdbConfigured: Boolean = GameApiConfig.isIgdbConfigured(context),
             isRawgConfigured: Boolean = GameApiConfig.isRawgConfigured(context)
         ): ExternalDbSource = when {
+            mediaType == MediaType.SOFTWARE -> ExternalDbSource.WIKIDATA
             mediaType == MediaType.MUSIC -> ExternalDbSource.MUSICBRAINZ
             mediaType == MediaType.GAME -> if (!isIgdbConfigured && isRawgConfigured) {
                 ExternalDbSource.RAWG
@@ -1013,6 +1025,7 @@ object AddEditInputParsers {
  */
 fun defaultTrackingUnitFor(mediaType: MediaType): TrackingUnit = when (mediaType) {
     MediaType.GAME -> TrackingUnit.PERCENTAGE
+    MediaType.SOFTWARE -> TrackingUnit.CUSTOM
     else -> TrackingUnit.CHAPTERS
 }
 
@@ -1154,7 +1167,10 @@ fun applyEdits(
     val customCat = s.customCategory?.trim()?.ifBlank { null }
     val subCat = s.subCategory?.trim()?.ifBlank { null }
     val origLang = s.originalLanguage?.trim()?.ifBlank { null }
-    val isSingleReleaseDateType = s.mediaType == MediaType.MOVIE || s.mediaType == MediaType.GAME || s.mediaType == MediaType.MUSIC
+    val isSingleReleaseDateType = s.mediaType == MediaType.MOVIE ||
+        s.mediaType == MediaType.GAME ||
+        s.mediaType == MediaType.MUSIC ||
+        s.mediaType == MediaType.SOFTWARE
     val resolvedAiredEndDate = if (isSingleReleaseDateType) null else s.airedEndDate
     val resolvedIsAiring = if (isSingleReleaseDateType) false else s.isAiring
     val extId = s.externalId.trim().ifBlank { null }

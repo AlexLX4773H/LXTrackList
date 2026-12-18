@@ -334,9 +334,16 @@ data class SearchResultItem(
                     val cleanKey = externalId.removePrefix("/works/").removePrefix("/").trim()
                     "https://openlibrary.org/works/$cleanKey"
                 }
+                ExternalSources.WIKIDATA -> "https://www.wikidata.org/wiki/$externalId"
+                ExternalSources.FLATHUB -> "https://flathub.org/apps/$externalId"
+                ExternalSources.APP_STORE -> "https://apps.apple.com/app/id$externalId"
                 else -> {
-                    val type = if (isMangaType) "manga" else "anime"
-                    "https://myanimelist.net/$type/$externalId"
+                    if (mediaType == MediaType.SOFTWARE) {
+                        null
+                    } else {
+                        val type = if (isMangaType) "manga" else "anime"
+                        "https://myanimelist.net/$type/$externalId"
+                    }
                 }
             }
         }
@@ -353,7 +360,10 @@ data class SearchResultItem(
             ExternalSources.OPEN_LIBRARY -> "Open Library"
             ExternalSources.MUSICBRAINZ -> "Open MusicBrainz"
             ExternalSources.APPLE_MUSIC -> "Open Apple Music"
-            else -> "Open MAL"
+            ExternalSources.WIKIDATA -> "Open Wikidata"
+            ExternalSources.FLATHUB -> "Open Flathub"
+            ExternalSources.APP_STORE -> "Open App Store"
+            else -> if (mediaType == MediaType.SOFTWARE) "Open" else "Open MAL"
         }
 }
 

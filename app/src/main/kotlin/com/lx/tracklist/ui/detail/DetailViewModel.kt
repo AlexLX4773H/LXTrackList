@@ -349,6 +349,11 @@ class DetailViewModel(
             try {
                 val effectiveContext = resolveRelatedLoadContext(context)
                 val plan = resolveDetailRefreshPlan(cur)
+                if (plan.provider == DetailRefreshProvider.SOFTWARE || cur.mediaType == MediaType.SOFTWARE) {
+                    _rawRelatedEntries.value = emptyList()
+                    _relatedErrorMessage.value = null
+                    return@launch
+                }
                 val isBook = plan.provider == DetailRefreshProvider.BOOKS || cur.mediaType == MediaType.BOOK
                 val isMusic = plan.provider == DetailRefreshProvider.MUSIC || cur.mediaType == MediaType.MUSIC
                 val isGame = plan.provider == DetailRefreshProvider.GAMES || cur.mediaType == MediaType.GAME
@@ -364,7 +369,7 @@ class DetailViewModel(
                             TmdbApiClient.searchTvByTitle(cur.title, effectiveContext, expectedYear = expectedYear).getOrNull()
                         }
                         extId = tmdbRes?.tmdbId
-                    } else if (plan.provider == DetailRefreshProvider.MAL || plan.provider == DetailRefreshProvider.RESOLVE_IDS) {
+                    } else if (shouldSearchAnimeProvidersForRelated(plan, cur)) {
                         val jikanRes = JikanApiClient.searchJikanMultiple(cur.title, isManga, limit = 1).getOrNull()
                         extId = jikanRes?.firstOrNull()?.malId
                     }
@@ -695,6 +700,11 @@ class DetailViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             _isRefreshingMetadata.value = true
             try {
+                if (plan.provider == DetailRefreshProvider.SOFTWARE) {
+                    _metadataRefreshMessage.value = "Software refresh is not available yet"
+                    return@launch
+                }
+
                 if (plan.provider == DetailRefreshProvider.MUSIC) {
                     val match = MusicMetadataManager.resolveMusicMetadataForSync(cur, skipIdLookup = forceReLink).getOrNull()
 
@@ -1405,10 +1415,20 @@ class DetailViewModel(
             if (!writtenRelatedItems.isNullOrEmpty()) return true
             val provider = resolveDetailRefreshPlan(entry).provider
             return when (provider) {
-                DetailRefreshProvider.GAMES -> true
+                DetailRefreshProvider.GAMES,
+                DetailRefreshProvider.SOFTWARE -> true
                 DetailRefreshProvider.TMDB -> entry.mediaType == MediaType.SHOW || !hasCollectionHint
                 else -> false
             }
+        }
+
+        internal fun shouldSearchAnimeProvidersForRelated(plan: DetailRefreshPlan, cur: MediaEntry): Boolean {
+            if (cur.mediaType == MediaType.SOFTWARE || plan.provider == DetailRefreshProvider.SOFTWARE) return false
+            val isBook = plan.provider == DetailRefreshProvider.BOOKS || cur.mediaType == MediaType.BOOK
+            val isMusic = plan.provider == DetailRefreshProvider.MUSIC || cur.mediaType == MediaType.MUSIC
+            val isGame = plan.provider == DetailRefreshProvider.GAMES || cur.mediaType == MediaType.GAME
+            return !isBook && !isMusic && !isGame && !plan.hasValidId && cur.title.isNotBlank() &&
+                (plan.provider == DetailRefreshProvider.MAL || plan.provider == DetailRefreshProvider.RESOLVE_IDS)
         }
 
         internal fun filterSelfRelated(

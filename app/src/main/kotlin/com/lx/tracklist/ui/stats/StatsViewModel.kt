@@ -35,6 +35,7 @@ data class CategoryStatSummary(
     val isShow: Boolean = false,
     val isGame: Boolean = false,
     val isMusic: Boolean = false,
+    val isSoftware: Boolean = false,
     val daysSpent: Double,
     val daysRemaining: Double = 0.0,
     val meanScore: Double,
@@ -56,6 +57,7 @@ data class CategoryStatSummary(
     fun getStatusLabel(status: MediaStatus): String {
         if (isAll) return status.getNeutralLabel()
         val representativeType = when {
+            isSoftware -> MediaType.SOFTWARE
             isMusic -> MediaType.MUSIC
             isGame -> MediaType.GAME
             isVideo -> MediaType.ANIME
@@ -211,6 +213,16 @@ fun calculateCategoryStatSummary(
         else -> false
     }
 
+    val isSoftware = when {
+        isAll -> false
+        customNameLookup != null -> {
+            customEffectiveType == MediaType.SOFTWARE ||
+                (customEffectiveType == null && customNameLookup.equals(MediaType.SOFTWARE.name, ignoreCase = true))
+        }
+        standardType != null -> standardType == MediaType.SOFTWARE
+        else -> false
+    }
+
     val isMovie = when {
         standardType != null -> standardType == MediaType.MOVIE
         customCategory != null -> customCategory.effectiveMediaType() == MediaType.MOVIE
@@ -249,6 +261,7 @@ fun calculateCategoryStatSummary(
         isShow = isShow,
         isGame = isGame,
         isMusic = isMusic,
+        isSoftware = isSoftware,
         daysSpent = days,
         daysRemaining = daysRem,
         meanScore = mean,

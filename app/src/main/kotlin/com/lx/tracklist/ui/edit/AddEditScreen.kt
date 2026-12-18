@@ -1555,7 +1555,8 @@ fun AddEditScreen(
                     // Broadcast / Publishing / Release Dates
                     val isSingleReleaseDate = state.mediaType == MediaType.MOVIE ||
                         state.mediaType == MediaType.GAME ||
-                        state.mediaType == MediaType.MUSIC
+                        state.mediaType == MediaType.MUSIC ||
+                        state.mediaType == MediaType.SOFTWARE
                     if (isSingleReleaseDate) {
                         DatePickerField(
                             label = "Release Date",
@@ -3383,7 +3384,7 @@ private fun ExternalDbSyncDialog(
                                         val details = buildList {
                                             formatDateRange(item.airedStartDate, item.airedEndDate)?.let { dateRange ->
                                                 val datePrefix = when {
-                                                    mediaType == MediaType.MOVIE || mediaType == MediaType.GAME || mediaType == MediaType.MUSIC -> "Release Date:"
+                                                    mediaType == MediaType.MOVIE || mediaType == MediaType.GAME || mediaType == MediaType.MUSIC || mediaType == MediaType.SOFTWARE -> "Release Date:"
                                                     mediaType.isWatchType -> "Aired:"
                                                     else -> "Published:"
                                                 }
@@ -4018,4 +4019,7 @@ private fun syncMenuSubtitle(src: ExternalDbSource, mediaType: MediaType): Strin
     }
     ExternalDbSource.IGDB -> "Games, Platforms & Franchises"
     ExternalDbSource.RAWG -> "Games Database (API key required)"
+    ExternalDbSource.WIKIDATA -> "Universal software facts & Wikipedia links"
+    ExternalDbSource.FLATHUB -> "Linux desktop apps & icons"
+    ExternalDbSource.APP_STORE -> "iOS, iPadOS & macOS apps & ratings"
 }
