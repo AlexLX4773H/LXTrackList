@@ -11,29 +11,57 @@ import kotlinx.coroutines.coroutineScope
 import java.io.IOException
 import java.util.Locale
 
+internal class SoftwareProviders(
+    val wikidataSearch: suspend (query: String, limit: Int) -> Result<List<WikidataSoftwareEntity>>,
+    val wikidataEntity: suspend (qid: String) -> Result<WikidataSoftwareEntity?>,
+    val wikidataLabels: suspend (ids: Collection<String>) -> Result<Map<String, String>>,
+    val wikipediaIntro: suspend (title: String) -> Result<WikipediaIntro?>,
+    val flathubSearch: suspend (query: String, limit: Int) -> Result<List<FlathubApp>>,
+    val flathubApp: suspend (id: String) -> Result<FlathubApp?>,
+    val appStoreSearch: suspend (query: String, limit: Int, beforeRequest: (suspend () -> Unit)?) -> Result<List<AppStoreApp>>,
+    val appStoreLookup: suspend (id: String, beforeRequest: (suspend () -> Unit)?) -> Result<AppStoreApp?>
+) {
+    companion object {
+        val Live = SoftwareProviders(
+            wikidataSearch = { query, limit -> WikidataApiClient.searchSoftware(query, limit) },
+            wikidataEntity = { qid -> WikidataApiClient.getEntity(qid) },
+            wikidataLabels = { ids -> WikidataApiClient.fetchLabels(ids) },
+            wikipediaIntro = { title -> WikidataApiClient.fetchWikipediaIntro(title) },
+            flathubSearch = { query, limit -> FlathubApiClient.searchApps(query, limit) },
+            flathubApp = { id -> FlathubApiClient.getApp(id) },
+            appStoreSearch = { query, limit, beforeRequest ->
+                AppStoreSoftwareApiClient.search(query, limit, beforeRequest)
+            },
+            appStoreLookup = { id, beforeRequest ->
+                AppStoreSoftwareApiClient.lookup(id, beforeRequest)
+            }
+        )
+    }
+}
+
 object SoftwareMetadataManager {
 
     internal const val ALL_PROVIDERS_FAILED_MESSAGE =
         "Couldn't reach Wikidata, Flathub, or the App Store. Please check your connection and try again."
 
     suspend fun searchSoftware(query: String, limit: Int = 20): Result<List<SoftwareSearchResult>> =
-        searchSoftwareInternal(query, limit, beforeAppStoreSearch = null)
+        searchSoftwareInternal(query, limit, beforeAppStoreRequest = null)
 
-    private suspend fun searchSoftwareInternal(
+    internal suspend fun searchSoftwareInternal(
         query: String,
         limit: Int = 20,
-        beforeAppStoreSearch: (suspend () -> Unit)? = null
+        beforeAppStoreRequest: (suspend () -> Unit)? = null,
+        providers: SoftwareProviders = SoftwareProviders.Live
     ): Result<List<SoftwareSearchResult>> {
         val clean = query.trim()
         if (clean.isBlank()) return Result.success(emptyList())
         return searchWith(
             query = clean,
             limit = limit,
-            wikidata = { searchWikidataHits(clean) },
-            flathub = { FlathubApiClient.searchApps(clean, limit = 10).map { list -> list.map { it.toSearchResult() } } },
+            wikidata = { searchWikidataHits(clean, providers = providers) },
+            flathub = { providers.flathubSearch(clean, 10).map { list -> list.map { it.toSearchResult() } } },
             appStore = {
-                beforeAppStoreSearch?.invoke()
-                AppStoreSoftwareApiClient.search(clean, limit = 5).map { list -> list.map { it.toSearchResult() } }
+                providers.appStoreSearch(clean, 5, beforeAppStoreRequest).map { list -> list.map { it.toSearchResult() } }
             }
         )
     }
@@ -117,7 +145,7 @@ object SoftwareMetadataManager {
             initialAsId = hit.appStoreId?.takeIf { it.isNotBlank() }
                 ?: hit.externalId.takeIf { ExternalSources.canonical(hit.externalSource) == ExternalSources.APP_STORE && it.isNotBlank() },
             fallbackHit = hit,
-            beforeAppStoreLookup = null
+            beforeAppStoreRequest = null
         ).mapCatching { details ->
             details ?: throw IOException("No software metadata returned for \"${hit.title}\"")
         }
@@ -135,7 +163,7 @@ object SoftwareMetadataManager {
             initialFhId = cleanId?.takeIf { canon == ExternalSources.FLATHUB },
             initialAsId = cleanId?.takeIf { canon == ExternalSources.APP_STORE },
             fallbackHit = null,
-            beforeAppStoreLookup = null
+            beforeAppStoreRequest = null
         ).mapCatching { details ->
             details ?: throw IOException("No software metadata returned for \"$title\"")
         }
@@ -148,13 +176,14 @@ object SoftwareMetadataManager {
         resolveSoftwareMetadataForSyncInternal(
             entry = entry,
             skipIdLookup = skipIdLookup,
-            beforeAppStoreLookup = null
+            beforeAppStoreRequest = null
         )
 
     internal suspend fun resolveSoftwareMetadataForSyncInternal(
         entry: MediaEntry,
         skipIdLookup: Boolean = false,
-        beforeAppStoreLookup: (suspend () -> Unit)? = null
+        beforeAppStoreRequest: (suspend () -> Unit)? = null,
+        providers: SoftwareProviders = SoftwareProviders.Live
     ): Result<SoftwareDetails?> {
         val cleanId = entry.externalId?.trim()?.takeIf { it.isNotBlank() }
         val canonSrc = ExternalSources.canonical(entry.externalSource, cleanId)
@@ -166,7 +195,8 @@ object SoftwareMetadataManager {
                 initialFhId = cleanId.takeIf { canonSrc == ExternalSources.FLATHUB },
                 initialAsId = cleanId.takeIf { canonSrc == ExternalSources.APP_STORE },
                 fallbackHit = null,
-                beforeAppStoreLookup = beforeAppStoreLookup
+                beforeAppStoreRequest = beforeAppStoreRequest,
+                providers = providers
             )
             if (res.isFailure) return Result.failure(res.exceptionOrNull()!!)
             val details = res.getOrNull()
@@ -174,7 +204,12 @@ object SoftwareMetadataManager {
         }
 
         if (entry.title.isBlank()) return Result.success(null)
-        val searchRes = searchSoftwareInternal(entry.title, limit = 10, beforeAppStoreSearch = beforeAppStoreLookup)
+        val searchRes = searchSoftwareInternal(
+            query = entry.title,
+            limit = 10,
+            beforeAppStoreRequest = beforeAppStoreRequest,
+            providers = providers
+        )
         if (searchRes.isFailure) return Result.failure(searchRes.exceptionOrNull()!!)
         val topHit = searchRes.getOrNull()?.firstOrNull() ?: return Result.success(null)
         if (!TitleMatch.isConfidentExactMatch(entry.title, topHit.title, null, entry.alternateTitle)) {
@@ -194,18 +229,20 @@ object SoftwareMetadataManager {
             initialFhId = initialFhId,
             initialAsId = initialAsId,
             fallbackHit = topHit,
-            beforeAppStoreLookup = beforeAppStoreLookup
+            beforeAppStoreRequest = beforeAppStoreRequest,
+            providers = providers
         )
         return Result.success(detailsRes.getOrNull() ?: hitToDetails(topHit))
     }
 
-    private suspend fun fetchDetailsInternal(
+    internal suspend fun fetchDetailsInternal(
         anchorTitle: String,
-        initialWdId: String?,
-        initialFhId: String?,
-        initialAsId: String?,
-        fallbackHit: SoftwareSearchResult?,
-        beforeAppStoreLookup: (suspend () -> Unit)?
+        initialWdId: String? = null,
+        initialFhId: String? = null,
+        initialAsId: String? = null,
+        fallbackHit: SoftwareSearchResult? = null,
+        beforeAppStoreRequest: (suspend () -> Unit)? = null,
+        providers: SoftwareProviders = SoftwareProviders.Live
     ): Result<SoftwareDetails?> = coroutineScope {
         var attempted = 0
         var failures = 0
@@ -215,7 +252,7 @@ object SoftwareMetadataManager {
         var labels: Map<String, String> = emptyMap()
         if (!initialWdId.isNullOrBlank()) {
             attempted++
-            val wdRes = WikidataApiClient.getEntity(initialWdId)
+            val wdRes = providers.wikidataEntity(initialWdId)
             if (wdRes.isFailure) {
                 failures++
                 lastError = wdRes.exceptionOrNull()
@@ -235,25 +272,22 @@ object SoftwareMetadataManager {
 
         val labelsDeferred = if (labelIds.isNotEmpty()) {
             attempted++
-            async { WikidataApiClient.fetchLabels(labelIds) }
+            async { providers.wikidataLabels(labelIds) }
         } else null
 
         val wikiDeferred = if (!enwikiTitle.isNullOrBlank()) {
             attempted++
-            async { WikidataApiClient.fetchWikipediaIntro(enwikiTitle) }
+            async { providers.wikipediaIntro(enwikiTitle) }
         } else null
 
         val flathubDeferred = if (!fhId.isNullOrBlank()) {
             attempted++
-            async { FlathubApiClient.getApp(fhId) }
+            async { providers.flathubApp(fhId) }
         } else null
 
         val appStoreDeferred = if (!asId.isNullOrBlank()) {
             attempted++
-            async {
-                beforeAppStoreLookup?.invoke()
-                AppStoreSoftwareApiClient.lookup(asId)
-            }
+            async { providers.appStoreLookup(asId, beforeAppStoreRequest) }
         } else null
 
         if (labelsDeferred != null) {
@@ -477,8 +511,11 @@ object SoftwareMetadataManager {
         )
     }
 
-    private suspend fun searchWikidataHits(query: String): Result<List<SoftwareSearchResult>> {
-        val entitiesRes = WikidataApiClient.searchSoftware(query, limit = 10)
+    internal suspend fun searchWikidataHits(
+        query: String,
+        providers: SoftwareProviders = SoftwareProviders.Live
+    ): Result<List<SoftwareSearchResult>> {
+        val entitiesRes = providers.wikidataSearch(query, 10)
         if (entitiesRes.isFailure) return Result.failure(entitiesRes.exceptionOrNull()!!)
         val entities = entitiesRes.getOrDefault(emptyList())
         if (entities.isEmpty()) return Result.success(emptyList())
@@ -487,7 +524,7 @@ object SoftwareMetadataManager {
         val extraIds = entities.flatMap { it.osIds + it.platformIds + it.licenseIds }
         val labelIds = (devIds + extraIds).distinct().take(50)
         val labels = if (labelIds.isNotEmpty()) {
-            WikidataApiClient.fetchLabels(labelIds).getOrDefault(emptyMap())
+            providers.wikidataLabels(labelIds).getOrDefault(emptyMap())
         } else {
             emptyMap()
         }

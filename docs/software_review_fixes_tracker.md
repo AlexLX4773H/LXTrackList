@@ -19,8 +19,8 @@ Status values: `TODO` → `IN PROGRESS` → `DONE`, or `BLOCKED` (explain why in
 
 | Order | ID | Severity | Title | Status | Commit | Notes |
 |---|---|---|---|---|---|---|
-| 1 | F-07 | important (confirmed live) | Flathub search drops every hit | DONE | | Tests: `liveSearchHitWithStringMainCategoryParses`, `oneMalformedHitDoesNotDropTheOthers`, `humanizeCategoryCapitalises` |
-| 2 | F-SEAM | prerequisite | Injectable providers for `SoftwareMetadataManager` | TODO | | Needed by F-04, F-03, F-14, F-09 |
+| 1 | F-07 | important (confirmed live) | Flathub search drops every hit | DONE | 62a799d | Tests: `liveSearchHitWithStringMainCategoryParses`, `oneMalformedHitDoesNotDropTheOthers`, `humanizeCategoryCapitalises` |
+| 2 | F-SEAM | prerequisite | Injectable providers for `SoftwareMetadataManager` | DONE | | Needed by F-04, F-03, F-14, F-09. Tests: `seamDefaultsReturnEmptySearch` |
 | 3 | F-04 | important | Failed detail fetches saved as success | TODO | | |
 | 4 | F-03 | important | Sync links a same-name app from a different developer | TODO | | |
 | 5 | F-14 | nit | ID lookup ignores `foreignDatabaseId` | TODO | | |

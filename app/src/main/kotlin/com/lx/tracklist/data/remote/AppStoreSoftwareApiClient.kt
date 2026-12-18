@@ -108,12 +108,17 @@ object AppStoreSoftwareApiClient {
         }
     }
 
-    suspend fun search(query: String, limit: Int = 5): Result<List<AppStoreApp>> {
+    suspend fun search(
+        query: String,
+        limit: Int = 5,
+        beforeRequest: (suspend () -> Unit)? = null
+    ): Result<List<AppStoreApp>> {
         if (query.isBlank()) return Result.success(emptyList())
         return withContext(Dispatchers.IO) {
             var iosError: Throwable? = null
             var macError: Throwable? = null
             val iosList = try {
+                beforeRequest?.invoke()
                 val body = executeGet(buildSearchUrl(query, AppStoreEntity.IOS, limit))
                 parseResults(body, AppStoreEntity.IOS)
             } catch (e: CancellationException) {
@@ -123,6 +128,7 @@ object AppStoreSoftwareApiClient {
                 null
             }
             val macList = try {
+                beforeRequest?.invoke()
                 val body = executeGet(buildSearchUrl(query, AppStoreEntity.MAC, limit))
                 parseResults(body, AppStoreEntity.MAC)
             } catch (e: CancellationException) {
@@ -151,11 +157,15 @@ object AppStoreSoftwareApiClient {
         }
     }
 
-    suspend fun lookup(trackId: String): Result<AppStoreApp?> {
+    suspend fun lookup(
+        trackId: String,
+        beforeRequest: (suspend () -> Unit)? = null
+    ): Result<AppStoreApp?> {
         val clean = trackId.trim()
         if (clean.isEmpty()) return Result.success(null)
         return withContext(Dispatchers.IO) {
             try {
+                beforeRequest?.invoke()
                 val body = executeGet(buildLookupUrl(clean))
                 Result.success(parseResults(body, entity = null).firstOrNull())
             } catch (e: CancellationException) {

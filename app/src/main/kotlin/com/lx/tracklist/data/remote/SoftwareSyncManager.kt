@@ -199,7 +199,7 @@ object SoftwareSyncManager {
         val detailsRes = SoftwareMetadataManager.resolveSoftwareMetadataForSyncInternal(
             entry = entry,
             skipIdLookup = false,
-            beforeAppStoreLookup = { delay(APP_STORE_SYNC_DELAY_MS) }
+            beforeAppStoreRequest = { delay(APP_STORE_SYNC_DELAY_MS) }
         )
         val details = detailsRes.getOrElse { return Pair(Result.failure(it), false) }
             ?: return Pair(
