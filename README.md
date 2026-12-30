@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Version-1.1.0-blue?style=flat-square" alt="Version" />
+  <img src="https://img.shields.io/badge/Version-1.2.0-blue?style=flat-square" alt="Version" />
   <img src="https://img.shields.io/badge/Platform-Android_8.0+_(API_26--36)-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Platform" />
   <img src="https://img.shields.io/badge/Language-Kotlin_2.x-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Language" />
   <img src="https://img.shields.io/badge/UI-Jetpack_Compose_&_Material_3-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white" alt="Compose" />
@@ -15,15 +15,13 @@
   <img src="https://img.shields.io/badge/Privacy-100%25_Local_&_Offline_First-success?style=flat-square" alt="Privacy" />
 </p>
 
-## What's new in 1.1.0
+## What's new in 1.2.0
 
-1.1.0 adds a Software category, lets you lock an entry's cover so refreshes keep it, and puts the profile name in manual backup file names.
+1.2.0 opens posters full screen on the detail screen and lets you download them.
 
-- **Software category.** Track apps and programs by hours used against a target (`100` hours by default), with platforms, developer, license, and links. Search, the Discover sheet (platform, genre, and tag filters), and the Software Sync job get their data from Wikidata, Wikipedia, Flathub, and the App Store, with no API keys. See [Software](#software).
-- **Lock cover image.** Edit Entry has a new toggle under the Cover Image buttons, off by default. When it's on, Refresh Metadata, Fetch Missing, Re-fetch All, and the sync jobs leave the cover alone. You can still change the cover yourself, and backups keep the setting. It works for every category.
-- **Backup file names include the profile.** Export to Output Folder and Export File… now save as `LX_Track_List_Backup_<profile>_<yyyyMMdd_HHmmss>.json` (ending in `_Encrypted.json` for passkey profiles), so you can tell whose backup a file is.
-- **Wikimedia Commons icons load.** Wikimedia refused image requests without the app's User-Agent, so Software icons from Commons showed "Image Failed to Load". The app now sends its User-Agent to Wikimedia.
-- **Upgrading:** your library moves to the new database version automatically, and every cover starts unlocked. Don't restore a backup that contains Software entries into 1.0.7 or older: those versions read Software entries as Anime.
+- **Full-screen posters.** Tap the poster on an entry's detail screen to see the whole image. Pinch to zoom up to 5x, drag to move around, and double-tap to zoom in or out. The close button or Back returns to the entry. It works for every category.
+- **Download a poster.** Long-press the poster, on the detail screen or in full screen, and confirm to save the original image to `Pictures/LXTrackList`.
+- **Game covers are changed in Edit Entry only.** Tapping a game's cover on the detail screen now opens it full screen instead of the SteamGridDB picker. SteamGridDB and Search Web are still in Edit Entry.
 
 ## Overview
 
@@ -241,7 +239,7 @@ Each media type has its own progress fields:
 
 Metadata providers fill in covers, runtimes, episode counts, scores, and synopses.
 
-To keep a cover you chose, turn on **Lock cover image** in Edit Entry, under the Cover Image buttons. Refresh Metadata, Fetch Missing, Re-fetch All, every sync job, a MyAnimeList pull, Merge imports, and duplicate merges then leave that cover alone. They can still fill a locked entry that has no cover. You can still change a locked cover yourself: type a URL or use Search Web, or for games, SteamGridDB (in Edit Entry or by tapping the cover on the detail screen). Applying a search result in Sync from External DB keeps a locked cover. An Overwrite import replaces the entry, cover and lock included, with the backup's copy. The lock is saved in backups.
+To keep a cover you chose, turn on **Lock cover image** in Edit Entry, under the Cover Image buttons. Refresh Metadata, Fetch Missing, Re-fetch All, every sync job, a MyAnimeList pull, Merge imports, and duplicate merges then leave that cover alone. They can still fill a locked entry that has no cover. You can still change a locked cover yourself: type a URL or use Search Web, or for games, SteamGridDB, in Edit Entry. Applying a search result in Sync from External DB keeps a locked cover. An Overwrite import replaces the entry, cover and lock included, with the backup's copy. The lock is saved in backups.
 
 - IGDB and RAWG (games): search, platforms, release dates, IGDB/RAWG critic scores, average 100% completion times (`game_time_to_beats`), and high-resolution cover and grid art from SteamGridDB.
 - Apple Music / iTunes, MusicBrainz, and the Cover Art Archive (music): no API key needed. Track and album search, cover art, release dates, track numbers, genres, and album track lists (`ITunesApiClient`, `MusicBrainzApiClient`, `MusicMetadataManager`).
