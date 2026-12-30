@@ -63,13 +63,14 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
+import com.lx.tracklist.ui.components.CoverImageDownloadDialogHost
+import com.lx.tracklist.ui.components.FullScreenImageViewer
 import com.lx.tracklist.ui.components.LXBadge
 import com.lx.tracklist.ui.components.LXConfirmDialog
 import com.lx.tracklist.ui.components.LXDialog
 import com.lx.tracklist.ui.components.LXOpenMenu
 import com.lx.tracklist.ui.components.LXPill
 import com.lx.tracklist.ui.components.PlaybackTimeInputSection
-import com.lx.tracklist.ui.components.SteamGridDbPickerSheet
 import com.lx.tracklist.ui.components.getCategoryIcon
 import com.lx.tracklist.ui.edit.AddEditInputParsers
 import com.lx.tracklist.ui.edit.FieldParseResult
@@ -112,6 +113,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -191,7 +193,7 @@ import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 fun DetailScreen(
     viewModel: DetailViewModel,
@@ -221,12 +223,15 @@ fun DetailScreen(
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showStartRewatchDialog by remember { mutableStateOf(false) }
     var showRefreshConfirmDialog by remember { mutableStateOf(false) }
-    var showSteamGridPicker by remember { mutableStateOf(false) }
+    var showCoverViewer by rememberSaveable { mutableStateOf(false) }
+    var showDownloadCoverDialog by rememberSaveable { mutableStateOf(false) }
+    var loadedCoverUri by remember { mutableStateOf<String?>(null) }
     var showChangeStatusOnIncrementDialog by remember { mutableStateOf(false) }
     var relatedItemToAdd by remember { mutableStateOf<RelatedMediaItem?>(null) }
     var previewRelatedItem by remember { mutableStateOf<RelatedMediaItem?>(null) }
     var isAddingRelated by remember { mutableStateOf(false) }
 
+    val haptic = LocalHapticFeedback.current
     val isTablet = isTabletLayout()
 
     LaunchedEffect(entry?.id) {
@@ -262,16 +267,23 @@ fun DetailScreen(
 
     BackHandler(onBack = onNavigateBack)
 
-    if (showSteamGridPicker && entry != null) {
-        SteamGridDbPickerSheet(
-            initialTitle = entry!!.title,
-            onPosterSelected = { url ->
-                viewModel.updateCoverImage(url)
-                showSteamGridPicker = false
-            },
-            onDismiss = { showSteamGridPicker = false }
+    val realCoverUri = PlaceholderCovers.realPosterOrNull(entry?.coverImageUri)
+
+    if (showCoverViewer && realCoverUri != null && entry != null) {
+        FullScreenImageViewer(
+            imageUri = realCoverUri,
+            contentDescription = entry!!.title,
+            onDismiss = { showCoverViewer = false },
+            onLongPress = { showDownloadCoverDialog = true }
         )
     }
+
+    CoverImageDownloadDialogHost(
+        visible = showDownloadCoverDialog && realCoverUri != null,
+        coverUri = realCoverUri,
+        entryTitle = entry?.title,
+        onDismiss = { showDownloadCoverDialog = false }
+    )
 
     if (showRefreshConfirmDialog && entry != null) {
         val current = entry!!
@@ -550,9 +562,28 @@ fun DetailScreen(
                 DetailSourceText(currentEntry)
             }
 
-            val coverClickModifier = if (currentEntry.mediaType == MediaType.GAME) {
-                Modifier.clickable { showSteamGridPicker = true }
-            } else Modifier
+            val canInteractWithCover = PlaceholderCovers.realPosterOrNull(currentEntry.coverImageUri) != null &&
+                loadedCoverUri == currentEntry.coverImageUri
+            val coverGestureModifier = if (canInteractWithCover) {
+                Modifier.combinedClickable(
+                    onClickLabel = "View cover image full screen",
+                    onLongClickLabel = "Download cover image",
+                    onClick = { showCoverViewer = true },
+                    onLongClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        showDownloadCoverDialog = true
+                    }
+                )
+            } else {
+                Modifier
+            }
+            val onCoverLoadStateChange: (Boolean) -> Unit = { loaded ->
+                if (loaded) {
+                    loadedCoverUri = currentEntry.coverImageUri
+                } else if (loadedCoverUri == currentEntry.coverImageUri) {
+                    loadedCoverUri = null
+                }
+            }
 
             if (isTablet) {
                 // Tablet Two-Pane Layout (e.g. OnePlus Pad)
@@ -578,17 +609,10 @@ fun DetailScreen(
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(LXSurfaceBlack)
                                 .border(1.dp, LXBorder, RoundedCornerShape(14.dp))
-                                .then(coverClickModifier),
+                                .then(coverGestureModifier),
                             contentAlignment = Alignment.Center
                         ) {
-                            DetailCoverArt(coverUri = currentEntry.coverImageUri, title = currentEntry.title, mediaType = currentEntry.mediaType)
-                            if (currentEntry.mediaType == MediaType.GAME) {
-                                DetailGameCoverEditBadge(
-                                    modifier = Modifier
-                                        .align(Alignment.BottomEnd)
-                                        .padding(10.dp)
-                                )
-                            }
+                            DetailCoverArt(coverUri = currentEntry.coverImageUri, title = currentEntry.title, mediaType = currentEntry.mediaType, onLoadStateChange = onCoverLoadStateChange)
                         }
 
                         DetailHeaderInfo()
@@ -617,10 +641,10 @@ fun DetailScreen(
                             .fillMaxWidth()
                             .height(260.dp)
                             .background(LXSurfaceBlack)
-                            .then(coverClickModifier),
+                            .then(coverGestureModifier),
                         contentAlignment = Alignment.Center
                     ) {
-                        DetailCoverArt(coverUri = currentEntry.coverImageUri, title = currentEntry.title, mediaType = currentEntry.mediaType)
+                        DetailCoverArt(coverUri = currentEntry.coverImageUri, title = currentEntry.title, mediaType = currentEntry.mediaType, onLoadStateChange = onCoverLoadStateChange)
 
                         Box(
                             modifier = Modifier
@@ -632,13 +656,6 @@ fun DetailScreen(
                                     )
                                 )
                         )
-                        if (currentEntry.mediaType == MediaType.GAME) {
-                            DetailGameCoverEditBadge(
-                                modifier = Modifier
-                                    .align(Alignment.BottomEnd)
-                                    .padding(12.dp)
-                            )
-                        }
                     }
 
                     Column(
@@ -4129,34 +4146,6 @@ private fun RelatedItemDetailSheet(
 }
 
 @Composable
-private fun DetailGameCoverEditBadge(modifier: Modifier = Modifier) {
-    Surface(
-        modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
-        color = LXBackgroundBlack.copy(alpha = 0.78f),
-        border = BorderStroke(1.dp, LXPrimaryGreen.copy(alpha = 0.55f))
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.Edit,
-                contentDescription = "Change Cover Art",
-                tint = LXPrimaryGreen,
-                modifier = Modifier.size(13.dp)
-            )
-            Text(
-                text = "Cover",
-                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                color = LXPrimaryGreen
-            )
-        }
-    }
-}
-
-@Composable
 private fun DetailSeriesOrAlbumText(entry: MediaEntry) {
     when {
         entry.mediaType == MediaType.MUSIC && !entry.movieSeriesName.isNullOrBlank() -> {
@@ -4472,7 +4461,8 @@ private fun relationshipColor(relationship: String): Color = when {
 private fun DetailCoverArt(
     coverUri: String?,
     title: String,
-    mediaType: MediaType = MediaType.ANIME
+    mediaType: MediaType = MediaType.ANIME,
+    onLoadStateChange: (Boolean) -> Unit = {}
 ) {
     @Composable
     fun Fallback() {
@@ -4483,10 +4473,19 @@ private fun DetailCoverArt(
             contentScale = ContentScale.Fit
         )
     }
-    if (!coverUri.isNullOrBlank() && !PlaceholderCovers.isPlaceholder(coverUri)) {
+    val hasRealCover = !coverUri.isNullOrBlank() && !PlaceholderCovers.isPlaceholder(coverUri)
+    LaunchedEffect(coverUri, hasRealCover) {
+        if (!hasRealCover) {
+            onLoadStateChange(false)
+        }
+    }
+    if (hasRealCover) {
         SubcomposeAsyncImage(
             model = coverUri,
             contentDescription = title,
+            onLoading = { onLoadStateChange(false) },
+            onError = { onLoadStateChange(false) },
+            onSuccess = { onLoadStateChange(true) },
             modifier = if (mediaType == MediaType.SOFTWARE) {
                 Modifier.fillMaxSize().padding(12.dp)
             } else {

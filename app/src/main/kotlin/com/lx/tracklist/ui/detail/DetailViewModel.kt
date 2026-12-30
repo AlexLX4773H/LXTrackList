@@ -1162,19 +1162,6 @@ class DetailViewModel(
         }
     }
 
-    fun updateCoverImage(coverUrl: String) {
-        val cur = entry.value ?: return
-        viewModelScope.launch {
-            val latest = repository.getEntryByIdSync(cur.id) ?: cur
-            val updated = latest.copy(
-                coverImageUri = coverUrl,
-                updatedAt = System.currentTimeMillis()
-            )
-            repository.updateMetadataOnly(updated, allowCoverChange = true)
-            _metadataRefreshMessage.value = "Cover image updated"
-        }
-    }
-
     companion object {
         internal fun softwareRefreshFailureMessage(
             result: Result<SoftwareDetails?>,
